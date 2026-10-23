@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../local_db/app_database.dart';
 import 'secure_store.dart';
+import 'push_notification_service.dart';
 
 /// Belt-and-braces on top of Dio's own connect/receive timeouts: on some
 /// Android networks (VPNs, captive portals, firewalls that black-hole
@@ -328,6 +329,7 @@ class AuthService {
   }
 
   static Future<void> logout() async {
+    await PushNotificationService.unregister();
     final domain = await _store.read(_domainKey);
     final accessToken = await _store.read(_accessTokenKey);
 

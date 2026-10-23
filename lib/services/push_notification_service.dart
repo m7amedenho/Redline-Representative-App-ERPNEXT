@@ -1,104 +1,176 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
-
+import 'package:flutter/services.dart';
 import '../firebase_options.dart';
 import '../main.dart' show openDocumentFromNotification;
 import 'auth_service.dart';
 import 'erp_service.dart';
 import 'prefetch_service.dart';
 
-/// Registers this device's FCM token against the logged-in user
-/// (`User.custom_fcm_token`) so a server-side sender (not a Server
-/// Script — see the offline/notifications plan) can push a real
-/// system notification on every workflow step, matching the existing
-/// `Notification Log`/in-app bell one-for-one.
-///
-/// Still wrapped in a broad try/catch — Android-side Firebase setup
-/// (`google-services.json`, `firebase_options.dart`) is done, but the
-/// SERVER side (the bench-deployed sender using the service-account key)
-/// isn't yet, so a token gets saved but nothing sends to it until that
-/// ships. Never let any of this crash or block login/startup either way.
 class PushNotificationService {
   PushNotificationService._();
+  static final statusError = ValueNotifier<String?>(null);
+  static const _local = MethodChannel('redline/notifications');
+  static final List<StreamSubscription<dynamic>> _subscriptions = [];
+  static final Set<String> _seen = {};
+  static bool _registering = false;
+  static int _session = 0;
 
-  static bool _initialized = false;
-
-  /// Call once after a successful login (and again on app start if a
-  /// session is already stored) — fetches the current device's FCM token
-  /// and saves it, then keeps it updated if it ever rotates.
   static Future<void> registerForCurrentUser() async {
+    if (_registering) return;
+    _registering = true;
+    final generation = _session;
     try {
-      if (!_initialized) {
+      if (Firebase.apps.isEmpty) {
         await Firebase.initializeApp(
           options: DefaultFirebaseOptions.currentPlatform,
         );
-        _initialized = true;
       }
-
       final messaging = FirebaseMessaging.instance;
-      await messaging.requestPermission();
-
+      final permission = await messaging.requestPermission();
+      if (permission.authorizationStatus == AuthorizationStatus.denied) {
+        statusError.value = 'الإشعارات مقفولة من إعدادات الجهاز.';
+        return;
+      }
+      await messaging.setForegroundNotificationPresentationOptions(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
       final token = await messaging.getToken();
-      if (token != null) await _saveToken(token);
-
-      messaging.onTokenRefresh.listen((newToken) {
-        _saveToken(newToken);
+      if (generation != _session) return;
+      if (token == null) {
+        statusError.value =
+            'لم يتم الحصول على رمز إشعارات الجهاز. أعد المحاولة.';
+        return;
+      }
+      await _saveToken(token);
+      if (generation != _session) return;
+      for (final sub in _subscriptions) {
+        await sub.cancel();
+      }
+      _subscriptions.clear();
+      _subscriptions.add(
+        messaging.onTokenRefresh.listen((token) async {
+          try {
+            await _saveToken(token);
+          } catch (e) {
+            statusError.value = 'تعذر تحديث تسجيل الإشعارات: $e';
+          }
+        }),
+      );
+      _subscriptions.add(
+        FirebaseMessaging.onMessageOpenedApp.listen((m) => _open(m.data)),
+      );
+      _subscriptions.add(FirebaseMessaging.onMessage.listen(_foreground));
+      _local.setMethodCallHandler((call) async {
+        if (call.method == 'tap' && call.arguments is String) {
+          await _open(
+            Map<String, dynamic>.from(
+              jsonDecode(call.arguments as String) as Map,
+            ),
+          );
+        }
       });
-
-      // Tapped from the system tray while the app was backgrounded — same
-      // `doctype`/`name` data payload the bell's own notifications use.
-      FirebaseMessaging.onMessageOpenedApp.listen(_handleTap);
-      final initialMessage = await messaging.getInitialMessage();
-      if (initialMessage != null) _handleTap(initialMessage);
-
-      // Arrived while the app is already open — this is the "instant
-      // refresh" case: a manager approves something, the rep's app (open
-      // right now) invalidates/re-warms its cache for that doctype instead
-      // of only finding out once they happen to open or pull-to-refresh
-      // that screen. Requires the server side to include a `doctype` field
-      // in the FCM `data` payload — see `PrefetchService.handlePushRefresh`.
-      FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
-    } catch (e, stackTrace) {
-      // Expected until Firebase is actually configured for this app —
-      // never let a missing/incomplete Firebase setup break login or
-      // startup.
-      debugPrint('PushNotificationService: not active yet ($e)');
-      debugPrintStack(stackTrace: stackTrace);
+      final initial = await messaging.getInitialMessage();
+      if (initial != null) await _open(initial.data);
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        final payload = await _local.invokeMethod<String>('initialPayload');
+        if (payload != null) {
+          await _open(Map<String, dynamic>.from(jsonDecode(payload) as Map));
+        }
+      }
+      statusError.value = null;
+    } catch (e) {
+      statusError.value = 'تعذر تفعيل إشعارات الجهاز: $e';
+    } finally {
+      _registering = false;
     }
   }
 
-  static void _handleTap(RemoteMessage message) {
-    final doctype = message.data['doctype'];
-    final name = message.data['name'];
+  static Future<bool> _belongsToSession(Map<String, dynamic> data) async {
+    final domain = await AuthService.currentDomain();
+    if (domain == null || await AuthService.currentUserId() == null) {
+      return false;
+    }
+    final site = data['site'];
+    final recipient = data['user'];
+    if (recipient != null && recipient != await AuthService.currentUserId()) {
+      return false;
+    }
+    return site == null ||
+        Uri.tryParse(site.toString())?.host == Uri.tryParse(domain)?.host;
+  }
+
+  static Future<void> _open(Map<String, dynamic> data) async {
+    if (!await _belongsToSession(data)) return;
+    final doctype = data['doctype'];
+    final name = data['name'];
     if (doctype is String && name is String) {
       openDocumentFromNotification(doctype, name);
-    }
-    _refreshCacheFor(message);
-  }
-
-  static void _handleForegroundMessage(RemoteMessage message) {
-    _refreshCacheFor(message);
-  }
-
-  static void _refreshCacheFor(RemoteMessage message) {
-    final doctype = message.data['doctype'];
-    if (doctype is String) {
       PrefetchService.handlePushRefresh(doctype);
     }
   }
 
-  static Future<void> _saveToken(String token) async {
-    try {
-      final userId = await AuthService.currentUserId();
-      if (userId == null) return;
-      await ErpService.updateDoc('User', userId, {
-        'custom_fcm_token': token,
-      });
-    } catch (_) {
-      // Best-effort — a failed token save just means this device won't
-      // get push notifications until the next successful attempt (app
-      // resume, token refresh, next login).
+  static Future<void> _foreground(RemoteMessage message) async {
+    if (!await _belongsToSession(message.data)) return;
+    final id = message.data['event_id']?.toString() ?? message.messageId;
+    if (id != null && !_seen.add(id)) return;
+    if (_seen.length > 200) _seen.remove(_seen.first);
+    final doctype = message.data['doctype'];
+    if (doctype is String) PrefetchService.handlePushRefresh(doctype);
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await _local.invokeMethod<void>('show', {
+          'eventId': id,
+          'title': message.notification?.title ?? 'إشعار جديد',
+          'body': message.notification?.body ?? '',
+          'payload': jsonEncode(message.data),
+        });
+      } catch (e) {
+        statusError.value = 'تعذر عرض إشعار الجهاز: $e';
+      }
     }
+  }
+
+  static Future<void> _saveToken(String token) async {
+    await ErpService.callMethodPost(
+      '/api/method/red_app.fcm.register_device',
+      params: {'token': token},
+    );
+  }
+
+  static Future<void> unregister() async {
+    _session++;
+    for (final sub in _subscriptions) {
+      await sub.cancel();
+    }
+    _subscriptions.clear();
+    _seen.clear();
+    if (Firebase.apps.isNotEmpty) {
+      try {
+        final token = await FirebaseMessaging.instance.getToken();
+        if (token != null) {
+          await ErpService.callMethodPost(
+            '/api/method/red_app.fcm.unregister_device',
+            params: {'token': token},
+          );
+        }
+      } catch (_) {
+        /* Logout still invalidates the device token below. */
+      }
+      try {
+        await FirebaseMessaging.instance.deleteToken();
+      } catch (_) {}
+    }
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await _local.invokeMethod<void>('clear');
+      } catch (_) {}
+    }
+    statusError.value = null;
   }
 }

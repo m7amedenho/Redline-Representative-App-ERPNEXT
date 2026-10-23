@@ -33,19 +33,7 @@ class _RepSummary {
 /// صريح من المستخدم: "معايير منفصلة، أحكم أنا بنفسي مين الأفضل عمومًا".
 enum _SortMetric { sales, collections, expenses, debt, visits }
 
-/// لوحة فريقي — لمدير المنطقة بس (`WF - Region Manager`، بوابة اختيار
-/// الدور موجودة في `home_screen.dart`). كل رقم هنا حقيقي من السيرفر: نفس
-/// [ErpService.getMonthPerformanceForSalesPerson] المستخدمة لكارت أداء
-/// المندوب نفسه في الرئيسية، مطبقة على كل مندوب تحت منطقة المدير — مفيش
-/// أي endpoint مخصص لملخص الفريق، الشاشة دي بتجمّعه من نفس البيانات
-/// الموجودة فعلاً. KPIs إضافية (تحصيل/مديونية/زيارات) بنفس الأسلوب —
-/// تجميع حي من GL Entry/Payment Entry/Customer Visit، مش تقرير مخصص.
-///
-/// تحديد "مين المندوبين تحت مديري": نفس آلية `getUserTerritories` (طبقة
-/// User Permission الحقيقية) لكن بالعكس — بدل "مين المناطق بتاعتي"، هنا
-/// "مين اليوزرز اللي عندهم User Permission على المناطق دي" ثم تحويلهم
-/// لـ Sales Person عبر `custom_user` (نفس الحقل المستخدم في
-/// `resolveCurrentSalesPerson`).
+/// Server-authorized team totals; errors are never represented as zero.
 class TeamDashboardScreen extends StatefulWidget {
   const TeamDashboardScreen({super.key});
 
@@ -59,6 +47,8 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
   List<_RepSummary> _reps = [];
   num _regionAchieved = 0;
   num _regionExpenses = 0;
+  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  String _currency = '';
   _SortMetric _sortMetric = _SortMetric.sales;
 
   @override
@@ -73,162 +63,42 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
       _error = null;
     });
     try {
-      final territories = await ErpService.getUserTerritories();
-      if (territories.isEmpty) {
-        setState(() {
-          _loading = false;
-          _error = 'لا توجد مناطق مرتبطة بحسابك';
-        });
-        return;
-      }
-
-      // مهم: المندوبين مربوطين بمناطق فرعية تحت منطقة المدير (مثلاً "خط
-      // رشاد سعيد" تحت "وجه بحري")، مش بنفس اسم منطقة المدير حرفيًا —
-      // اتأكد ده حيًا. لازم نوسّع لكل المناطق التابعة (أي عمق، عبر حدود
-      // NestedSet الحقيقية lft/rgt) قبل ما نسأل مين المستخدمين المرتبطين.
-      final allTerritoryNames = Set<String>.from(territories);
-      final territoryRows = await ErpService.getList(
-        'Territory',
-        filters: [
-          ['name', 'in', territories],
-        ],
-        fields: const ['name', 'lft', 'rgt'],
-        limit: territories.length,
+      final data = await ErpService.callMethod(
+        '/api/method/red_app.mobile_team.dashboard',
+        params: {
+          'month':
+              '${_month.year}-${_month.month.toString().padLeft(2, '0')}-01',
+        },
       );
-      for (final row in territoryRows) {
-        final lft = row['lft'] as num?;
-        final rgt = row['rgt'] as num?;
-        if (lft == null || rgt == null) continue;
-        final descendants = await ErpService.getList(
-          'Territory',
-          filters: [
-            ['lft', '>', lft],
-            ['rgt', '<', rgt],
-          ],
-          fields: const ['name'],
-          limit: 200,
-        );
-        allTerritoryNames.addAll(
-          descendants.map((d) => d['name'] as String?).whereType<String>(),
-        );
-      }
-
-      final permissionRows = await ErpService.getList(
-        'User Permission',
-        filters: [
-          ['allow', '=', 'Territory'],
-          ['for_value', 'in', allTerritoryNames.toList()],
-        ],
-        fields: const ['user'],
-        limit: 200,
-      );
-      final userIds = permissionRows
-          .map((r) => r['user'] as String?)
-          .whereType<String>()
-          .toSet()
+      final summaries = (data['reps'] as List)
+          .map(
+            (r) => _RepSummary(
+              salesPerson: r['sales_person'] as String,
+              label: r['label'] as String,
+              achieved: r['achieved'] as num,
+              target: r['target'] as num?,
+              expenses: r['expenses'] as num,
+              collections: r['collections'] as num,
+              debt: r['debt'] as num,
+              visitCount: (r['visit_count'] as num).toInt(),
+              inFlightCount: (r['in_flight_count'] as num).toInt(),
+            ),
+          )
           .toList();
-      if (userIds.isEmpty) {
-        setState(() {
-          _loading = false;
-          _error = 'لا يوجد مندوبين مرتبطين بمناطقك حتى الآن';
-        });
-        return;
-      }
-
-      final salesPersonRows = await ErpService.getList(
-        'Sales Person',
-        filters: [
-          ['custom_user', 'in', userIds],
-        ],
-        fields: const ['name', 'sales_person_name', 'custom_user'],
-        limit: 200,
-      );
-
-      final summaries = <_RepSummary>[];
-      num totalAchieved = 0;
-      for (final row in salesPersonRows) {
-        final name = row['name'] as String?;
-        final userId = row['custom_user'] as String?;
-        if (name == null) continue;
-
-        final performance = await ErpService.getMonthPerformanceForSalesPerson(
-          name,
-        );
-        final inFlight = userId != null
-            ? await _countInFlightDocuments(userId)
-            : 0;
-
-        // عملاء المندوب ده تحديدًا (خطه هو، عبر `Territory.custom_sales_person`)
-        // — أساس حساب التحصيل والمديونية الشخصية بتاعته، مش المنطقة كلها.
-        final repTerritories = await ErpService.getList(
-          'Territory',
-          filters: [
-            ['custom_sales_person', '=', name],
-          ],
-          fields: const ['name'],
-          limit: 50,
-        );
-        final repTerritoryNames = repTerritories
-            .map((t) => t['name'] as String?)
-            .whereType<String>()
-            .toList();
-        var repCustomers = <String>[];
-        if (repTerritoryNames.isNotEmpty) {
-          final customers = await ErpService.getList(
-            'Customer',
-            filters: [
-              ['territory', 'in', repTerritoryNames],
-            ],
-            fields: const ['name'],
-            limit: 500,
-          );
-          repCustomers = customers
-              .map((c) => c['name'] as String?)
-              .whereType<String>()
-              .toList();
-        }
-
-        final repExpenses = await _fetchRegionExpensesThisMonth([name]);
-        final collections = await _fetchCollectionsThisMonth(repCustomers);
-        final debt = await _fetchCurrentDebt(repCustomers);
-        final visitCount = await _fetchVisitCountThisMonth(name);
-
-        final achieved = performance?.achievedAmount ?? 0;
-        totalAchieved += achieved;
-        summaries.add(
-          _RepSummary(
-            salesPerson: name,
-            label: (row['sales_person_name'] as String?) ?? name,
-            achieved: achieved,
-            target: performance?.targetAmount,
-            inFlightCount: inFlight,
-            collections: collections,
-            expenses: repExpenses,
-            debt: debt,
-            visitCount: visitCount,
-          ),
-        );
-      }
-
-      final expenses = await _fetchRegionExpensesThisMonth(
-        salesPersonRows.map((r) => r['name'] as String?).whereType<String>().toList(),
-      );
-
       _sortSummaries(summaries);
-
       if (!mounted) return;
       setState(() {
         _reps = summaries;
-        _regionAchieved = totalAchieved;
-        _regionExpenses = expenses;
+        _regionAchieved = data['region_achieved'] as num;
+        _regionExpenses = data['region_expenses'] as num;
+        _currency = data['currency'] as String;
         _loading = false;
       });
     } catch (e) {
       if (!mounted) return;
-      final message = handleErpError(context, e);
       setState(() {
         _loading = false;
-        _error = message ?? 'تعذر تحميل بيانات الفريق';
+        _error = handleErpError(context, e) ?? 'تعذر تحميل بيانات الفريق';
       });
     }
   }
@@ -262,141 +132,6 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
     });
   }
 
-  /// عدد مستندات المندوب اللي لسه في مسارها (`docstatus=0`) عبر الأربع
-  /// دوكتايبس الرئيسية — مؤشر سريع لحجم الشغل اللي لسه معلّق عنده هو،
-  /// مش عدد المعلّق عند المدير نفسه (ده أصلاً موجود في "بانتظار موافقتي").
-  Future<int> _countInFlightDocuments(String userId) async {
-    var total = 0;
-    for (final doctype in const [
-      'Sales Order',
-      'Sales Invoice',
-      'Customer',
-      'Material Request',
-    ]) {
-      try {
-        final rows = await ErpService.getList(
-          doctype,
-          filters: [
-            ['owner', '=', userId],
-            ['docstatus', '=', 0],
-          ],
-          fields: const ['name'],
-          limit: 100,
-        );
-        total += rows.length;
-      } catch (_) {
-        // Best-effort per doctype — a permission hiccup on one doesn't
-        // hide the others.
-      }
-    }
-    return total;
-  }
-
-  Future<num> _fetchRegionExpensesThisMonth(List<String> salesPersons) async {
-    if (salesPersons.isEmpty) return 0;
-    try {
-      final now = DateTime.now();
-      final firstOfMonth = DateTime(
-        now.year,
-        now.month,
-        1,
-      ).toIso8601String().split('T').first;
-      final rows = await ErpService.getList(
-        'Expense Claim',
-        filters: [
-          ['المندوب', 'in', salesPersons],
-          ['docstatus', '=', 1],
-          ['posting_date', '>=', firstOfMonth],
-        ],
-        fields: const ['total_claimed_amount'],
-        limit: 500,
-      );
-      num sum = 0;
-      for (final r in rows) {
-        sum += (r['total_claimed_amount'] as num?) ?? 0;
-      }
-      return sum;
-    } catch (_) {
-      return 0;
-    }
-  }
-
-  Future<num> _fetchCollectionsThisMonth(List<String> customers) async {
-    if (customers.isEmpty) return 0;
-    try {
-      final now = DateTime.now();
-      final firstOfMonth = DateTime(
-        now.year,
-        now.month,
-        1,
-      ).toIso8601String().split('T').first;
-      final rows = await ErpService.getList(
-        'Payment Entry',
-        filters: [
-          ['party_type', '=', 'Customer'],
-          ['party', 'in', customers],
-          ['docstatus', '=', 1],
-          ['posting_date', '>=', firstOfMonth],
-        ],
-        fields: const ['paid_amount'],
-        limit: 500,
-      );
-      num sum = 0;
-      for (final r in rows) {
-        sum += (r['paid_amount'] as num?) ?? 0;
-      }
-      return sum;
-    } catch (_) {
-      return 0;
-    }
-  }
-
-  Future<num> _fetchCurrentDebt(List<String> customers) async {
-    if (customers.isEmpty) return 0;
-    try {
-      final rows = await ErpService.getList(
-        'GL Entry',
-        filters: [
-          ['party_type', '=', 'Customer'],
-          ['party', 'in', customers],
-          ['is_cancelled', '=', 0],
-        ],
-        fields: const ['debit', 'credit'],
-        limit: 1000,
-      );
-      num balance = 0;
-      for (final r in rows) {
-        balance += ((r['debit'] as num?) ?? 0) - ((r['credit'] as num?) ?? 0);
-      }
-      return balance;
-    } catch (_) {
-      return 0;
-    }
-  }
-
-  Future<int> _fetchVisitCountThisMonth(String salesPerson) async {
-    try {
-      final now = DateTime.now();
-      final firstOfMonth = DateTime(
-        now.year,
-        now.month,
-        1,
-      ).toIso8601String().split('T').first;
-      final rows = await ErpService.getList(
-        'Customer Visit',
-        filters: [
-          ['sales_person', '=', salesPerson],
-          ['visit_datetime', '>=', firstOfMonth],
-        ],
-        fields: const ['name'],
-        limit: 500,
-      );
-      return rows.length;
-    } catch (_) {
-      return 0;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -422,6 +157,37 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
                 child: ListView(
                   padding: const EdgeInsets.all(20),
                   children: [
+                    Row(
+                      children: [
+                        IconButton(
+                          tooltip: 'الشهر السابق',
+                          icon: const Icon(Icons.chevron_right),
+                          onPressed: () {
+                            _month = DateTime(_month.year, _month.month - 1);
+                            _load();
+                          },
+                        ),
+                        Expanded(
+                          child: Text(
+                            'شهر ${_month.month} / ${_month.year}',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'الشهر التالي',
+                          icon: const Icon(Icons.chevron_left),
+                          onPressed: () {
+                            _month = DateTime(_month.year, _month.month + 1);
+                            _load();
+                          },
+                        ),
+                      ],
+                    ),
+                    const Text(
+                      'المبيعات والمصروفات والتحصيل والزيارات للشهر المحدد؛ المديونية الحالية لكل عملاء المندوب.',
+                      style: TextStyle(fontSize: 12, color: AppColors.midGray),
+                    ),
+                    const SizedBox(height: 12),
                     _buildRegionSummaryCard(),
                     const SizedBox(height: 20),
                     Row(
@@ -429,7 +195,10 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
                       children: [
                         const Text(
                           'المندوبين',
-                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                          ),
                         ),
                       ],
                     ),
@@ -495,8 +264,11 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${_regionAchieved.toStringAsFixed(0)} ج.م',
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                  '${_regionAchieved.toStringAsFixed(0)} $_currency',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
                 ),
               ],
             ),
@@ -513,7 +285,7 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${_regionExpenses.toStringAsFixed(0)} ج.م',
+                  '${_regionExpenses.toStringAsFixed(0)} $_currency',
                   style: const TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 16,
@@ -546,19 +318,28 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
               Expanded(
                 child: Text(
                   rep.label,
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                  ),
                 ),
               ),
               if (rep.inFlightCount > 0)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.lightGray,
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
                     '${rep.inFlightCount} قيد التنفيذ',
-                    style: const TextStyle(fontSize: 10.5, color: AppColors.midGray),
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      color: AppColors.midGray,
+                    ),
                   ),
                 ),
             ],
@@ -566,8 +347,8 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
           const SizedBox(height: 8),
           Text(
             target != null
-                ? '${rep.achieved.toStringAsFixed(0)} / ${target.toStringAsFixed(0)} ج.م'
-                : '${rep.achieved.toStringAsFixed(0)} ج.م (لا يوجد هدف محدد)',
+                ? '${rep.achieved.toStringAsFixed(0)} / ${target.toStringAsFixed(0)} $_currency'
+                : '${rep.achieved.toStringAsFixed(0)} $_currency (لا يوجد هدف محدد)',
             style: const TextStyle(color: AppColors.midGray, fontSize: 12),
           ),
           if (target != null && target > 0) ...[
@@ -578,7 +359,9 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
                 value: (rep.achieved / target).clamp(0, 1),
                 minHeight: 6,
                 backgroundColor: AppColors.lightGray,
-                color: rep.achieved >= target ? AppColors.success : AppColors.accent,
+                color: rep.achieved >= target
+                    ? AppColors.success
+                    : AppColors.accent,
               ),
             ),
           ],
@@ -590,14 +373,14 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
               Expanded(
                 child: _kpiTile(
                   'تحصيل الشهر',
-                  '${rep.collections.toStringAsFixed(0)} ج.م',
+                  '${rep.collections.toStringAsFixed(0)} $_currency',
                   AppColors.success,
                 ),
               ),
               Expanded(
                 child: _kpiTile(
                   'مصروفات الشهر',
-                  '${rep.expenses.toStringAsFixed(0)} ج.م',
+                  '${rep.expenses.toStringAsFixed(0)} $_currency',
                   AppColors.accent,
                 ),
               ),
@@ -609,7 +392,7 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
               Expanded(
                 child: _kpiTile(
                   'مديونية عملائه',
-                  '${rep.debt.toStringAsFixed(0)} ج.م',
+                  '${rep.debt.toStringAsFixed(0)} $_currency',
                   AppColors.black,
                 ),
               ),

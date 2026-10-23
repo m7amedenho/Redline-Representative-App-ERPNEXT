@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../local_db/app_database.dart';
 import '../local_db/sync_job_type.dart';
-import '../services/sync_status_service.dart';
+import '../services/sync_engine.dart';
 import '../theme/app_theme.dart';
 import '../widgets/loading_indicator.dart';
 import 'document_detail_screen.dart';
@@ -39,24 +39,29 @@ class SyncQueueScreen extends StatefulWidget {
 
 class _SyncQueueScreenState extends State<SyncQueueScreen> {
   final _db = AppDatabase.instance;
-  final _syncStatus = SyncStatusService();
   bool _syncingNow = false;
 
   Future<void> _syncNow() async {
     setState(() => _syncingNow = true);
-    await _syncStatus.checkNow();
-    if (mounted) setState(() => _syncingNow = false);
+    try {
+      await SyncEngine().drainQueue();
+    } finally {
+      if (mounted) setState(() => _syncingNow = false);
+    }
   }
 
   Future<void> _retry(SyncJob job) async {
     await (_db.update(_db.syncJobs)..where((t) => t.id.equals(job.id))).write(
       const SyncJobsCompanion(status: Value('pending'), lastError: Value(null)),
     );
+    await SyncEngine().drainQueue();
   }
 
   Future<void> _retryAllFailed(List<SyncJob> jobs) async {
     final failed = jobs.where(
-      (j) => j.status == SyncJobStatus.failed.name || j.status == SyncJobStatus.needsReview.name,
+      (j) =>
+          j.status == SyncJobStatus.failed.name ||
+          j.status == SyncJobStatus.needsReview.name,
     );
     for (final job in failed) {
       await _retry(job);
@@ -72,7 +77,7 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
         ),
         title: const Text('حذف العملية'),
         content: const Text(
-          'هذه العملية لسه ماترسلتش للسيرفر — لو حذفتها هتتفقد نهائيًا. متأكد؟',
+          'قد تكون العملية وصلت للسيرفر رغم فقدان الرد. راجع المستندات أولًا؛ الحذف يمسح الطلب المحلي فقط ولا يلغي أي مستند أو دفع على السيرفر.',
         ),
         actions: [
           TextButton(
@@ -83,7 +88,10 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text(
               'حذف',
-              style: TextStyle(color: AppColors.accent, fontWeight: FontWeight.w700),
+              style: TextStyle(
+                color: AppColors.accent,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
@@ -173,9 +181,9 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
       ),
       body: SafeArea(
         child: StreamBuilder<List<SyncJob>>(
-          stream: (_db.select(_db.syncJobs)
-                ..orderBy([(t) => OrderingTerm.desc(t.id)]))
-              .watch(),
+          stream: (_db.select(
+            _db.syncJobs,
+          )..orderBy([(t) => OrderingTerm.desc(t.id)])).watch(),
           builder: (context, snapshot) {
             if (!snapshot.hasData) return const LoadingIndicator();
             final jobs = snapshot.data!;
@@ -189,7 +197,9 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
             }
 
             final hasFailed = jobs.any(
-              (j) => j.status == SyncJobStatus.failed.name || j.status == SyncJobStatus.needsReview.name,
+              (j) =>
+                  j.status == SyncJobStatus.failed.name ||
+                  j.status == SyncJobStatus.needsReview.name,
             );
 
             return Column(
@@ -210,15 +220,19 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
                   child: ListView.separated(
                     padding: const EdgeInsets.all(20),
                     itemCount: jobs.length,
-                    separatorBuilder: (context, i) => const SizedBox(height: 12),
+                    separatorBuilder: (context, i) =>
+                        const SizedBox(height: 12),
                     itemBuilder: (context, i) {
                       final job = jobs[i];
                       final label = _jobTypeLabels[job.jobType] ?? job.jobType;
-                      final statusLabel = _statusLabels[job.status] ?? job.status;
-                      final canOpen = job.status == SyncJobStatus.success.name &&
+                      final statusLabel =
+                          _statusLabels[job.status] ?? job.status;
+                      final canOpen =
+                          job.status == SyncJobStatus.success.name &&
                           job.resultDoctype != null &&
                           job.resultName != null;
-                      final canRetry = job.status == SyncJobStatus.failed.name ||
+                      final canRetry =
+                          job.status == SyncJobStatus.failed.name ||
                           job.status == SyncJobStatus.needsReview.name;
 
                       return Material(
@@ -251,8 +265,9 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
                                         vertical: 4,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: _statusColor(job.status)
-                                            .withValues(alpha: 0.12),
+                                        color: _statusColor(
+                                          job.status,
+                                        ).withValues(alpha: 0.12),
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Text(
@@ -284,7 +299,9 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
                                     ),
                                   ),
                                 ],
-                                if (canRetry || job.status != SyncJobStatus.success.name) ...[
+                                if (canRetry ||
+                                    job.status !=
+                                        SyncJobStatus.success.name) ...[
                                   const SizedBox(height: 8),
                                   Row(
                                     children: [
@@ -294,12 +311,17 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
                                           child: const Text('إعادة المحاولة'),
                                         ),
                                       const Spacer(),
-                                      if (job.status != SyncJobStatus.success.name)
+                                      if (job.status !=
+                                              SyncJobStatus.success.name &&
+                                          job.status !=
+                                              SyncJobStatus.inProgress.name)
                                         TextButton(
                                           onPressed: () => _discard(job),
                                           child: const Text(
                                             'حذف',
-                                            style: TextStyle(color: AppColors.midGray),
+                                            style: TextStyle(
+                                              color: AppColors.midGray,
+                                            ),
                                           ),
                                         ),
                                     ],

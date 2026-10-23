@@ -123,6 +123,7 @@ class SyncStatusService extends ChangeNotifier {
           SyncJobStatus.pending.name,
           SyncJobStatus.inProgress.name,
           SyncJobStatus.needsReview.name,
+          SyncJobStatus.failed.name,
         ]),
       );
     _pendingCountSub = query.watch().listen((rows) {

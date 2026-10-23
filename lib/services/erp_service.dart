@@ -1351,6 +1351,54 @@ class ErpService {
   static ErpException _mapErrorResponse(Response response) {
     final data = response.data;
     if (data is Map) {
+      final messages = <String>[];
+      void collect(dynamic value, [int depth = 0]) {
+        if (depth > 5 || value == null) return;
+        if (value is List) {
+          for (final item in value) {
+            collect(item, depth + 1);
+          }
+        } else if (value is Map) {
+          collect(value['message'], depth + 1);
+        } else if (value is String && value.trim().isNotEmpty) {
+          try {
+            final decoded = jsonDecode(value);
+            if (decoded != value) {
+              collect(decoded, depth + 1);
+              return;
+            }
+          } on FormatException {
+            if (value.trimLeft().startsWith('{') ||
+                value.trimLeft().startsWith('[')) {
+              return;
+            }
+            /* Plain validation message. */
+          }
+          final clean = value
+              .replaceAll(RegExp(r'<[^>]*>'), '')
+              .replaceAll('&nbsp;', ' ')
+              .replaceAll('&amp;', '&')
+              .replaceAll('&lt;', '<')
+              .replaceAll('&gt;', '>')
+              .trim();
+          if (clean.isNotEmpty &&
+              !clean.contains('Traceback (') &&
+              !clean.contains('Traceback with variables') &&
+              !messages.contains(clean)) {
+            messages.add(clean);
+          }
+        }
+      }
+
+      collect(data['_server_messages']);
+      collect(data['message']);
+      if (messages.isNotEmpty) {
+        return ErpException(
+          messages.join('\n'),
+          serverRejected: true,
+          sessionExpired: response.statusCode == 401,
+        );
+      }
       final excType = data['exc_type']?.toString() ?? '';
       final exception = data['exception']?.toString() ?? '';
       if (excType == 'PermissionError' ||
@@ -1369,7 +1417,7 @@ class ErpService {
       }
     }
 
-    if (response.statusCode == 401 || response.statusCode == 403) {
+    if (response.statusCode == 401) {
       return const ErpException(
         'انتهت صلاحية الجلسة أو ليس لديك صلاحية كافية.',
         serverRejected: true,
@@ -1377,8 +1425,8 @@ class ErpService {
       );
     }
 
-    return const ErpException(
-      'حدث خطأ غير متوقع أثناء الاتصال بالسيرفر، حاول مرة أخرى.',
+    return ErpException(
+      'رفض السيرفر الطلب (HTTP ${response.statusCode ?? "غير معروف"}) ولم يُرجع سببًا قابلًا للعرض. راجع سجل الأخطاء لدى الإدارة.',
       serverRejected: true,
     );
   }

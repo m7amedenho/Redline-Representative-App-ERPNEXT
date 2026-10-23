@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../services/erp_service.dart';
+import '../services/push_notification_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../utils/html_text.dart';
@@ -165,6 +166,20 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      bottomNavigationBar: ValueListenableBuilder<String?>(
+        valueListenable: PushNotificationService.statusError,
+        builder: (context, error, _) => error == null
+            ? const SizedBox.shrink()
+            : SafeArea(
+                child: ListTile(
+                  title: Text(error),
+                  trailing: TextButton(
+                    onPressed: PushNotificationService.registerForCurrentUser,
+                    child: const Text('إعادة المحاولة'),
+                  ),
+                ),
+              ),
+      ),
       backgroundColor: AppColors.lightGray,
       appBar: AppBar(
         title: const Text('الإشعارات'),
@@ -198,9 +213,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.error_outline_rounded, color: AppColors.accent, size: 24),
+              const Icon(
+                Icons.error_outline_rounded,
+                color: AppColors.accent,
+                size: 24,
+              ),
               const SizedBox(height: 8),
-              Text(_error!, style: const TextStyle(color: AppColors.accent), textAlign: TextAlign.center),
+              Text(
+                _error!,
+                style: const TextStyle(color: AppColors.accent),
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: 12),
               TextButton(onPressed: _load, child: const Text('حاول مرة أخرى')),
             ],
@@ -211,7 +234,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
     if (_items.isEmpty) {
       return const Center(
-        child: Text('لا توجد إشعارات حاليًا', style: TextStyle(color: AppColors.midGray)),
+        child: Text(
+          'لا توجد إشعارات حاليًا',
+          style: TextStyle(color: AppColors.midGray),
+        ),
       );
     }
 
@@ -257,7 +283,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           color: AppColors.lightGray,
                           borderRadius: BorderRadius.circular(14),
                         ),
-                        child: Icon(_iconFor(item.type), color: AppColors.black, size: 20),
+                        child: Icon(
+                          _iconFor(item.type),
+                          color: AppColors.black,
+                          size: 20,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -268,12 +298,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               item.subject,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13.5,
+                              ),
                             ),
                             const SizedBox(height: 6),
                             Text(
                               time,
-                              style: const TextStyle(color: AppColors.midGray, fontSize: 11),
+                              style: const TextStyle(
+                                color: AppColors.midGray,
+                                fontSize: 11,
+                              ),
                             ),
                           ],
                         ),
@@ -282,7 +318,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         Container(
                           width: 10,
                           height: 10,
-                          margin: const EdgeInsetsDirectional.only(top: 2, start: 4),
+                          margin: const EdgeInsetsDirectional.only(
+                            top: 2,
+                            start: 4,
+                          ),
                           decoration: const BoxDecoration(
                             color: AppColors.accent,
                             shape: BoxShape.circle,

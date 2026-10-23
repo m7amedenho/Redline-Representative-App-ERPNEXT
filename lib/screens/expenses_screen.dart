@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -5,12 +6,10 @@ import '../local_db/sync_job_type.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
 import '../services/sync_engine.dart';
-import '../services/sync_status_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
-import 'document_detail_screen.dart';
 import 'treasury_screen.dart';
 
 enum _Step { chooseType, chooseVehicleSubtype, form }
@@ -212,9 +211,13 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
           ),
           searchFilter: (row) {
             final name = (row['name'] ?? '').toString().toLowerCase();
-            final license = (row['license_plate'] ?? '').toString().toLowerCase();
+            final license = (row['license_plate'] ?? '')
+                .toString()
+                .toLowerCase();
             final q = query.toLowerCase();
-            if (q.isNotEmpty && !name.contains(q) && !license.contains(q)) return false;
+            if (q.isNotEmpty && !name.contains(q) && !license.contains(q)) {
+              return false;
+            }
             return true;
           },
         );
@@ -240,12 +243,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     await _fetchLastOdometer(result.name);
   }
 
-  /// Real last-odometer, from the most recent existing `Vehicle Log` for
-  /// this exact vehicle if one exists, otherwise `Vehicle.last_odometer`
-  /// itself (its running total, kept up to date by the server's own
-  /// `on_submit`/`on_cancel` hooks — see `vehicle_log.py`). Read-only in
-  /// the UI on purpose: this is a record of reality, not something the rep
-  /// should be free to overwrite.
+  /// Only submitted logs count. A draft can contain a mistyped reading and
+  /// must not become the next log's starting odometer.
   Future<void> _fetchLastOdometer(String vehicleName) async {
     setState(() => _loadingLastOdometer = true);
     try {
@@ -253,6 +252,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         'Vehicle Log',
         filters: [
           ['license_plate', '=', vehicleName],
+          ['docstatus', '=', 1],
         ],
         fields: const ['odometer'],
         orderBy: 'date desc, creation desc',
@@ -314,7 +314,9 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       context: context,
       backgroundColor: AppColors.white,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.card)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadius.card),
+        ),
       ),
       builder: (context) {
         return SafeArea(
@@ -373,39 +375,49 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       _treasury != null &&
       double.tryParse(_amountController.text.trim()) != null;
 
-  Future<void> _postNoteIfAny(String doctype, String name) async {
-    final note = _notesController.text.trim();
-    if (note.isEmpty) return;
+  Future<bool> _queueExpense(
+    SyncJobType type,
+    Map<String, dynamic> payload,
+  ) async {
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
     try {
-      await ErpService.createDoc('Comment', {
-        'comment_type': 'Comment',
-        'reference_doctype': doctype,
-        'reference_name': name,
-        'content': note,
-      });
-    } catch (_) {
-      // Best-effort — the expense itself already saved fine either way.
+      // A durable request key is generated once, before any network request.
+      payload['requestId'] = List.generate(
+        24,
+        (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ).join();
+      await SyncEngine().enqueue(type: type, payload: payload);
+      _lastSubmitWasQueued = true;
+      if (!mounted) return true;
+      setState(_resetToStart);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'تم حفظ الطلب محليًا. تابع اعتماد المصروف وسند الدفع من قائمة الرفع.',
+          ),
+        ),
+      );
+      context.push('/sync-queue');
+      return true;
+    } catch (e) {
+      if (mounted) setState(() => _error = handleErpError(context, e));
+      return false;
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
-  /// `false` هنا معناها فشل حقيقي — [SwipeToConfirmButton] بيعكسها كحالة
-  /// حمراء بدل ما يفترض النجاح لمجرد إن حركة السحب خلصت.
   Future<bool> _submitVehicleLogPath() async {
     if (!_canSubmitVehicleLog) return false;
-    final vehicle = _vehicle!;
     final amount = double.parse(_amountController.text.trim());
-    final odometer = double.parse(_odometerController.text.trim());
-    final treasury = _treasury!;
     final today = DateTime.now().toIso8601String().split('T').first;
-
-    // Built from local state only (no `resolveCurrentEmployee` — that
-    // needs network, deferred to `SyncEngine`'s replay) so it can be
-    // queued before even attempting a live call.
-    Map<String, dynamic> buildOfflinePayload() => <String, dynamic>{
-      'licensePlate': vehicle.name,
+    return _queueExpense(SyncJobType.expenseClaimVehicleLogChain, {
+      'licensePlate': _vehicle!.name,
       'date': today,
-      'odometer': odometer,
-      'lastOdometer': _lastOdometer ?? odometer,
+      'odometer': double.parse(_odometerController.text.trim()),
       'type': _vehicleSubtype == 'fuel' ? 'Fuel' : 'Service',
       if (_vehicleSubtype == 'fuel') 'fuelQty': 1,
       if (_vehicleSubtype == 'fuel') 'price': amount,
@@ -421,325 +433,22 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       'expenseType': _vehicleSubtype == 'fuel' ? 'بنزين' : 'صيانة',
       'amount': amount,
       'expenseDate': today,
-      'modeOfPayment': treasury.modeOfPayment,
-      'account': treasury.account,
+      'modeOfPayment': _treasury!.modeOfPayment,
+      'account': _treasury!.account,
       'note': _notesController.text.trim(),
-    };
-
-    Future<bool> queueOffline() async {
-      await SyncEngine().enqueue(
-        type: SyncJobType.expenseClaimVehicleLogChain,
-        payload: buildOfflinePayload(),
-      );
-      _lastSubmitWasQueued = true;
-      if (!mounted) return true;
-      setState(_resetToStart);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('لا يوجد اتصال — تم الحفظ وسيُرسل تلقائيًا'),
-        ),
-      );
-      return true;
-    }
-
-    setState(() {
-      _submitting = true;
-      _error = null;
-      _lastSubmitWasQueued = false;
     });
-
-    if (!SyncStatusService().isOnline) {
-      final result = await queueOffline();
-      if (mounted) setState(() => _submitting = false);
-      return result;
-    }
-
-    try {
-      final employee = await ErpService.resolveCurrentEmployee();
-      if (employee == null) {
-        setState(
-          () => _error =
-              'تعذر تحديد بيانات الموظف المرتبطة بحسابك — راجع الإدارة',
-        );
-        return false;
-      }
-
-      final body = <String, dynamic>{
-        'license_plate': vehicle.name,
-        'employee': employee,
-        'date': DateTime.now().toIso8601String().split('T').first,
-        'odometer': odometer,
-        'last_odometer': _lastOdometer ?? odometer,
-        'type': _vehicleSubtype == 'fuel' ? 'Fuel' : 'Service',
-      };
-      if (_vehicleSubtype == 'fuel') {
-        body['fuel_qty'] = 1;
-        body['price'] = amount;
-      } else {
-        body['service_detail'] = [
-          {
-            'service_item': _serviceItem!.name,
-            'type': 'Service',
-            'frequency': 'Mileage',
-            'expense_amount': amount,
-          },
-        ];
-      }
-
-      final createdLog = await ErpService.createDoc('Vehicle Log', body);
-      final logName = createdLog['name'] as String?;
-      if (logName == null) {
-        throw Exception('لم يرجع السيرفر اسم المستند بعد الإنشاء');
-      }
-
-      await _postNoteIfAny('Vehicle Log', logName);
-
-      // كان ناقص خالص — `createDoc` بيسيب المستند مسودة (docstatus 0)،
-      // وده مكانش بيتصلّح تاني في أي خطوة تانية (الـ RPC اللي بيعمل مطالبة
-      // المصروفات بيقرأ من سجل المركبة، مش بيعتمده). النتيجة: كل سجل مركبة
-      // كان فاضل "مسودة" على طول في Desk، وعداد المسافة (`last_odometer`)
-      // بتاع السيارة نفسه بيتحدث بس في الـ on_submit hook — يعني كمان كان
-      // بيفضل صفر لأي مركبة لسه محدش عمل submit يدوي لسجلاتها. مطالبة
-      // المصروفات المرتبطة لسه بتتعمل حتى لو الاعتماد ده فشل، زي ما هو
-      // موضح تحت.
-      try {
-        await ErpService.submitDoc('Vehicle Log', logName);
-      } catch (_) {
-        // نفس منطق التسامح تحت — سجل المركبة لسه محفوظ، المستخدم يقدر
-        // يعتمده يدويًا لو فشل الاعتماد الآلي لأي سبب.
-      }
-
-      String? claimName;
-      try {
-        claimName = await _createAndSubmitLinkedExpenseClaim(
-          vehicleLogName: logName,
-          employee: employee,
-          expenseType: _vehicleSubtype == 'fuel' ? 'بنزين' : 'صيانة',
-          amount: amount,
-          treasury: treasury,
-        );
-      } catch (_) {
-        // المصروف المرتبط فشل — Vehicle Log نفسه لسه محفوظ صح، المستخدم
-        // هيشوفه ويقدر يحاول تاني أو يراجعه يدويًا، مش هنخسر البيانات.
-      }
-
-      if (!mounted) return true;
-      setState(_resetToStart);
-      if (claimName != null) {
-        context.push(documentDetailRoute('Expense Claim', claimName));
-      } else {
-        context.push(documentDetailRoute('Vehicle Log', logName));
-      }
-      return true;
-    } catch (e) {
-      if (e is ErpException && e.isConnectivityFailure) {
-        return queueOffline();
-      }
-      if (!mounted) return false;
-      final message = handleErpError(context, e);
-      if (message != null) setState(() => _error = message);
-      return false;
-    } finally {
-      if (mounted) setState(() => _submitting = false);
-    }
   }
 
-  /// Fetches the safe draft (linkage + duplicate guard + computed amount)
-  /// via [ErpService.makeExpenseClaimFromVehicleLog], then replaces its one
-  /// generic row with a properly categorized one so it posts to the right
-  /// account in the new chart-of-accounts structure, attaches the
-  /// treasury/employee/approver/dimension, and submits immediately.
-  Future<String> _createAndSubmitLinkedExpenseClaim({
-    required String vehicleLogName,
-    required String employee,
-    required String expenseType,
-    required num amount,
-    required TreasuryInfo treasury,
-  }) async {
-    final draft = await ErpService.makeExpenseClaimFromVehicleLog(
-      vehicleLogName,
-    );
-    final body = Map<String, dynamic>.from(draft)..remove('name');
-    body['expenses'] = [
-      {
-        'expense_type': expenseType,
-        'amount': amount,
-        'expense_date': DateTime.now().toIso8601String().split('T').first,
-      },
-    ];
-    await _attachPaymentAndDimension(
-      body,
-      employee: employee,
-      treasury: treasury,
-    );
-
-    final created = await ErpService.createDoc('Expense Claim', body);
-    final name = created['name'] as String;
-    await ErpService.submitDoc('Expense Claim', name);
-    return name;
-  }
-
-  /// `currency`/`exchange_rate` are genuinely mandatory server fields with
-  /// no auto-default on a bare API insert (confirmed live: omitting them
-  /// throws `MandatoryError`) — Desk's own client JS normally fills these
-  /// in, which a REST create bypasses entirely. `approval_status` is a
-  /// SEPARATE, real HRMS business rule (`expense_claim.py#on_submit`,
-  /// confirmed live): submission is refused unless it's explicitly
-  /// "Approved" or "Rejected" beforehand, regardless of any workflow —
-  /// setting it to "Approved" here IS the "no human gate, lands in the
-  /// books immediately" behavior, not a workaround for one.
-  ///
-  /// `sanctioned_amount`/`cost_center`/`payable_account` are the real fix
-  /// for a genuinely nasty bug confirmed live this round: without them, the
-  /// claim would insert and submit successfully, report `is_paid: 1`, and
-  /// STILL post zero GL entries — worse, `grand_total`/`total_sanctioned_amount`
-  /// themselves silently compute to 0 (Desk's client JS normally copies
-  /// `amount` → `sanctioned_amount` as you type; a bare REST insert skips
-  /// that entirely), and per-line `cost_center` is mandatory for GL
-  /// construction even though the document-level one auto-defaults. A
-  /// missing `payable_account` fails GL entry construction outright even
-  /// with `is_paid=1`. All three confirmed by reproducing the exact bug
-  /// live and iterating until real GL Entries appeared.
-  Future<void> _attachPaymentAndDimension(
-    Map<String, dynamic> body, {
-    required String employee,
-    required TreasuryInfo treasury,
-  }) async {
-    body['currency'] = 'EGP';
-    body['exchange_rate'] = 1;
-    body['approval_status'] = 'Approved';
-    body['is_paid'] = 1;
-    if (treasury.modeOfPayment != null) {
-      body['mode_of_payment'] = treasury.modeOfPayment;
-    }
-    if (treasury.account != null) {
-      body['bank_or_cash_account'] = treasury.account;
-    }
-
-    final salesPerson = await ErpService.resolveCurrentSalesPerson();
-    if (salesPerson != null) body['المندوب'] = salesPerson;
-
-    final approver = await ErpService.resolveExpenseApprover(employee);
-    if (approver != null) body['expense_approver'] = approver;
-
-    final defaults = await ErpService.resolveExpenseAccountingDefaults(employee);
-    if (defaults.payableAccount != null) {
-      body['payable_account'] = defaults.payableAccount;
-    }
-    final expenses = body['expenses'];
-    if (expenses is List) {
-      for (final row in expenses) {
-        if (row is! Map) continue;
-        row['sanctioned_amount'] = row['amount'];
-        if (defaults.costCenter != null && row['cost_center'] == null) {
-          row['cost_center'] = defaults.costCenter;
-        }
-      }
-    }
-    if (defaults.costCenter != null) body['cost_center'] = defaults.costCenter;
-  }
-
-  /// `false` هنا معناها فشل حقيقي — [SwipeToConfirmButton] بيعكسها كحالة
-  /// حمراء بدل ما يفترض النجاح لمجرد إن حركة السحب خلصت.
   Future<bool> _submitExpenseClaimPath() async {
     if (!_canSubmitExpenseClaim) return false;
-    final expenseType = _expenseType!;
-    final amount = double.parse(_amountController.text.trim());
-    final treasury = _treasury!;
-    final today = DateTime.now().toIso8601String().split('T').first;
-
-    Future<bool> queueOffline() async {
-      await SyncEngine().enqueue(
-        type: SyncJobType.expenseClaimPersonalCreate,
-        payload: {
-          'expenseType': expenseType.name,
-          'amount': amount,
-          'expenseDate': today,
-          'modeOfPayment': treasury.modeOfPayment,
-          'account': treasury.account,
-          'note': _notesController.text.trim(),
-        },
-      );
-      _lastSubmitWasQueued = true;
-      if (!mounted) return true;
-      setState(_resetToStart);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('لا يوجد اتصال — تم الحفظ وسيُرسل تلقائيًا'),
-        ),
-      );
-      return true;
-    }
-
-    setState(() {
-      _submitting = true;
-      _error = null;
-      _lastSubmitWasQueued = false;
+    return _queueExpense(SyncJobType.expenseClaimPersonalCreate, {
+      'expenseType': _expenseType!.name,
+      'amount': double.parse(_amountController.text.trim()),
+      'expenseDate': DateTime.now().toIso8601String().split('T').first,
+      'modeOfPayment': _treasury!.modeOfPayment,
+      'account': _treasury!.account,
+      'note': _notesController.text.trim(),
     });
-
-    if (!SyncStatusService().isOnline) {
-      final result = await queueOffline();
-      if (mounted) setState(() => _submitting = false);
-      return result;
-    }
-
-    // `true` only once `createDoc` below actually succeeds — a connectivity
-    // failure AFTER that point (e.g. the `submitDoc` call) must NOT queue a
-    // fresh duplicate claim; the created draft is already recoverable
-    // manually from its own document screen.
-    var created = false;
-    try {
-      final employee = await ErpService.resolveCurrentEmployee();
-      if (employee == null) {
-        setState(
-          () => _error =
-              'تعذر تحديد بيانات الموظف المرتبطة بحسابك — راجع الإدارة',
-        );
-        return false;
-      }
-
-      final body = <String, dynamic>{
-        'employee': employee,
-        'posting_date': today,
-        'expenses': [
-          {
-            'expense_type': expenseType.name,
-            'amount': amount,
-            'expense_date': today,
-          },
-        ],
-      };
-      await _attachPaymentAndDimension(
-        body,
-        employee: employee,
-        treasury: treasury,
-      );
-
-      final createdDoc = await ErpService.createDoc('Expense Claim', body);
-      created = true;
-      final createdName = createdDoc['name'] as String?;
-      if (createdName == null) {
-        throw Exception('لم يرجع السيرفر اسم المستند بعد الإنشاء');
-      }
-
-      await _postNoteIfAny('Expense Claim', createdName);
-      await ErpService.submitDoc('Expense Claim', createdName);
-
-      if (!mounted) return true;
-      setState(_resetToStart);
-      context.push(documentDetailRoute('Expense Claim', createdName));
-      return true;
-    } catch (e) {
-      if (!created && e is ErpException && e.isConnectivityFailure) {
-        return queueOffline();
-      }
-      if (!mounted) return false;
-      final message = handleErpError(context, e);
-      if (message != null) setState(() => _error = message);
-      return false;
-    } finally {
-      if (mounted) setState(() => _submitting = false);
-    }
   }
 
   @override

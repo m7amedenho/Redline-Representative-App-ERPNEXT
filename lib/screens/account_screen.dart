@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:local_auth/local_auth.dart';
 
 import '../services/auth_service.dart';
+import '../local_db/app_database.dart';
 import '../theme/app_theme.dart';
 
 /// Account screen — real logout flow, plus the biometric-lock preference
@@ -53,6 +54,21 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Future<void> _confirmLogout() async {
+    final jobs = await AppDatabase.instance
+        .select(AppDatabase.instance.syncJobs)
+        .get();
+    if (!mounted) return;
+    if (jobs.any((job) => job.status != 'success')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'عندك عمليات لم يكتمل رفعها. ارفعها أو راجعها من قائمة الرفع قبل تسجيل الخروج.',
+          ),
+        ),
+      );
+      context.push('/sync-queue');
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(

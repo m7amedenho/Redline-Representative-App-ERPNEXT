@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
@@ -74,6 +75,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
   bool _loadingItemMovements = false;
   List<_MovementRow> _itemMovements = [];
   String? _itemMovementsError;
+  Map<String, dynamic>? _itemTotals;
 
   final Map<String, String> _itemNameCache = {};
 
@@ -436,6 +438,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
     setState(() {
       _loadingItemMovements = true;
       _itemMovementsError = null;
+      _itemTotals = null;
     });
     try {
       final rows = await ErpService.getList(
@@ -461,10 +464,18 @@ class _StockMovementScreenState extends State<StockMovementScreen>
         limit: 1000,
       );
       _itemNameCache[item.name] = item.label;
+      final totals = await ErpService.callMethod(
+        '/api/method/red_app.mobile_team.stock_totals',
+        params: {
+          'item_code': item.name,
+          'warehouses': jsonEncode(_activeWarehouseFilter),
+        },
+      );
       await _resolveSerialBatchBundles(rows);
       if (!mounted) return;
       setState(() {
         _itemMovements = _mapRows(rows);
+        _itemTotals = totals;
         _loadingItemMovements = false;
       });
     } catch (e) {
@@ -694,6 +705,43 @@ class _StockMovementScreenState extends State<StockMovementScreen>
             ),
           ),
         ),
+        if (_itemTotals != null &&
+            !_loadingItemMovements &&
+            _itemMovementsError == null)
+          Card(
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                children: [
+                  Text(
+                    'إجمالي حركة الصنف (${_itemTotals!['uom'] ?? ''})',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 20,
+                    runSpacing: 8,
+                    children: [
+                      Text(
+                        'الوارد: ${(_itemTotals!['incoming'] as num).toStringAsFixed(2)}',
+                      ),
+                      Text(
+                        'المنصرف: ${(_itemTotals!['outgoing'] as num).toStringAsFixed(2)}',
+                      ),
+                      Text(
+                        'الصافي: ${(_itemTotals!['net'] as num).toStringAsFixed(2)}',
+                      ),
+                    ],
+                  ),
+                  const Text(
+                    'الإجمالي لكل الحركات في المخازن المختارة؛ القائمة تعرض أحدث 1000 حركة.',
+                    style: TextStyle(fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ),
         Expanded(child: _buildItemTabBody()),
       ],
     );

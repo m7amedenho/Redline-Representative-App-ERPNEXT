@@ -62,6 +62,75 @@ void main() {
     await store.write('red_erp_refresh_token', 'RT-current');
   });
 
+  test('Frappe nested validation messages retain the actual cause', () async {
+    final dio = Dio()
+      ..httpClientAdapter = _FakeAdapter(
+        (_) => _jsonResponse({
+          'exc_type': 'LinkValidationError',
+          '_server_messages': jsonEncode([
+            jsonEncode({'message': 'العملة <b>EGP</b> غير موجودة'}),
+          ]),
+        }, 417),
+      );
+    ErpService.debugOverrideDio(dio);
+    await expectLater(
+      ErpService.createDoc('Expense Claim', {}),
+      throwsA(
+        isA<ErpException>()
+            .having((e) => e.message, 'cause', 'العملة EGP غير موجودة')
+            .having(
+              (e) => e.isConnectivityFailure,
+              'must not queue server rejection',
+              false,
+            ),
+      ),
+    );
+  });
+
+  test('permission denial is not an expired session', () async {
+    final dio = Dio()
+      ..httpClientAdapter = _FakeAdapter(
+        (_) => _jsonResponse({
+          'exc_type': 'PermissionError',
+          '_server_messages': jsonEncode([
+            jsonEncode({'message': 'لا تملك صلاحية Expense Claim'}),
+          ]),
+        }, 403),
+      );
+    ErpService.debugOverrideDio(dio);
+    await expectLater(
+      ErpService.getDoc('Expense Claim', 'E-1'),
+      throwsA(
+        isA<ErpException>()
+            .having((e) => e.message, 'cause', contains('Expense Claim'))
+            .having((e) => e.sessionExpired, 'keep login', false),
+      ),
+    );
+  });
+
+  test('malformed errors do not expose server tracebacks', () async {
+    final dio = Dio()
+      ..httpClientAdapter = _FakeAdapter(
+        (_) => _jsonResponse({
+          '_server_messages': '{',
+          'exception': 'Traceback with variables: SECRET',
+        }, 500),
+      );
+    ErpService.debugOverrideDio(dio);
+    await expectLater(
+      ErpService.createDoc('Expense Claim', {}),
+      throwsA(
+        isA<ErpException>()
+            .having((e) => e.message, 'status', contains('500'))
+            .having(
+              (e) => e.message,
+              'no internals',
+              isNot(contains('SECRET')),
+            ),
+      ),
+    );
+  });
+
   test(
     'createDoc posts to /api/resource/<DocType> and unwraps {data: ...}',
     () async {
