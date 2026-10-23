@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "628594090275",
+    "project_id": "redline-fadb6",
+    "storage_bucket": "redline-fadb6.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:628594090275:android:5504248bb667d5edc62c96",
+        "android_client_info": {
+          "package_name": "com.redtech.redline"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD5rbzbQoJXZVs61Clk-XHtT5mYnf-s4Nk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
