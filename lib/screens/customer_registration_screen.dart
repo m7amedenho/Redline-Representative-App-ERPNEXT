@@ -12,16 +12,8 @@ import '../services/sync_engine.dart';
 import '../services/sync_status_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
-import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
 import 'document_detail_screen.dart';
-
-const _customerTypes = ['Individual', 'Company', 'Partnership'];
-const _customerTypeLabels = {
-  'Individual': 'فرد',
-  'Company': 'شركة',
-  'Partnership': 'شراكة',
-};
 
 /// Formats a locally-entered Egyptian mobile number (`01xxxxxxxxx`) into the
 /// `+20xxxxxxxxxx` E.164-ish form the server's `custom_رقم_الهاتف` Phone
@@ -30,9 +22,20 @@ const _customerTypeLabels = {
 /// Leaves an already-prefixed value (`+...`) untouched.
 String _formatPhone(String raw) {
   final trimmed = raw.trim();
-  if (trimmed.isEmpty || trimmed.startsWith('+')) return trimmed;
-  final digits = trimmed.startsWith('0') ? trimmed.substring(1) : trimmed;
-  return '+20$digits';
+  if (trimmed.isEmpty) return trimmed;
+  final digits = trimmed.replaceAll(RegExp(r'[^0-9]'), '');
+  if (digits.startsWith('0020')) {
+    final national = digits.substring(4);
+    return '+20${national.startsWith('0') ? national.substring(1) : national}';
+  }
+  if (digits.startsWith('20') && digits.length == 12) return '+$digits';
+  if (digits.startsWith('200') && digits.length == 13) {
+    return '+20${digits.substring(3)}';
+  }
+  if (digits.startsWith('0')) return '+20${digits.substring(1)}';
+  if (digits.length == 10 && digits.startsWith('1')) return '+20$digits';
+  if (trimmed.startsWith('+')) return '+$digits';
+  return '+$digits';
 }
 
 /// New-customer registration AND editing — `POST`/`PUT
@@ -71,15 +74,10 @@ class _CustomerRegistrationScreenState
   final _creditLimitController = TextEditingController();
   final _nationalIdController = TextEditingController();
 
-  String _customerType = 'Individual';
-  PickedRecord? _customerGroup;
-  PickedRecord? _gender;
-  PickedRecord? _priceList;
-  PickedRecord? _paymentTerms;
-
   String? _territory;
   List<String> _territoryChoices = const [];
   bool _resolvingTerritory = true;
+  bool _territoryRequired = true;
 
   bool _submitting = false;
   bool _lastSubmitWasQueued = false;
@@ -109,8 +107,10 @@ class _CustomerRegistrationScreenState
 
   void _loadFromEditDoc(Map<String, dynamic> doc) {
     _nameController.text = (doc['customer_name'] as String?) ?? '';
-    _customerType = (doc['customer_type'] as String?) ?? 'Individual';
-    _phone1Controller.text = (doc['custom_رقم_الهاتف'] as String?) ?? '';
+    final savedMobile = (doc['custom_رقم_الهاتف'] as String?)?.trim();
+    _phone1Controller.text = savedMobile?.isNotEmpty == true
+        ? savedMobile!
+        : (doc['mobile_no'] as String?) ?? '';
     _phone2Controller.text = (doc['custom_رقم_الهاتف_اخر'] as String?) ?? '';
     _addressController.text = (doc['custom_العنوان'] as String?) ?? '';
     _nationalIdController.text = (doc['custom_الرقم_القومى'] as String?) ?? '';
@@ -122,23 +122,6 @@ class _CustomerRegistrationScreenState
       _guaranteesController.text = guarantees
           .replaceAll(RegExp(r'<[^>]*>'), '')
           .trim();
-    }
-
-    final customerGroup = doc['customer_group'] as String?;
-    if (customerGroup != null && customerGroup.isNotEmpty) {
-      _customerGroup = PickedRecord(name: customerGroup, label: customerGroup);
-    }
-    final gender = doc['gender'] as String?;
-    if (gender != null && gender.isNotEmpty) {
-      _gender = PickedRecord(name: gender, label: gender);
-    }
-    final priceList = doc['default_price_list'] as String?;
-    if (priceList != null && priceList.isNotEmpty) {
-      _priceList = PickedRecord(name: priceList, label: priceList);
-    }
-    final paymentTerms = doc['payment_terms'] as String?;
-    if (paymentTerms != null && paymentTerms.isNotEmpty) {
-      _paymentTerms = PickedRecord(name: paymentTerms, label: paymentTerms);
     }
 
     final creditLimits = doc['credit_limits'];
@@ -156,9 +139,17 @@ class _CustomerRegistrationScreenState
   /// failure (falls back to letting the server/manager assign it later).
   Future<void> _resolveTerritory() async {
     try {
+      final roles = await AuthService.currentUserRoles();
       final territories = await ErpService.getExpandedUserTerritories();
       if (!mounted) return;
       setState(() {
+        _territoryRequired =
+            !roles.contains('WF - General Manager') &&
+            !roles.contains('WF - Accounts Manager') &&
+            (roles.contains('WF - Sales Rep') ||
+                roles.contains('Field Sales Rep') ||
+                roles.contains('WF - Region Manager') ||
+                roles.contains('Region Manager'));
         if (territories.length == 1) {
           _territory = territories.first;
         } else {
@@ -267,7 +258,9 @@ class _CustomerRegistrationScreenState
       _phone1Controller.text.trim().isNotEmpty &&
       _guaranteesController.text.trim().isNotEmpty &&
       !_submitting &&
-      (_territoryChoices.isEmpty || _territory != null);
+      (_isEditing ||
+          (!_resolvingTerritory &&
+              (!_territoryRequired || _territory != null)));
 
   Future<void> _pickTerritory() async {
     final choices = _territoryChoices;
@@ -309,66 +302,6 @@ class _CustomerRegistrationScreenState
     if (selected != null) setState(() => _territory = selected);
   }
 
-  Future<void> _pickLink({
-    required String doctype,
-    required String searchField,
-    required String title,
-    required void Function(PickedRecord?) onPicked,
-    List<List<dynamic>>? extraFilters,
-  }) async {
-    final result = await showSearchPicker(
-      context: context,
-      title: title,
-      search: (query) async {
-        final filters = <List<dynamic>>[
-          ...?extraFilters,
-          if (query.isNotEmpty) [searchField, 'like', '%$query%'],
-        ];
-        final list = await CacheService.getSearchListCached(
-          cacheDoctype: '${doctype}_master',
-          fetch: () => ErpService.getList(
-            doctype,
-            filters: filters.isEmpty ? null : filters,
-            fields: const ['name'],
-            limit: 20,
-          ),
-          searchFilter: (row) {
-            final name = (row['name'] ?? '').toString().toLowerCase();
-            final q = query.toLowerCase();
-            if (q.isNotEmpty && !name.contains(q)) return false;
-            
-            if (extraFilters != null) {
-              for (final filter in extraFilters) {
-                if (filter.length == 3) {
-                  final field = filter[0].toString();
-                  final op = filter[1].toString();
-                  final val = filter[2];
-                  final rowVal = (row[field] ?? '').toString();
-                  if (op == '=') {
-                    if (rowVal != val.toString()) return false;
-                  } else if (op == 'in') {
-                    final listVal = val as List<dynamic>;
-                    if (!listVal.contains(rowVal)) return false;
-                  }
-                }
-              }
-            }
-            return true;
-          },
-        );
-        return list
-            .map(
-              (r) => PickedRecord(
-                name: r['name'] as String,
-                label: r['name'] as String,
-              ),
-            )
-            .toList();
-      },
-    );
-    if (result != null) onPicked(result);
-  }
-
   /// `false` هنا معناها فشل حقيقي — [SwipeToConfirmButton] بيعكسها كحالة
   /// حمراء بدل ما يفترض النجاح لمجرد إن حركة السحب خلصت.
   Future<bool> _submit() async {
@@ -386,7 +319,9 @@ class _CustomerRegistrationScreenState
       // بدل إعادة الالتقاط — وإلا نفس الالتقاط الصامت القديم كـ fallback.
       final locationGeoJson =
           _capturedLocationGeoJson ?? await _captureLocationGeoJson();
-      if (mounted && _capturedLocationGeoJson == null && _locationStatus != null) {
+      if (mounted &&
+          _capturedLocationGeoJson == null &&
+          _locationStatus != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('الموقع: $_locationStatus'),
@@ -397,7 +332,10 @@ class _CustomerRegistrationScreenState
 
       body = <String, dynamic>{
         'customer_name': _nameController.text.trim(),
-        'customer_type': _customerType,
+        'customer_type': _isEditing
+            ? (widget.editDoc?['customer_type'] as String? ?? 'Individual')
+            : 'Individual',
+        'mobile_no': _formatPhone(_phone1Controller.text),
         'custom_رقم_الهاتف': _formatPhone(_phone1Controller.text),
         'custom_الضمانات': _guaranteesController.text.trim(),
       };
@@ -415,12 +353,6 @@ class _CustomerRegistrationScreenState
         body['custom_location'] = locationGeoJson;
       }
       if (_territory != null) body['territory'] = _territory;
-      if (_customerGroup != null) body['customer_group'] = _customerGroup!.name;
-      if (_customerType == 'Individual' && _gender != null) {
-        body['gender'] = _gender!.name;
-      }
-      if (_priceList != null) body['default_price_list'] = _priceList!.name;
-      if (_paymentTerms != null) body['payment_terms'] = _paymentTerms!.name;
 
       final editDoc = widget.editDoc;
       if (editDoc != null) {
@@ -516,6 +448,11 @@ class _CustomerRegistrationScreenState
       }
 
       final created = await ErpService.createDoc('Customer', body);
+      try {
+        await CacheService.invalidate('Customer_list');
+      } catch (_) {
+        // The customer is already created; cache maintenance is best effort.
+      }
       if (!mounted) return true;
 
       final createdName = created['name'] as String?;
@@ -529,7 +466,9 @@ class _CustomerRegistrationScreenState
       return true;
     } catch (e) {
       final capturedBody = body;
-      if (e is ErpException && e.isConnectivityFailure && capturedBody != null) {
+      if (e is ErpException &&
+          e.isConnectivityFailure &&
+          capturedBody != null) {
         final editDoc = widget.editDoc;
         if (editDoc != null) {
           await SyncEngine().enqueue(
@@ -597,18 +536,36 @@ class _CustomerRegistrationScreenState
                   ),
                   const SizedBox(height: 16),
                   _label('نوع العميل'),
-                  _buildCustomerTypeSelector(),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 14,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(AppRadius.field),
+                    ),
+                    child: const Text(
+                      '\u0641\u0631\u062f',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   _label('الرقم القومي'),
                   TextFormField(
                     controller: _nationalIdController,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(hintText: 'الرقم القومي للعميل المكون من 14 رقم'),
+                    decoration: const InputDecoration(
+                      hintText: 'الرقم القومي للعميل المكون من 14 رقم',
+                    ),
                   ),
                   const SizedBox(height: 16),
                   _label('رقم الموبايل'),
                   TextFormField(
                     controller: _phone1Controller,
+                    textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.left,
                     keyboardType: TextInputType.phone,
                     decoration: const InputDecoration(hintText: '01xxxxxxxxx'),
                     onChanged: (_) => setState(() {}),
@@ -617,6 +574,8 @@ class _CustomerRegistrationScreenState
                   _label('رقم موبايل آخر '),
                   TextFormField(
                     controller: _phone2Controller,
+                    textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.left,
                     keyboardType: TextInputType.phone,
                     decoration: const InputDecoration(hintText: '01xxxxxxxxx'),
                   ),
@@ -647,7 +606,9 @@ class _CustomerRegistrationScreenState
                               const SizedBox(
                                 width: 18,
                                 height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
                             else
                               Icon(
@@ -696,56 +657,7 @@ class _CustomerRegistrationScreenState
                     decoration: const InputDecoration(hintText: '0.00'),
                   ),
                   const SizedBox(height: 16),
-                  _label('المجموعة '),
-                  _buildPickerField(
-                    label: _customerGroup?.label,
-                    hint: 'اختر مجموعة العميل',
-                    onTap: () => _pickLink(
-                      doctype: 'Customer Group',
-                      searchField: 'name',
-                      title: 'اختر مجموعة العميل',
-                      onPicked: (r) => setState(() => _customerGroup = r),
-                    ),
-                  ),
-                  if (_customerType == 'Individual') ...[
-                    const SizedBox(height: 16),
-                    _label('النوع '),
-                    _buildPickerField(
-                      label: _gender?.label,
-                      hint: 'اختر النوع',
-                      onTap: () => _pickLink(
-                        doctype: 'Gender',
-                        searchField: 'name',
-                        title: 'اختر النوع',
-                        onPicked: (r) => setState(() => _gender = r),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  _label('قائمة الأسعار '),
-                  _buildPickerField(
-                    label: _priceList?.label,
-                    hint: 'اختر قائمة الأسعار',
-                    onTap: () => _pickLink(
-                      doctype: 'Price List',
-                      searchField: 'name',
-                      title: 'اختر قائمة الأسعار',
-                      onPicked: (r) => setState(() => _priceList = r),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  _label('شروط الدفع '),
-                  _buildPickerField(
-                    label: _paymentTerms?.label,
-                    hint: 'اختر شروط الدفع',
-                    onTap: () => _pickLink(
-                      doctype: 'Payment Terms Template',
-                      searchField: 'name',
-                      title: 'اختر شروط الدفع',
-                      onPicked: (r) => setState(() => _paymentTerms = r),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
+
                   _label('المنطقة'),
                   if (_resolvingTerritory)
                     const Padding(
@@ -830,39 +742,6 @@ class _CustomerRegistrationScreenState
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildCustomerTypeSelector() {
-    return Row(
-      children: _customerTypes.map((type) {
-        final selected = type == _customerType;
-        return Expanded(
-          child: Padding(
-            padding: const EdgeInsets.only(left: 8),
-            child: Material(
-              color: selected ? AppColors.accent : AppColors.white,
-              borderRadius: BorderRadius.circular(AppRadius.field),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(AppRadius.field),
-                onTap: () => setState(() => _customerType = type),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    _customerTypeLabels[type]!,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: selected ? AppColors.white : AppColors.black,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      }).toList(),
     );
   }
 

@@ -23,6 +23,7 @@ import '../widgets/loading_indicator.dart';
 import '../widgets/log_visit_prompt.dart';
 import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
+import '../widgets/attachment_preview_strip.dart';
 import 'treasury_screen.dart';
 
 /// Route path for [DocumentDetailScreen] — doctype/name are URL-encoded
@@ -59,9 +60,13 @@ class DocumentDetailScreen extends StatefulWidget {
 
 class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   Map<String, dynamic>? _doc;
+  Map<String, dynamic> _itemTracking = {};
   bool _loadingDoc = true;
   String? _docError;
   Map<String, dynamic>? _customerCredit;
+  List<Map<String, dynamic>> _attachments = const [];
+  final List<String> _pendingPhotoPaths = [];
+  bool _loadingAttachments = true;
 
   Future<void> _loadCustomerDebt(Map<String, dynamic> doc) async {
     final customer = doc['customer']?.toString() ?? doc['party']?.toString();
@@ -120,6 +125,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   void initState() {
     super.initState();
     _loadDocument();
+    _loadAttachments();
     _loadComments();
     _loadActivity();
   }
@@ -128,6 +134,29 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   void dispose() {
     _commentController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadAttachments() async {
+    try {
+      final files = await ErpService.getAttachments(
+        widget.doctype,
+        widget.name,
+      );
+      if (!mounted) return;
+      final uploadedNames = files
+          .map((file) => file['file_name']?.toString())
+          .whereType<String>()
+          .toSet();
+      setState(() {
+        _attachments = files;
+        _pendingPhotoPaths.removeWhere(
+          (path) => uploadedNames.contains(p.basename(path)),
+        );
+        _loadingAttachments = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingAttachments = false);
+    }
   }
 
   Future<void> _loadDocument() async {
@@ -140,6 +169,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       if (!mounted) return;
       setState(() => _doc = doc);
       await Future.wait([
+        _loadItemTracking(),
         _loadTransitions(),
         _loadWorkflowStates(),
         _loadItemDiscountLimits(),
@@ -166,6 +196,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       if (!mounted) return;
       setState(() => _doc = doc);
       await Future.wait([
+        _loadItemTracking(),
         _loadTransitions(),
         _loadWorkflowStates(),
         _loadItemDiscountLimits(),
@@ -174,9 +205,32 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         _loadComments(),
         _loadActivity(),
         _loadCustomerDebt(doc),
+        _loadAttachments(),
       ]);
     } catch (_) {
       // Best-effort — a failed pull-to-refresh just leaves the screen as-is.
+    }
+  }
+
+  Future<void> _loadItemTracking() async {
+    if (!const {
+      'Sales Invoice',
+      'Sales Order',
+      'Material Request',
+      'Stock Entry',
+      'Delivery Note',
+      'Purchase Receipt',
+    }.contains(widget.doctype)) {
+      return;
+    }
+    try {
+      final data = await ErpService.callMethod(
+        '/api/method/red_app.api.get_item_tracking',
+        params: {'doctype': widget.doctype, 'docname': widget.name},
+      );
+      if (mounted) setState(() => _itemTracking = data);
+    } catch (_) {
+      // The saved row's own batch/serial fields remain visible below.
     }
   }
 
@@ -677,10 +731,32 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     if (doc == null) return;
     setState(() => _sharingPdf = true);
     try {
+      final pdfDoc = Map<String, dynamic>.from(doc);
+      final rawItems = doc['items'];
+      if (rawItems is List) {
+        pdfDoc['items'] = rawItems.whereType<Map>().map((rawItem) {
+          final item = Map<String, dynamic>.from(rawItem);
+          final tracking = _itemTracking[item['name']] as Map?;
+          final batches = tracking?['batches'] as List? ?? const [];
+          final serials = tracking?['serials'] as List? ?? const [];
+          if (batches.isNotEmpty) {
+            item['batch_details'] = batches
+                .whereType<Map>()
+                .map((batch) {
+                  final expiry = batch['expiry_date']?.toString();
+                  return '${batch['batch_no']}'
+                      '${expiry == null || expiry.isEmpty ? '' : ' (صلاحية $expiry)'}';
+                })
+                .join('، ');
+          }
+          if (serials.isNotEmpty) item['serial_details'] = serials.join('، ');
+          return item;
+        }).toList();
+      }
       final bytes = await PdfBuilderService.buildDocumentPdf(
         doctype: widget.doctype,
         name: widget.name,
-        doc: doc,
+        doc: pdfDoc,
       );
       if (!mounted) return;
       await Printing.sharePdf(bytes: bytes, filename: '${widget.name}.pdf');
@@ -705,7 +781,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   /// durable app-support folder and queues a `photoAttach` job — replayed
   /// by `SyncEngine` once online, which deletes the local copy only after
   /// a confirmed-success upload.
-  Future<void> _queuePhotoOffline(String sourcePath) async {
+  Future<String> _queuePhotoOffline(String sourcePath) async {
     final supportDir = await getApplicationSupportDirectory();
     final photosDir = Directory(p.join(supportDir.path, 'pending_photos'));
     await photosDir.create(recursive: true);
@@ -719,13 +795,14 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       payload: {'doctype': widget.doctype, 'docname': widget.name},
       localPhotoPath: destPath,
     );
+    return destPath;
   }
 
   /// Returns `true` if it was QUEUED for later rather than uploaded live —
   /// throws on a real failure.
   Future<bool> _uploadOrQueuePhoto(String sourcePath) async {
     if (!SyncStatusService().isOnline) {
-      await _queuePhotoOffline(sourcePath);
+      _pendingPhotoPaths.add(await _queuePhotoOffline(sourcePath));
       return true;
     }
     try {
@@ -737,7 +814,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       return false;
     } catch (e) {
       if (e is ErpException && e.isConnectivityFailure) {
-        await _queuePhotoOffline(sourcePath);
+        _pendingPhotoPaths.add(await _queuePhotoOffline(sourcePath));
         return true;
       }
       rethrow;
@@ -756,6 +833,11 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     try {
       final queued = await _uploadOrQueuePhoto(photo.path);
       if (!mounted) return;
+      setState(() {});
+      if (!queued) {
+        await _loadAttachments();
+        if (!mounted) return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -803,6 +885,11 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       }
     }
     if (!mounted) return;
+    setState(() {});
+    if (uploaded > 0) {
+      await _loadAttachments();
+      if (!mounted) return;
+    }
     if (uploaded > 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('تم إرفاق $uploaded صورة بالمستند')),
@@ -1677,6 +1764,39 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                     ),
                   ),
                 ],
+                if (widget.doctype == 'Customer')
+                  for (final phoneField in const [
+                    ('custom_رقم_الهاتف', 'الهاتف'),
+                    ('custom_رقم_الهاتف_اخر', 'الهاتف الآخر'),
+                  ])
+                    if ((doc[phoneField.$1]?.toString().trim().isNotEmpty ??
+                        false)) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '${phoneField.$2}: ${doc[phoneField.$1]}',
+                        textDirection: TextDirection.ltr,
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(
+                          color: AppColors.midGray,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                if (widget.doctype == 'Customer' &&
+                    (doc['custom_رقم_الهاتف']?.toString().trim().isEmpty ??
+                        true) &&
+                    doc['mobile_no']?.toString().trim().isNotEmpty == true) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '\u0627\u0644\u0647\u0627\u062a\u0641: ${doc['mobile_no']}',
+                    textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      color: AppColors.midGray,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
                 if (_customerCredit != null) ...[
                   const SizedBox(height: 4),
                   Text(
@@ -1788,6 +1908,11 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
               ),
             ),
           ],
+          AttachmentPreviewStrip(
+            attachments: _attachments,
+            localPaths: _pendingPhotoPaths,
+            loading: _loadingAttachments,
+          ),
           if (widget.doctype == 'Sales Invoice' &&
               docstatus == 1 &&
               ((doc['outstanding_amount'] as num?) ?? 0) > 0) ...[
@@ -2072,6 +2197,9 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           ...rows.asMap().entries.map((entry) {
             final index = entry.key;
             final item = entry.value;
+            final tracking = _itemTracking[item['name']] as Map?;
+            final batches = tracking?['batches'] as List? ?? const [];
+            final serials = tracking?['serials'] as List? ?? const [];
             final name = (item['item_name'] ?? item['item_code'] ?? '—')
                 .toString();
             final qty = item['qty'];
@@ -2109,8 +2237,9 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                             fontSize: 12,
                           ),
                         ),
-                        if (item['batch_no']?.toString().trim().isNotEmpty ??
-                            false)
+                        if (batches.isEmpty &&
+                            (item['batch_no']?.toString().trim().isNotEmpty ??
+                                false))
                           Text(
                             'الدفعة: ${item['batch_no']}',
                             style: const TextStyle(
@@ -2118,8 +2247,26 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                               fontSize: 11.5,
                             ),
                           ),
-                        if (item['serial_no']?.toString().trim().isNotEmpty ??
-                            false)
+                        for (final batch in batches.whereType<Map>())
+                          Text(
+                            'Batch: ${batch['batch_no']}'
+                            '${(batch['expiry_date']?.toString().isNotEmpty ?? false) ? ' • الصلاحية: ${batch['expiry_date']}' : ''}',
+                            style: const TextStyle(
+                              color: AppColors.midGray,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        if (serials.isNotEmpty)
+                          Text(
+                            'Serial: ${serials.join('، ')}',
+                            style: const TextStyle(
+                              color: AppColors.midGray,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        if (serials.isEmpty &&
+                            (item['serial_no']?.toString().trim().isNotEmpty ??
+                                false))
                           Text(
                             'السيريال: ${item['serial_no'].toString().replaceAll('\n', '، ')}',
                             style: const TextStyle(

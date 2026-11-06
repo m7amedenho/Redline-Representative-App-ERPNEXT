@@ -291,6 +291,50 @@ class _CustomersScreenState extends State<CustomersScreen> {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
+                if (customer.disabled) ...[
+                  const SizedBox(height: 6),
+                  FutureBuilder<Map<String, dynamic>>(
+                    future: ErpService.getDoc('Customer', customer.name),
+                    builder: (context, snapshot) {
+                      if (!snapshot.hasData) {
+                        return const Text('العميل معطل أو مجمد');
+                      }
+                      final doc = snapshot.data!;
+                      final reasons = <String>[
+                        if (doc['disabled'] == 1) 'معطل',
+                        if (doc['is_frozen'] == 1) 'مجمد',
+                        if (doc['workflow_state']?.toString().isNotEmpty ==
+                            true)
+                          'حالة الموافقة: ${doc['workflow_state']}',
+                        if (doc['custom_disabled_reason']
+                                ?.toString()
+                                .isNotEmpty ==
+                            true)
+                          'السبب: ${doc['custom_disabled_reason']}',
+                        if (doc['custom_mobile_disabled_reason']
+                                ?.toString()
+                                .isNotEmpty ==
+                            true)
+                          'السبب: ${doc['custom_mobile_disabled_reason']}',
+                      ];
+                      final hasReason =
+                          doc['custom_disabled_reason']
+                                  ?.toString()
+                                  .isNotEmpty ==
+                              true ||
+                          doc['custom_mobile_disabled_reason']
+                                  ?.toString()
+                                  .isNotEmpty ==
+                              true;
+                      return Text(
+                        [
+                          ...reasons,
+                          if (!hasReason) 'سبب التعطيل غير مسجل',
+                        ].join(' • '),
+                      );
+                    },
+                  ),
+                ],
                 const SizedBox(height: 8),
                 FutureBuilder<Map<String, dynamic>?>(
                   future: _fetchCustomerCredit(customer.name),
@@ -501,7 +545,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
           borderRadius: BorderRadius.circular(AppRadius.card),
           child: InkWell(
             borderRadius: BorderRadius.circular(AppRadius.card),
-            onTap: isDisabled ? null : () => _openCustomerActions(customer),
+            onTap: () => _openCustomerActions(customer),
             child: Opacity(
               opacity: isDisabled ? 0.5 : 1.0,
               child: Padding(

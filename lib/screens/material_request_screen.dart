@@ -9,6 +9,7 @@ import '../services/sync_status_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../widgets/loading_indicator.dart';
+import '../widgets/editable_quantity.dart';
 import '../widgets/row_sync_icon.dart';
 import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
@@ -495,13 +496,9 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
                               ? () => setState(() => line.qty -= 1)
                               : null,
                         ),
-                        SizedBox(
-                          width: 28,
-                          child: Text(
-                            line.qty.toStringAsFixed(0),
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
+                        EditableQuantity(
+                          value: line.qty,
+                          onChanged: (qty) => setState(() => line.qty = qty),
                         ),
                         IconButton(
                           icon: const Icon(Icons.add_circle_outline_rounded),
@@ -715,20 +712,14 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
                                               ),
                                               padding: EdgeInsets.zero,
                                             ),
-                                            Container(
-                                              width: 40,
-                                              alignment: Alignment.center,
-                                              child: Text(
-                                                currentQty.toStringAsFixed(
-                                                  currentQty.truncateToDouble() ==
-                                                          currentQty
-                                                      ? 0
-                                                      : 2,
-                                                ),
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 15,
-                                                ),
+                                            EditableQuantity(
+                                              value: currentQty,
+                                              maximum: originalQty,
+                                              allowZero: true,
+                                              onChanged: (qty) => setState(
+                                                () =>
+                                                    _transferQuantities[name]?[itemCode] =
+                                                        qty,
                                               ),
                                             ),
                                             IconButton(

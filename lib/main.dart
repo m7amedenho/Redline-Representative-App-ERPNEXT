@@ -26,6 +26,7 @@ import 'screens/sales_invoice_screen.dart';
 import 'screens/sales_order_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/stock_movement_screen.dart';
+import 'screens/stock_balance_screen.dart';
 import 'screens/sync_queue_screen.dart';
 import 'screens/team_dashboard_screen.dart';
 import 'screens/treasury_screen.dart';
@@ -151,6 +152,10 @@ final _router = GoRouter(
     GoRoute(
       path: '/stock-movement',
       builder: (context, state) => const StockMovementScreen(),
+    ),
+    GoRoute(
+      path: '/stock-balance',
+      builder: (context, state) => const StockBalanceScreen(),
     ),
     GoRoute(
       path: '/team-dashboard',

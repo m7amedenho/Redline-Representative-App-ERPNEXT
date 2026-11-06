@@ -71,6 +71,11 @@ const _quickActions = [
     route: '/pending-approvals',
   ),
   _QuickAction(Icons.history_rounded, 'حركة المخزون', route: '/stock-movement'),
+  _QuickAction(
+    Icons.inventory_2_rounded,
+    'رصيد المخزون',
+    route: '/stock-balance',
+  ),
 ];
 
 /// Shown instead of [_quickActions] for a `WF - Region Manager` — full

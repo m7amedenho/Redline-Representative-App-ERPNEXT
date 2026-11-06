@@ -13,6 +13,7 @@ import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../utils/html_text.dart';
 import '../widgets/log_visit_prompt.dart';
+import '../widgets/editable_quantity.dart';
 import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
 import 'all_sales_invoices_screen.dart';
@@ -605,7 +606,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                   ),
                   title: Text(b['batch_no'] as String? ?? '—'),
                   subtitle: Text(
-                    'الكمية المتاحة: ${((b['qty'] as num?) ?? 0).toStringAsFixed(0)}'
+                    'الكمية المتاحة: ${formatQuantity(((b['qty'] as num?) ?? 0).toDouble())}'
                     '${expiry != null ? ' • صلاحية حتى $expiry' : ''}',
                   ),
                   onTap: () => Navigator.of(context).pop(b),
@@ -1961,15 +1962,11 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                                 ? () => setState(() => line.qty -= 1)
                                 : null,
                           ),
-                          SizedBox(
-                            width: 28,
-                            child: Text(
-                              line.qty.toStringAsFixed(0),
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
+                          EditableQuantity(
+                            value: line.qty,
+                            maximum: line.batchAvailableQty,
+                            enabled: !line.hasSerialNo,
+                            onChanged: (qty) => setState(() => line.qty = qty),
                           ),
                           IconButton(
                             icon: const Icon(
@@ -1999,7 +1996,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                   const SizedBox(height: 4),
                   Text(
                     line.unitPrice != null
-                        ? 'السعر: ${line.unitPrice} × ${line.qty.toStringAsFixed(0)} = ${(line.unitPrice! * line.qty).toStringAsFixed(2)} ج.م'
+                        ? 'السعر: ${line.unitPrice} × ${formatQuantity(line.qty)} = ${(line.unitPrice! * line.qty).toStringAsFixed(2)} ج.م'
                         : (line.priceStatus ?? 'السعر غير متاح'),
                     style: const TextStyle(
                       color: AppColors.midGray,

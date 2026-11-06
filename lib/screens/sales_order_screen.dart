@@ -13,6 +13,7 @@ import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../utils/html_text.dart';
 import '../widgets/log_visit_prompt.dart';
+import '../widgets/editable_quantity.dart';
 import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
 import 'all_sales_orders_screen.dart';
@@ -1391,15 +1392,10 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
                                                 )
                                               : null,
                                         ),
-                                        SizedBox(
-                                          width: 28,
-                                          child: Text(
-                                            line.qty.toStringAsFixed(0),
-                                            textAlign: TextAlign.center,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
+                                        EditableQuantity(
+                                          value: line.qty,
+                                          onChanged: (qty) =>
+                                              setState(() => line.qty = qty),
                                         ),
                                         IconButton(
                                           icon: const Icon(
@@ -1427,7 +1423,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
                                 const SizedBox(height: 4),
                                 Text(
                                   line.unitPrice != null
-                                      ? 'السعر: ${line.unitPrice} × ${line.qty.toStringAsFixed(0)} = ${(line.unitPrice! * line.qty).toStringAsFixed(2)} ج.م'
+                                      ? 'السعر: ${line.unitPrice} × ${formatQuantity(line.qty)} = ${(line.unitPrice! * line.qty).toStringAsFixed(2)} ج.م'
                                       : (line.priceStatus ?? 'السعر غير متاح'),
                                   style: const TextStyle(
                                     color: AppColors.midGray,

@@ -432,9 +432,13 @@ class PdfBuilderService {
           final baseName = (item['item_name'] ?? item['item_code'] ?? '—')
               .toString();
           final tracking = <String>[
-            if ((item['batch_no']?.toString().trim().isNotEmpty ?? false))
+            if ((item['batch_details']?.toString().trim().isNotEmpty ?? false))
+              'دفعة: ${item['batch_details']}'
+            else if ((item['batch_no']?.toString().trim().isNotEmpty ?? false))
               'دفعة: ${item['batch_no']}',
-            if ((item['serial_no']?.toString().trim().isNotEmpty ?? false))
+            if ((item['serial_details']?.toString().trim().isNotEmpty ?? false))
+              'سيريال: ${item['serial_details']}'
+            else if ((item['serial_no']?.toString().trim().isNotEmpty ?? false))
               'سيريال: ${item['serial_no'].toString().replaceAll('\n', '، ')}',
           ];
           final itemName = tracking.isEmpty

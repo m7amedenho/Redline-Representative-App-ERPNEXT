@@ -20,9 +20,19 @@ class MainActivity : FlutterFragmentActivity() {
             when (call.method) {
                 "show" -> {
                     val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-                    val channel = "redline_updates"
+                    val channel = "redline_updates_v2"
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        manager.createNotificationChannel(NotificationChannel(channel, "إشعارات RedLine", NotificationManager.IMPORTANCE_HIGH))
+                        val notificationChannel = NotificationChannel(channel, "إشعارات RedLine", NotificationManager.IMPORTANCE_HIGH)
+                        notificationChannel.enableVibration(true)
+                        notificationChannel.vibrationPattern = longArrayOf(0, 300, 180, 300)
+                        notificationChannel.setSound(
+                            android.provider.Settings.System.DEFAULT_NOTIFICATION_URI,
+                            android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
+                        )
+                        manager.createNotificationChannel(notificationChannel)
                     }
                     val payload = call.argument<String>("payload") ?: "{}"
                     val id = (call.argument<String>("eventId") ?: payload).hashCode()
@@ -32,10 +42,20 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     val pending = PendingIntent.getActivity(this, id, tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                     val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, channel) else Notification.Builder(this)
+                    val appIcon = packageManager.getApplicationIcon(applicationInfo)
+                    val appBitmap = android.graphics.Bitmap.createBitmap(
+                        appIcon.intrinsicWidth.coerceAtLeast(1),
+                        appIcon.intrinsicHeight.coerceAtLeast(1),
+                        android.graphics.Bitmap.Config.ARGB_8888
+                    )
+                    appIcon.setBounds(0, 0, appBitmap.width, appBitmap.height)
+                    appIcon.draw(android.graphics.Canvas(appBitmap))
                     val notification = builder.setSmallIcon(R.drawable.ic_notification)
+                        .setLargeIcon(appBitmap)
                         .setContentTitle(call.argument<String>("title"))
                         .setContentText(call.argument<String>("body"))
                         .setStyle(Notification.BigTextStyle().bigText(call.argument<String>("body")))
+                        .setDefaults(Notification.DEFAULT_SOUND or Notification.DEFAULT_VIBRATE)
                         .setAutoCancel(true).setContentIntent(pending).build()
                     try { manager.notify(id, notification); result.success(null) }
                     catch (e: SecurityException) { result.error("permission_denied", "Notification permission denied", null) }

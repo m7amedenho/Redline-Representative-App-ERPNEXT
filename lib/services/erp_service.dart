@@ -498,6 +498,23 @@ class ErpService {
     return const [];
   }
 
+  /// Files attached to one readable document, newest first. Used by the
+  /// document detail screen's shared attachment preview for invoices,
+  /// customers, payments, and the rest of the app's document types.
+  static Future<List<Map<String, dynamic>>> getAttachments(
+    String doctype,
+    String name,
+  ) => getList(
+    'File',
+    filters: [
+      ['attached_to_doctype', '=', doctype],
+      ['attached_to_name', '=', name],
+    ],
+    fields: const ['name', 'file_name', 'file_url', 'is_private', 'creation'],
+    orderBy: 'creation desc',
+    limit: 100,
+  );
+
   // ---- Generic RPC (/api/method/...) ---------------------------------
 
   static Future<Map<String, dynamic>> callMethod(

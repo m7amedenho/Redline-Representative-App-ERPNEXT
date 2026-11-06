@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../local_db/app_database.dart';
 import '../local_db/sync_job_type.dart';
 import 'auth_service.dart';
+import 'cache_service.dart';
 import 'erp_service.dart';
 import 'sync_status_service.dart';
 
@@ -399,6 +400,11 @@ class SyncEngine {
     }
 
     final created = await ErpService.createDoc('Customer', body);
+    try {
+      await CacheService.invalidate('Customer_list');
+    } catch (_) {
+      // Do not retry a successful creation because a local cache write failed.
+    }
     return _ReplayResult('Customer', created['name'] as String);
   }
 }

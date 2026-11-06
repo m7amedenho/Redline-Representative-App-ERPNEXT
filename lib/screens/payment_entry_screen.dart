@@ -205,7 +205,9 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                   c,
                   prefix: c['territory'] as String?,
                 ),
-                enabled: ErpService.isCustomerSelectable(c),
+                // Collection and account settlement remain available for
+                // disabled customers; only new sales are blocked.
+                enabled: true,
               ),
             )
             .toList();
