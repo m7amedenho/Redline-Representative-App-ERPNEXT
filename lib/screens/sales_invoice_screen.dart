@@ -122,10 +122,8 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
   bool _loadingTermsText = false;
   final _termsController = TextEditingController();
 
-  /// رقم الفاتورة الورقية — لازم يتسجل مع كل فاتورة عشان تفضل قابلة
-  /// للمطابقة مع الدفتر الورقي بتاع المندوب. مش `reqd` على مستوى السيرفر
-  /// عمدًا (تجنبًا لكسر أي مسار إنشاء تاني للفاتورة، زي سكريبت تخطي
-  /// الـWorkflow لغير المناديب) — الإلزام هنا في التطبيق نفسه بس.
+  /// رقم الفاتورة الورقية — إلزامي في التطبيق وعلى السيرفر، ويُرسل باسم
+  /// الحقل نفسه حتى تظل الفاتورة قابلة للمطابقة مع دفتر المندوب.
   final _paperInvoiceNumberController = TextEditingController();
 
   /// Diagnostic reason strings — see SalesOrderScreen for the rationale.
@@ -1646,6 +1644,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     _paymentTerms = null;
     _termsTemplate = null;
     _termsController.clear();
+    _paperInvoiceNumberController.clear();
     _paymentScheduleTerms = [];
     _paymentScheduleStatus = null;
     _locationStatus = null;
