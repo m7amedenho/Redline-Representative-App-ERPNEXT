@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
+import '../services/location_capture_service.dart';
 import '../services/sync_engine.dart';
 import '../services/sync_status_service.dart';
 import '../theme/app_theme.dart';
@@ -936,15 +937,16 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
         return null;
       }
 
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 10),
-        ),
-      );
+      final capture = await LocationCaptureService.capture();
+      final position = capture.position;
+      if (position == null) {
+        _locationStatus = capture.error ?? 'تعذر تحديد الموقع';
+        _locationFix = null;
+        return null;
+      }
 
       _locationStatus =
-          'تم تحديد الموقع (${position.latitude.toStringAsFixed(5)}, ${position.longitude.toStringAsFixed(5)})';
+          '${capture.usedCachedPosition ? 'تم استخدام آخر موقع موثوق' : 'تم تحديد الموقع'} (${position.latitude.toStringAsFixed(5)}, ${position.longitude.toStringAsFixed(5)})';
       _locationFix = null;
       return 'https://www.google.com/maps?q=${position.latitude},${position.longitude}';
     } catch (e) {
