@@ -1103,11 +1103,41 @@ class ErpService {
   /// to actually save it.
   static Future<Map<String, dynamic>> makeSalesInvoiceFromOrder(
     String sourceName,
+  ) async {
+    final results = await Future.wait<Map<String, dynamic>>([
+      callMethod(
+        '/api/method/erpnext.selling.doctype.sales_order.sales_order.make_sales_invoice',
+        params: {'source_name': sourceName},
+      ),
+      getDoc('Sales Order', sourceName),
+    ]);
+    return mergeSalesOrderCommercialTerms(results[0], results[1]);
+  }
+
+  /// ERPNext 16 deliberately excludes `payment_terms_template` from the
+  /// standard Sales Order -> Sales Invoice mapper. Preserve the commercial
+  /// agreement entered on the order while leaving all accounting/stock fields
+  /// to the core mapper.
+  static Map<String, dynamic> mergeSalesOrderCommercialTerms(
+    Map<String, dynamic> invoiceDraft,
+    Map<String, dynamic> salesOrder,
   ) {
-    return callMethod(
-      '/api/method/erpnext.selling.doctype.sales_order.sales_order.make_sales_invoice',
-      params: {'source_name': sourceName},
-    );
+    final merged = Map<String, dynamic>.from(invoiceDraft);
+    for (final field in const [
+      'payment_terms_template',
+      'payment_schedule',
+      'tc_name',
+      'terms',
+    ]) {
+      final value = salesOrder[field];
+      final meaningful = value is String
+          ? value.trim().isNotEmpty
+          : value is List
+          ? value.isNotEmpty
+          : value != null;
+      if (meaningful) merged[field] = value;
+    }
+    return merged;
   }
 
   /// `erpnext.accounts.doctype.sales_invoice.sales_invoice.make_sales_return`
