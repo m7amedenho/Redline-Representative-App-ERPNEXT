@@ -3,11 +3,11 @@ import 'package:go_router/go_router.dart';
 
 import '../services/erp_service.dart';
 import '../services/push_notification_service.dart';
+import '../services/notification_route_resolver.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../utils/html_text.dart';
 import '../widgets/loading_indicator.dart';
-import 'document_detail_screen.dart';
 
 class _NotificationItem {
   _NotificationItem({
@@ -117,7 +117,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final docType = item.documentType;
     final docName = item.documentName;
     if (docType != null && docName != null && mounted) {
-      context.push(documentDetailRoute(docType, docName));
+      context.push(resolveNotificationRoute(docType, docName));
     }
   }
 

@@ -17,6 +17,7 @@ class PushNotificationService {
   static final List<StreamSubscription<dynamic>> _subscriptions = [];
   static final Set<String> _seen = {};
   static bool _registering = false;
+  static bool _listenersInstalled = false;
   static int _session = 0;
 
   static Future<void> registerForCurrentUser() async {
@@ -30,7 +31,10 @@ class PushNotificationService {
         );
       }
       final messaging = FirebaseMessaging.instance;
-      final permission = await messaging.requestPermission();
+      await _installListeners(messaging);
+      final permission = await messaging.requestPermission().timeout(
+        const Duration(seconds: 8),
+      );
       if (permission.authorizationStatus == AuthorizationStatus.denied) {
         statusError.value = 'الإشعارات مقفولة من إعدادات الجهاز.';
         return;
@@ -40,41 +44,17 @@ class PushNotificationService {
         badge: true,
         sound: true,
       );
-      final token = await messaging.getToken();
+      final token = await messaging.getToken().timeout(
+        const Duration(seconds: 8),
+      );
       if (generation != _session) return;
       if (token == null) {
         statusError.value =
             'لم يتم الحصول على رمز إشعارات الجهاز. أعد المحاولة.';
         return;
       }
-      await _saveToken(token);
+      await _saveToken(token).timeout(const Duration(seconds: 10));
       if (generation != _session) return;
-      for (final sub in _subscriptions) {
-        await sub.cancel();
-      }
-      _subscriptions.clear();
-      _subscriptions.add(
-        messaging.onTokenRefresh.listen((token) async {
-          try {
-            await _saveToken(token);
-          } catch (e) {
-            statusError.value = 'تعذر تحديث تسجيل الإشعارات: $e';
-          }
-        }),
-      );
-      _subscriptions.add(
-        FirebaseMessaging.onMessageOpenedApp.listen((m) => _open(m.data)),
-      );
-      _subscriptions.add(FirebaseMessaging.onMessage.listen(_foreground));
-      _local.setMethodCallHandler((call) async {
-        if (call.method == 'tap' && call.arguments is String) {
-          await _open(
-            Map<String, dynamic>.from(
-              jsonDecode(call.arguments as String) as Map,
-            ),
-          );
-        }
-      });
       final initial = await messaging.getInitialMessage();
       if (initial != null) await _open(initial.data);
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
@@ -89,6 +69,33 @@ class PushNotificationService {
     } finally {
       _registering = false;
     }
+  }
+
+  static Future<void> _installListeners(FirebaseMessaging messaging) async {
+    if (_listenersInstalled) return;
+    _listenersInstalled = true;
+    _subscriptions.add(
+      messaging.onTokenRefresh.listen((token) async {
+        try {
+          await _saveToken(token).timeout(const Duration(seconds: 10));
+        } catch (e) {
+          statusError.value = 'تعذر تحديث تسجيل الإشعارات: $e';
+        }
+      }),
+    );
+    _subscriptions.add(
+      FirebaseMessaging.onMessageOpenedApp.listen((m) => _open(m.data)),
+    );
+    _subscriptions.add(FirebaseMessaging.onMessage.listen(_foreground));
+    _local.setMethodCallHandler((call) async {
+      if (call.method == 'tap' && call.arguments is String) {
+        await _open(
+          Map<String, dynamic>.from(
+            jsonDecode(call.arguments as String) as Map,
+          ),
+        );
+      }
+    });
   }
 
   static Future<bool> _belongsToSession(Map<String, dynamic> data) async {
@@ -149,6 +156,7 @@ class PushNotificationService {
       await sub.cancel();
     }
     _subscriptions.clear();
+    _listenersInstalled = false;
     _seen.clear();
     if (Firebase.apps.isNotEmpty) {
       try {

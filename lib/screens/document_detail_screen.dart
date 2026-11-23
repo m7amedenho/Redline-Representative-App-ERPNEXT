@@ -21,6 +21,7 @@ import '../utils/erp_error_handling.dart';
 import '../utils/html_text.dart';
 import '../widgets/loading_indicator.dart';
 import '../widgets/log_visit_prompt.dart';
+import '../utils/display_name.dart';
 import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
 import '../widgets/attachment_preview_strip.dart';
@@ -1448,10 +1449,43 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           ['reference_name', '=', widget.name],
           ['comment_type', '=', 'Comment'],
         ],
-        fields: const ['name', 'content', 'comment_by', 'creation'],
+        fields: const [
+          'name',
+          'content',
+          'comment_by',
+          'comment_email',
+          'creation',
+        ],
         orderBy: 'creation desc',
         limit: 100,
       );
+      final emails = list
+          .map((row) => row['comment_email']?.toString())
+          .whereType<String>()
+          .where((value) => value.isNotEmpty)
+          .toSet()
+          .toList();
+      final names = <String, String>{};
+      if (emails.isNotEmpty) {
+        final users = await ErpService.getList(
+          'User',
+          filters: [
+            ['name', 'in', emails],
+          ],
+          fields: const ['name', 'full_name'],
+          limit: emails.length,
+        );
+        for (final user in users) {
+          names[user['name'].toString()] = user['full_name']?.toString() ?? '';
+        }
+      }
+      for (final row in list) {
+        final email = row['comment_email']?.toString();
+        row['author_label'] = commentAuthorLabel(
+          rawAuthor: row['comment_by']?.toString() ?? email,
+          resolvedName: email == null ? null : names[email],
+        );
+      }
       if (!mounted) return;
       setState(() => _comments = list);
     } catch (_) {
@@ -2136,7 +2170,10 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            (c['comment_by'] as String?) ?? '—',
+                            (c['author_label'] as String?) ??
+                                normalizeDisplayName(
+                                  c['comment_by'] as String?,
+                                ),
                             style: const TextStyle(
                               fontWeight: FontWeight.w700,
                               fontSize: 12.5,

@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../local_db/sync_job_type.dart';
 import '../services/erp_service.dart';
+import '../services/location_capture_service.dart';
 import '../services/sync_engine.dart';
 import '../services/sync_status_service.dart';
 import '../theme/app_theme.dart';
@@ -175,36 +176,20 @@ Future<void> _showLocationRequired(BuildContext context) async {
 }
 
 Future<String?> _captureVisitLocation() async {
-  try {
-    if (!await Geolocator.isLocationServiceEnabled()) return null;
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
-      return null;
-    }
-    final position = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.medium,
-        timeLimit: Duration(seconds: 10),
-      ),
-    );
-    return jsonEncode({
-      'type': 'FeatureCollection',
-      'features': [
-        {
-          'type': 'Feature',
-          'properties': {},
-          'geometry': {
-            'type': 'Point',
-            'coordinates': [position.longitude, position.latitude],
-          },
+  final result = await LocationCaptureService.capture();
+  final position = result.position;
+  if (position == null) return null;
+  return jsonEncode({
+    'type': 'FeatureCollection',
+    'features': [
+      {
+        'type': 'Feature',
+        'properties': {},
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [position.longitude, position.latitude],
         },
-      ],
-    });
-  } catch (_) {
-    return null;
-  }
+      },
+    ],
+  });
 }

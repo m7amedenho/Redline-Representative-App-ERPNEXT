@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../local_db/sync_job_type.dart';
 import '../services/erp_service.dart';
+import '../services/location_capture_service.dart';
 import '../services/sync_engine.dart';
 import '../services/sync_status_service.dart';
 import '../theme/app_theme.dart';
@@ -20,6 +21,10 @@ class _VisitRow {
     required this.customer,
     required this.customerLabel,
     required this.visitDatetime,
+    required this.visitType,
+    this.salesPerson,
+    this.referenceDoctype,
+    this.referenceName,
     this.notes,
   });
 
@@ -27,6 +32,10 @@ class _VisitRow {
   final String customer;
   final String customerLabel;
   final String visitDatetime;
+  final String visitType;
+  final String? salesPerson;
+  final String? referenceDoctype;
+  final String? referenceName;
   final String? notes;
 }
 
@@ -71,6 +80,8 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen>
   bool _loadingVisits = true;
   String? _visitsError;
   List<_VisitRow> _visits = [];
+  String? _visitTypeFilter;
+  String? _salesPersonFilter;
 
   bool _loadingOverdue = false;
   String? _overdueError;
@@ -101,11 +112,12 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen>
       _visitsError = null;
     });
     try {
-      final rows = await ErpService.getList(
-        'Customer Visit',
-        fields: const ['name', 'customer', 'visit_datetime', 'notes'],
-        orderBy: 'visit_datetime desc',
-        limit: 100,
+      final rows = await ErpService.callMethodList(
+        '/api/method/red_app.mobile_visits.list_visits',
+        params: {
+          if (_visitTypeFilter != null) 'visit_type': _visitTypeFilter,
+          if (_salesPersonFilter != null) 'sales_person': _salesPersonFilter,
+        },
       );
       final customerIds = rows
           .map((r) => r['customer'] as String?)
@@ -139,6 +151,10 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen>
                 customer: customer,
                 customerLabel: labels[customer] ?? customer,
                 visitDatetime: (r['visit_datetime'] as String?) ?? '',
+                visitType: (r['visit_type'] as String?) ?? 'متابعة',
+                salesPerson: r['sales_person'] as String?,
+                referenceDoctype: r['reference_doctype'] as String?,
+                referenceName: r['reference_name'] as String?,
                 notes: r['notes'] as String?,
               );
             })
@@ -358,64 +374,153 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen>
         ),
       );
     }
-    return RefreshIndicator(
-      color: AppColors.accent,
-      onRefresh: _loadVisits,
-      child: ListView.builder(
-        padding: const EdgeInsets.all(16),
-        itemCount: _visits.length,
-        itemBuilder: (context, i) {
-          final visit = _visits[i];
-          return Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(AppRadius.card),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.storefront_rounded, color: AppColors.accent),
-                const SizedBox(width: 12),
+    final salesPeople =
+        _visits
+            .map((visit) => visit.salesPerson)
+            .whereType<String>()
+            .toSet()
+            .toList()
+          ..sort();
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String?>(
+                  initialValue: _visitTypeFilter,
+                  decoration: const InputDecoration(labelText: 'نوع الزيارة'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: null,
+                      child: Text('كل الأنواع'),
+                    ),
+                    ..._visitTypes.map(
+                      (type) =>
+                          DropdownMenuItem(value: type, child: Text(type)),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    setState(() => _visitTypeFilter = value);
+                    _loadVisits();
+                  },
+                ),
+              ),
+              if (salesPeople.length > 1) ...[
+                const SizedBox(width: 8),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        visit.customerLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13.5,
+                  child: DropdownButtonFormField<String?>(
+                    initialValue: _salesPersonFilter,
+                    decoration: const InputDecoration(labelText: 'المندوب'),
+                    items: [
+                      const DropdownMenuItem(
+                        value: null,
+                        child: Text('كل المندوبين'),
+                      ),
+                      ...salesPeople.map(
+                        (name) => DropdownMenuItem(
+                          value: name,
+                          child: Text(name, overflow: TextOverflow.ellipsis),
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        visit.visitDatetime,
-                        style: const TextStyle(
-                          color: AppColors.midGray,
-                          fontSize: 11.5,
-                        ),
-                      ),
-                      if (visit.notes != null &&
-                          visit.notes!.trim().isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          visit.notes!,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ],
                     ],
+                    onChanged: (value) {
+                      setState(() => _salesPersonFilter = value);
+                      _loadVisits();
+                    },
                   ),
                 ),
               ],
+            ],
+          ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            color: AppColors.accent,
+            onRefresh: _loadVisits,
+            child: ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: _visits.length,
+              itemBuilder: (context, i) {
+                final visit = _visits[i];
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.white,
+                    borderRadius: BorderRadius.circular(AppRadius.card),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.storefront_rounded,
+                        color: AppColors.accent,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              visit.customerLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              visit.visitDatetime,
+                              style: const TextStyle(
+                                color: AppColors.midGray,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(visit.visitType),
+                                ),
+                                if (visit.salesPerson != null)
+                                  Chip(
+                                    visualDensity: VisualDensity.compact,
+                                    label: Text(visit.salesPerson!),
+                                  ),
+                                if (visit.referenceName != null)
+                                  Chip(
+                                    visualDensity: VisualDensity.compact,
+                                    label: Text(visit.referenceName!),
+                                  ),
+                              ],
+                            ),
+                            if (visit.notes != null &&
+                                visit.notes!.trim().isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                visit.notes!,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
-          );
-        },
-      ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -519,11 +624,11 @@ class _LogVisitSheet extends StatefulWidget {
   State<_LogVisitSheet> createState() => _LogVisitSheetState();
 }
 
-const _visitTypes = ['زيارة', 'تحصيل', 'تنشيط'];
+const _visitTypes = ['متابعة', 'بيع', 'تحصيل', 'تنشيط'];
 
 class _LogVisitSheetState extends State<_LogVisitSheet> {
   PickedRecord? _customer;
-  String _visitType = 'زيارة';
+  String _visitType = 'متابعة';
   final _notesController = TextEditingController();
   final _receiptController = TextEditingController();
   bool _submitting = false;
@@ -601,38 +706,22 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
   }
 
   Future<String?> _captureLocationGeoJson() async {
-    try {
-      if (!await Geolocator.isLocationServiceEnabled()) return null;
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        return null;
-      }
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 10),
-        ),
-      );
-      return jsonEncode({
-        'type': 'FeatureCollection',
-        'features': [
-          {
-            'type': 'Feature',
-            'properties': {},
-            'geometry': {
-              'type': 'Point',
-              'coordinates': [position.longitude, position.latitude],
-            },
+    final result = await LocationCaptureService.capture();
+    final position = result.position;
+    if (position == null) return null;
+    return jsonEncode({
+      'type': 'FeatureCollection',
+      'features': [
+        {
+          'type': 'Feature',
+          'properties': {},
+          'geometry': {
+            'type': 'Point',
+            'coordinates': [position.longitude, position.latitude],
           },
-        ],
-      });
-    } catch (_) {
-      return null;
-    }
+        },
+      ],
+    });
   }
 
   /// بيقفل شيت تسجيل الزيارة وياخده مباشرة لشاشة "تحصيل من عميل" الحقيقية

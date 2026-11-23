@@ -34,6 +34,7 @@ import 'screens/treasury_statement_screen.dart';
 import 'screens/welcome_screen.dart';
 import 'services/auth_service.dart';
 import 'services/sync_engine.dart';
+import 'services/notification_route_resolver.dart';
 import 'theme/app_theme.dart';
 import 'widgets/search_picker.dart';
 
@@ -55,7 +56,7 @@ Future<void> openDocumentFromNotification(String doctype, String name) async {
     _router.go('/auth');
     return;
   }
-  _router.push(documentDetailRoute(doctype, name));
+  _router.push(resolveNotificationRoute(doctype, name));
 }
 
 final _router = GoRouter(

@@ -1572,6 +1572,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
             territory: submittedCustomer.subtitle,
             referenceDoctype: 'Sales Invoice',
             referenceName: createdName,
+            visitType: 'بيع',
           );
         }
         if (!mounted) return true;
