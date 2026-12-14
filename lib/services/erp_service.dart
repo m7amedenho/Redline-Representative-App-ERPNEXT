@@ -160,7 +160,8 @@ class ErpService {
     if (response.statusCode == 401 && !isRetry) {
       try {
         await AuthService.refreshSession();
-      } on AuthException {
+      } on AuthException catch (error) {
+        if (!error.serverRejected) throw ErpException(error.message);
         throw const ErpException(
           'انتهت صلاحية الجلسة، برجاء تسجيل الدخول مرة أخرى.',
           serverRejected: true,
@@ -177,6 +178,9 @@ class ErpService {
       );
     }
 
+    if (method == 'GET' && (response.statusCode ?? 0) >= 500) {
+      throw ErpException('HTTP ${response.statusCode}');
+    }
     if (response.statusCode != null && response.statusCode! >= 400) {
       throw _mapErrorResponse(response);
     }
@@ -185,6 +189,13 @@ class ErpService {
   }
 
   // ---- Generic REST -------------------------------------------------
+
+  static Future<void> markNotificationRead(String name) async {
+    await callMethodPost(
+      '/api/method/frappe.desk.doctype.notification_log.notification_log.mark_as_read',
+      params: {'docname': name},
+    );
+  }
 
   static Future<Map<String, dynamic>> createDoc(
     String doctype,
@@ -228,7 +239,10 @@ class ErpService {
   /// session, timeout, DNS, 5xx) just means "not reachable right now".
   static Future<bool> ping() async {
     try {
-      final response = await _send('GET', '/api/method/ping');
+      final response = await _send(
+        'GET',
+        '/api/method/ping',
+      ).timeout(const Duration(seconds: 3));
       return response.statusCode == 200;
     } catch (_) {
       return false;
@@ -475,6 +489,23 @@ class ErpService {
     }
     return (doc: doc, error: null);
   }
+
+  static Future<List<Map<String, dynamic>>> fetchTreasuryList() => getList(
+    'Treasury',
+    filters: const [
+      ['is_group', '=', 0],
+    ],
+    fields: const [
+      'name',
+      'treasury_name',
+      'treasury_type',
+      'currency',
+      'mode_of_payment',
+      'account',
+      'is_active',
+    ],
+    limit: 0,
+  );
 
   static Future<List<Map<String, dynamic>>> getList(
     String doctype, {
@@ -735,8 +766,16 @@ class ErpService {
   /// very first resolution ever (no cache yet, e.g. right after a fresh
   /// install with no network) can still propagate the failure â€” every
   /// caller must treat that as a real error, never as "proceed unfiltered".
-  static Future<List<String>> getExpandedUserTerritories() async {
+  static Future<List<String>> getExpandedUserTerritories({
+    bool refresh = false,
+  }) async {
     final userId = await AuthService.currentUserId() ?? 'unknown';
+    if (!refresh) {
+      final saved = await CacheService.read('_ExpandedUserTerritories', userId);
+      if (saved != null) {
+        return saved.rows.map((r) => r['t'] as String).toList();
+      }
+    }
     final result = await CacheService.getListCached(
       cacheDoctype: '_ExpandedUserTerritories',
       cacheKey: userId,

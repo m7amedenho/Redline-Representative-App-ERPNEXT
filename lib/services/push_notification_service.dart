@@ -32,6 +32,14 @@ class PushNotificationService {
       }
       final messaging = FirebaseMessaging.instance;
       await _installListeners(messaging);
+      final initial = await messaging.getInitialMessage();
+      if (initial != null) await _openMessage(initial);
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        final payload = await _local.invokeMethod<String>('initialPayload');
+        if (payload != null) {
+          await _open(Map<String, dynamic>.from(jsonDecode(payload) as Map));
+        }
+      }
       final permission = await messaging.requestPermission().timeout(
         const Duration(seconds: 8),
       );
@@ -55,14 +63,6 @@ class PushNotificationService {
       }
       await _saveToken(token).timeout(const Duration(seconds: 10));
       if (generation != _session) return;
-      final initial = await messaging.getInitialMessage();
-      if (initial != null) await _open(initial.data);
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-        final payload = await _local.invokeMethod<String>('initialPayload');
-        if (payload != null) {
-          await _open(Map<String, dynamic>.from(jsonDecode(payload) as Map));
-        }
-      }
       statusError.value = null;
     } catch (e) {
       statusError.value = 'تعذر تفعيل إشعارات الجهاز: $e';
@@ -84,7 +84,7 @@ class PushNotificationService {
       }),
     );
     _subscriptions.add(
-      FirebaseMessaging.onMessageOpenedApp.listen((m) => _open(m.data)),
+      FirebaseMessaging.onMessageOpenedApp.listen(_openMessage),
     );
     _subscriptions.add(FirebaseMessaging.onMessage.listen(_foreground));
     _local.setMethodCallHandler((call) async {
@@ -112,12 +112,61 @@ class PushNotificationService {
         Uri.tryParse(site.toString())?.host == Uri.tryParse(domain)?.host;
   }
 
+  static Future<void> _openMessage(RemoteMessage message) => _open({
+    ...message.data,
+    if (message.notification?.title case final String title)
+      '_display_title': title,
+  });
+
+  static Future<void> _markPushRead(Map<String, dynamic> data) async {
+    final explicitName =
+        data['notification_log'] ??
+        (data['doctype'] == 'Notification Log' ? data['name'] : null);
+    try {
+      if (explicitName is String && explicitName.isNotEmpty) {
+        await ErpService.markNotificationRead(explicitName);
+        return;
+      }
+
+      final title = data['_display_title'];
+      final doctype = data['doctype'];
+      final document = data['name'];
+      final user = await AuthService.currentUserId();
+      if (title is! String ||
+          title.isEmpty ||
+          doctype is! String ||
+          document is! String ||
+          user == null) {
+        return;
+      }
+      final matches = await ErpService.getList(
+        'Notification Log',
+        filters: [
+          ['for_user', '=', user],
+          ['document_type', '=', doctype],
+          ['document_name', '=', document],
+          ['subject', '=', title],
+        ],
+        fields: const ['name', 'read'],
+        limit: 2,
+      );
+      if (matches.length == 1 &&
+          (matches.single['read'] == 0 || matches.single['read'] == false)) {
+        final name = matches.single['name'];
+        if (name is String) await ErpService.markNotificationRead(name);
+      }
+    } catch (_) {
+      // A read receipt may fail independently of opening the document.
+    }
+  }
+
   static Future<void> _open(Map<String, dynamic> data) async {
     if (!await _belongsToSession(data)) return;
+    unawaited(_markPushRead(data));
     final doctype = data['doctype'];
     final name = data['name'];
     if (doctype is String && name is String) {
-      openDocumentFromNotification(doctype, name);
+      unawaited(openDocumentFromNotification(doctype, name));
       PrefetchService.handlePushRefresh(doctype);
     }
   }
@@ -135,7 +184,11 @@ class PushNotificationService {
           'eventId': id,
           'title': message.notification?.title ?? 'إشعار جديد',
           'body': message.notification?.body ?? '',
-          'payload': jsonEncode(message.data),
+          'payload': jsonEncode({
+            ...message.data,
+            if (message.notification?.title case final String title)
+              '_display_title': title,
+          }),
         });
       } catch (e) {
         statusError.value = 'تعذر عرض إشعار الجهاز: $e';

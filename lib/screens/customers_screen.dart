@@ -128,20 +128,44 @@ class _CustomersScreenState extends State<CustomersScreen> {
     });
   }
 
+  int _searchVersion = 0;
+
   Future<void> _search(String query) async {
+    final version = ++_searchVersion;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final effectiveTerritories = _effectiveTerritories;
+      final master = await CacheService.read('Customer_master', 'master');
+      if (!mounted || version != _searchVersion) return;
+      if (master != null) {
+        final q = query.trim().toLowerCase();
+        final rows = master.rows
+            .where(
+              (row) =>
+                  (effectiveTerritories.isEmpty ||
+                      effectiveTerritories.contains(row['territory'])) &&
+                  (row['customer_name'] ?? row['name'])
+                      .toString()
+                      .toLowerCase()
+                      .contains(q),
+            )
+            .toList();
+        _applyRows(rows, true);
+      }
       final result = await CacheService.getListStaleWhileRevalidate(
         cacheDoctype: 'Customer_list',
         cacheKey: '${effectiveTerritories.join(',')}|$query',
         // Paints instantly from the last cached copy — a weak connection
         // used to mean staring at a spinner for however long the live
         // call took to time out before anything showed up at all.
-        onCacheHit: (cached) => _applyRows(cached.rows, true),
+        onCacheHit: (cached) {
+          if (master == null && version == _searchVersion) {
+            _applyRows(cached.rows, true);
+          }
+        },
         fetch: () => ErpService.getList(
           'Customer',
           filters: [
@@ -156,12 +180,14 @@ class _CustomersScreenState extends State<CustomersScreen> {
             'disabled',
             'is_frozen',
           ],
-          limit: 50,
+          limit: 0,
         ),
       );
-      _applyRows(result.rows, result.fromCache);
+      if (version == _searchVersion && (!result.fromCache || master == null)) {
+        _applyRows(result.rows, result.fromCache);
+      }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || version != _searchVersion) return;
       // A cache hit already painted the screen above — a failed live
       // refresh on top of that just means "still showing the cached
       // copy", not a blocking error.

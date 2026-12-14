@@ -1,0 +1,23 @@
+{
+  "doctype": "Notification",
+  "name": "Redline - Overdue Sales Invoice",
+  "enabled": 1,
+  "is_standard": "No",
+  "document_type": "Sales Invoice",
+  "channel": "System Notification",
+  "event": "Days After",
+  "date_changed": "due_date",
+  "days_in_advance": 1,
+  "condition": "doc.docstatus == 1 and not doc.is_return and doc.outstanding_amount > 0",
+  "subject": "فاتورة متأخرة عن السداد – {{ doc.name }}",
+  "message": "<p>فاتورة {{ doc.customer_name | e }} رقم {{ doc.name | e }} عدّت تاريخ الاستحقاق {{ doc.due_date }}.</p><p>المبلغ المتبقي {{ doc.outstanding_amount }} {{ doc.currency | e }}. يرجى متابعة التحصيل.</p>",
+  "message_type": "HTML",
+  "send_to_all_assignees": 1,
+  "recipients": [
+    {
+      "receiver_by_document_field": "owner"
+    }
+  ],
+  "notification_title": "فاتورة متأخرة عن السداد – {{ doc.name }}",
+  "notification_message": "فاتورة {{ doc.customer_name | e }} رقم {{ doc.name | e }} عدّت تاريخ الاستحقاق {{ doc.due_date }}. المبلغ المتبقي {{ doc.outstanding_amount }} {{ doc.currency | e }}. يرجى متابعة التحصيل."
+}

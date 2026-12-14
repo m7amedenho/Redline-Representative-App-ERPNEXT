@@ -28,7 +28,10 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   }
 
   Future<void> _run() async {
-    final name = await _fetchName();
+    final name = await _fetchName().timeout(
+      const Duration(milliseconds: 900),
+      onTimeout: () => '',
+    );
     if (!mounted) return;
     setState(() {
       _name = name;
@@ -43,7 +46,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   Future<String> _fetchName() async {
     try {
       final me = await AuthService.me();
-      final fullName = me['full_name'] ??
+      final fullName =
+          me['full_name'] ??
           me['user_full_name'] ??
           (me['first_name'] != null
               ? '${me['first_name']} ${me['last_name'] ?? ''}'.trim()

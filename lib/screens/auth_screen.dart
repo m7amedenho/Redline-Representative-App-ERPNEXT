@@ -69,7 +69,8 @@ class _AuthScreenState extends State<AuthScreen> {
     bool supported = false;
     try {
       final auth = LocalAuthentication();
-      supported = (await auth.canCheckBiometrics) || (await auth.isDeviceSupported());
+      supported =
+          (await auth.canCheckBiometrics) || (await auth.isDeviceSupported());
     } catch (_) {
       supported = false;
     }
@@ -96,39 +97,29 @@ class _AuthScreenState extends State<AuthScreen> {
         return;
       }
 
-      // Fingerprint already confirmed it's really them — a network refresh
-      // failing here must NOT keep them locked out. Try it, but only a
-      // genuine server rejection (session actually invalid) should block
-      // entry; a connectivity failure just means the existing stored
-      // access token is used as-is, and `ErpService`'s own 401-refresh-retry
-      // transparently catches up the moment a real request goes out once
-      // back online.
-      try {
-        await AuthService.refreshSession();
-      } on AuthException catch (e) {
-        if (e.serverRejected) rethrow;
+      if (!mounted) return;
+      final router = GoRouter.of(context);
+      final epoch = AuthService.sessionEpoch;
+      Future<void> validateSession() async {
+        try {
+          await AuthService.refreshSession();
+        } on AuthException catch (error) {
+          if (!error.serverRejected || epoch != AuthService.sessionEpoch) {
+            return;
+          }
+          await AuthService.expireTokens();
+          if (error.accessRestricted) {
+            router.go('/access-restricted', extra: error.message);
+          } else {
+            router.go('/auth');
+          }
+        }
       }
+
+      unawaited(validateSession());
       unawaited(PushNotificationService.registerForCurrentUser());
       if (!mounted) return;
-      context.go('/welcome');
-    } on AuthException catch (e) {
-      // Only wipe the stored session when the server actually rejected it
-      // (expired/invalid) — a network hiccup shouldn't cost the user their
-      // saved login, and the fingerprint option should stay available to
-      // retry.
-      if (e.serverRejected) {
-        await AuthService.clearSession();
-        if (mounted) setState(() => _showBiometricOption = false);
-      }
-      if (!mounted) return;
-      if (e.accessRestricted) {
-        context.go('/access-restricted', extra: e.message);
-        return;
-      }
-      setState(() {
-        _biometricBusy = false;
-        _errorText = e.message;
-      });
+      context.go('/home');
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -255,7 +246,10 @@ class _AuthScreenState extends State<AuthScreen> {
                           padding: EdgeInsets.symmetric(horizontal: 10),
                           child: Text(
                             'أو سجّل الدخول يدويًا',
-                            style: TextStyle(color: AppColors.midGray, fontSize: 12),
+                            style: TextStyle(
+                              color: AppColors.midGray,
+                              fontSize: 12,
+                            ),
                           ),
                         ),
                         Expanded(child: Divider()),
@@ -420,7 +414,10 @@ class _AuthScreenState extends State<AuthScreen> {
                           color: AppColors.white,
                         ),
                       )
-                    : const Icon(Icons.fingerprint_rounded, color: AppColors.white),
+                    : const Icon(
+                        Icons.fingerprint_rounded,
+                        color: AppColors.white,
+                      ),
               ),
               const SizedBox(width: 14),
               const Expanded(
@@ -429,7 +426,10 @@ class _AuthScreenState extends State<AuthScreen> {
                   children: [
                     Text(
                       'الدخول بالبصمة',
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                      ),
                     ),
                     SizedBox(height: 2),
                     Text(

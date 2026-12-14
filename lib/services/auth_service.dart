@@ -142,7 +142,12 @@ class AuthService {
 
       final nextScope = '$baseUrl|${username.trim().toLowerCase()}';
       final previousScope = await _store.read(_sessionUserKey);
+      sessionEpoch++;
+      _refresh = null;
+      _cachedRoles = null;
+      _cachedUserId = null;
       if (previousScope != nextScope) {
+        await _store.delete(_cachedProfileKey);
         try {
           await AppDatabase.instance.clearAllUserData();
         } catch (_) {
@@ -169,7 +174,17 @@ class AuthService {
   /// Uses the stored refresh token to get a new access token, without
   /// asking for a password again. Call this only after the caller has
   /// already gated it behind biometrics (see SplashScreen).
-  static Future<AuthResult> refreshSession() async {
+  static int sessionEpoch = 0;
+  static Future<AuthResult>? _refresh;
+
+  static Future<AuthResult> refreshSession() {
+    final epoch = sessionEpoch;
+    return _refresh ??= _refreshSession(epoch).whenComplete(() {
+      if (epoch == sessionEpoch) _refresh = null;
+    });
+  }
+
+  static Future<AuthResult> _refreshSession(int epoch) async {
     final domain = await _store.read(_domainKey);
     final refreshToken = await _store.read(_refreshTokenKey);
 
@@ -187,6 +202,7 @@ class AuthService {
           )
           .timeout(_hardNetworkTimeout);
 
+      if (response.statusCode == 429) throw const AuthException('Retry later');
       if (response.statusCode != 200) {
         throw _mapErrorResponse(response);
       }
@@ -203,6 +219,7 @@ class AuthService {
         );
       }
 
+      if (epoch != sessionEpoch) throw const AuthException('Session changed');
       await _store.write(_accessTokenKey, newAccessToken);
       await _store.write(_refreshTokenKey, newRefreshToken);
 
@@ -225,7 +242,18 @@ class AuthService {
   /// to this user — includes the `WF - *` workflow-approval roles), and
   /// `permissions` (a list of per-DocType CRUD flags for a handful of
   /// DocTypes). See docs/API_INTEGRATION_NOTES.md.
+  static Future<Map<String, dynamic>> localProfile() async {
+    final saved = await _store.read(_cachedProfileKey);
+    if (saved != null) {
+      try {
+        return jsonDecode(saved) as Map<String, dynamic>;
+      } catch (_) {}
+    }
+    return me();
+  }
+
   static Future<Map<String, dynamic>> me() async {
+    final epoch = sessionEpoch;
     final domain = await _store.read(_domainKey);
     final accessToken = await _store.read(_accessTokenKey);
 
@@ -248,6 +276,7 @@ class AuthService {
       }
 
       final data = _unwrap(response.data);
+      if (epoch != sessionEpoch) throw const AuthException('Session changed');
       await _store.write(_cachedProfileKey, jsonEncode(data));
       return data;
     } on DioException catch (e) {
@@ -285,7 +314,7 @@ class AuthService {
     final cached = _cachedUserId;
     if (cached != null) return cached;
     try {
-      final me = await AuthService.me();
+      final me = await localProfile();
       final id = (me['email'] ?? me['user'] ?? me['name'])?.toString();
       if (id != null && id.isNotEmpty) _cachedUserId = id;
       return _cachedUserId;
@@ -301,7 +330,7 @@ class AuthService {
     final cached = _cachedRoles;
     if (cached != null) return cached;
     try {
-      final me = await AuthService.me();
+      final me = await localProfile();
       final roles = me['roles'];
       if (roles is List) {
         _cachedRoles = roles.map((r) => r.toString()).toList();
@@ -354,7 +383,17 @@ class AuthService {
     await clearSession();
   }
 
+  // Reauthentication by the same user must preserve unsent work.
+  static Future<void> expireTokens() async {
+    sessionEpoch++;
+    _refresh = null;
+    await _store.delete(_accessTokenKey);
+    await _store.delete(_refreshTokenKey);
+  }
+
   static Future<void> clearSession() async {
+    sessionEpoch++;
+    _refresh = null;
     try {
       await AppDatabase.instance.clearAllUserData();
     } catch (_) {

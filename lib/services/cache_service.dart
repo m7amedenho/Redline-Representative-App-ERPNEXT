@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
 import '../local_db/app_database.dart';
 import 'erp_service.dart';
+import 'auth_service.dart';
 
 class CachedListResult {
   const CachedListResult({
@@ -35,7 +37,10 @@ class CachedListResult {
 /// Deliberately only caches successful LIST fetches, not writes — this has
 /// nothing to do with `SyncEngine`'s queue.
 class CacheService {
-  static final AppDatabase _db = AppDatabase.instance;
+  static AppDatabase _db = AppDatabase.instance;
+
+  @visibleForTesting
+  static void useTestDatabase(AppDatabase db) => _db = db;
 
   /// Tries the live [fetch] first. On success, caches the result and
   /// returns it fresh. On a connectivity failure, falls back to the last
@@ -49,8 +54,12 @@ class CacheService {
     required String cacheKey,
     required Future<List<Map<String, dynamic>>> Function() fetch,
   }) async {
+    final epoch = AuthService.sessionEpoch;
     try {
       final rows = await fetch();
+      if (epoch != AuthService.sessionEpoch) {
+        throw StateError('Session changed');
+      }
       final now = DateTime.now();
       await _write(cacheDoctype, cacheKey, rows, now);
       return CachedListResult(rows: rows, fromCache: false, cachedAt: now);
@@ -60,7 +69,7 @@ class CacheService {
           : false;
       if (!isConnectivityFailure) rethrow;
 
-      final cached = await _read(cacheDoctype, cacheKey);
+      final cached = await read(cacheDoctype, cacheKey);
       if (cached != null) return cached;
       rethrow;
     }
@@ -99,10 +108,14 @@ class CacheService {
     required Future<List<Map<String, dynamic>>> Function() fetch,
     required void Function(CachedListResult cached) onCacheHit,
   }) async {
-    final cached = await _read(cacheDoctype, cacheKey);
+    final cached = await read(cacheDoctype, cacheKey);
     if (cached != null) onCacheHit(cached);
+    final epoch = AuthService.sessionEpoch;
     try {
       final rows = await fetch();
+      if (epoch != AuthService.sessionEpoch) {
+        throw StateError('Session changed');
+      }
       final now = DateTime.now();
       await _write(cacheDoctype, cacheKey, rows, now);
       return CachedListResult(rows: rows, fromCache: false, cachedAt: now);
@@ -129,7 +142,7 @@ class CacheService {
     )..where((t) => t.doctype.equals(cacheDoctype))).go();
   }
 
-  static Future<CachedListResult?> _read(
+  static Future<CachedListResult?> read(
     String cacheDoctype,
     String cacheKey,
   ) async {
@@ -147,28 +160,36 @@ class CacheService {
     );
   }
 
-  /// Tries the live [fetch] first for a search picker. If it fails due to
-  /// connectivity, it falls back to the master cache (e.g. `cacheDoctype_master`),
-  /// filtering the cached rows in Dart using [searchFilter].
+  static Future<String?> savedPriceList(String customer) async {
+    final customers = await read('Customer_pricing', 'master');
+    if (customers != null) {
+      for (final row in customers.rows) {
+        if (row['name'] != customer) continue;
+        final value = row['default_price_list'] as String?;
+        if (value != null && value.isNotEmpty) return value;
+        break;
+      }
+    }
+    final defaults = await read('Selling_defaults', 'master');
+    return defaults?.rows.firstOrNull?['price_list'] as String?;
+  }
+
+  /// Search the last complete snapshot while prefetch updates it.
   static Future<List<Map<String, dynamic>>> getSearchListCached({
     required String cacheDoctype,
     required Future<List<Map<String, dynamic>>> Function() fetch,
     required bool Function(Map<String, dynamic> row) searchFilter,
   }) async {
+    final cached = await read(cacheDoctype, 'master');
+    if (cached != null) {
+      final matches = cached.rows.where(searchFilter).toList();
+      if (matches.isNotEmpty) return matches;
+    }
     try {
       return await fetch();
-    } catch (e) {
-      final isConnectivityFailure = e is ErpException
-          ? e.isConnectivityFailure
-          : false;
-      if (!isConnectivityFailure) rethrow;
-
-      // Fall back to the master cache
-      final cached = await _read(cacheDoctype, 'master');
-      if (cached != null) {
-        return cached.rows.where(searchFilter).toList();
-      }
-      rethrow;
+    } on ErpException catch (error) {
+      if (!error.isConnectivityFailure || cached == null) rethrow;
+      return [];
     }
   }
 }

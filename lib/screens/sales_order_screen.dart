@@ -370,7 +370,10 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
     // Every branch sets a *specific* status string instead of a generic
     // "unavailable" so the real cause shows up in the UI.
     try {
-      final customerDoc = await ErpService.getDoc('Customer', result.name);
+      final customerDoc = await ErpService.getDoc(
+        'Customer',
+        result.name,
+      ).timeout(const Duration(seconds: 2));
       if (customerDoc.isEmpty) {
         _creditLimitStatus = 'تعذر جلب بيانات العميل من السيرفر';
         _priceListStatus = _creditLimitStatus;
@@ -426,7 +429,13 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
       _priceListStatus = _creditLimitStatus;
     }
 
-    final outstanding = await _fetchCurrentOutstanding(result.name);
+    if (_priceList == null || _priceList!.isEmpty) {
+      _priceList = await CacheService.savedPriceList(result.name);
+      if (_priceList != null) _priceListStatus = null;
+    }
+    final outstanding = await _fetchCurrentOutstanding(
+      result.name,
+    ).timeout(const Duration(seconds: 2), onTimeout: () => null);
     if (outstanding == null) {
       _outstandingStatus = 'تعذر جلب المديونية الحالية لهذا العميل';
     } else {
@@ -496,14 +505,19 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
       return;
     }
     try {
-      final prices = await ErpService.getList(
-        'Item Price',
-        filters: [
-          ['item_code', '=', line.itemCode],
-          ['price_list', '=', priceList],
-        ],
-        fields: const ['price_list_rate'],
-        limit: 1,
+      final prices = await CacheService.getSearchListCached(
+        cacheDoctype: 'Item Price_master',
+        searchFilter: (row) =>
+            row['item_code'] == line.itemCode && row['price_list'] == priceList,
+        fetch: () => ErpService.getList(
+          'Item Price',
+          filters: [
+            ['item_code', '=', line.itemCode],
+            ['price_list', '=', priceList],
+          ],
+          fields: const ['price_list_rate'],
+          limit: 1,
+        ),
       );
       if (!mounted) return;
       if (prices.isEmpty) {

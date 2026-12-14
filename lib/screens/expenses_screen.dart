@@ -282,15 +282,21 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       title: 'اختر نوع الصيانة',
       hintText: 'ابحث...',
       search: (query) async {
-        final list = await ErpService.getList(
-          'Vehicle Service Item',
-          filters: query.isEmpty
-              ? null
-              : [
-                  ['name', 'like', '%$query%'],
-                ],
-          fields: const ['name'],
-          limit: 20,
+        final list = await CacheService.getSearchListCached(
+          cacheDoctype: 'Vehicle Service Item_master',
+          searchFilter: (row) => row['name'].toString().toLowerCase().contains(
+            query.toLowerCase(),
+          ),
+          fetch: () => ErpService.getList(
+            'Vehicle Service Item',
+            filters: query.isEmpty
+                ? null
+                : [
+                    ['name', 'like', '%$query%'],
+                  ],
+            fields: const ['name'],
+            limit: 20,
+          ),
         );
         return list
             .map(

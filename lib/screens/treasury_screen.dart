@@ -1,3 +1,4 @@
+import '../services/cache_service.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -43,23 +44,13 @@ class TreasuryInfo {
 /// `linked_employees` child tables) — this call doesn't filter client-side,
 /// it trusts the server the same way every other list in this app does.
 Future<List<TreasuryInfo>> fetchTreasuries({int limit = 50}) async {
-  final list = await ErpService.getList(
-    'Treasury',
-    filters: const [
-      ['is_group', '=', 0],
-    ],
-    fields: const [
-      'name',
-      'treasury_name',
-      'treasury_type',
-      'currency',
-      'mode_of_payment',
-      'account',
-      'is_active',
-    ],
-    limit: limit,
+  final list = await CacheService.getSearchListCached(
+    cacheDoctype: 'Treasury_master',
+    fetch: ErpService.fetchTreasuryList,
+    searchFilter: (_) => true,
   );
   return list
+      .take(limit)
       .map(
         (t) => TreasuryInfo(
           name: t['name'] as String,

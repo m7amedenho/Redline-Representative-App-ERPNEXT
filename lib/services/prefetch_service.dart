@@ -1,34 +1,25 @@
+import 'auth_service.dart';
 import 'cache_service.dart';
 import 'erp_service.dart';
 import 'sync_status_service.dart';
 
-/// Fired once, best-effort, right after the home screen opens with a real
-/// connection — warms the same [CacheService] entries the list screens
-/// read from, so a rep who opens Customers/Sales Orders/... a minute later
-/// on a weak connection gets an instant cached paint instead of waiting on
-/// a live call that may never even finish. Every entry here uses the exact
-/// same `cacheDoctype`/`cacheKey` the real screen's own load uses (see
-/// their `_load`/`_search` methods) — this only pre-warms that same cache,
-/// it doesn't introduce a second source of truth.
-///
-/// Deliberately silent and non-blocking: nothing here ever surfaces an
-/// error or blocks navigation — a failed prefetch just means the relevant
-/// screen falls back to its own normal live-or-cached load when opened.
 class PrefetchService {
-  static bool _ranThisSession = false;
+  static bool _running = false;
 
   static Future<void> warmCachesOnce() async {
-    if (_ranThisSession) return;
-    _ranThisSession = true;
-    if (!SyncStatusService().isOnline) return;
-
-    await Future.wait([
-      _warmCustomers(),
-      _warmSalesOrders(),
-      _warmSalesInvoices(),
-      _warmPendingTransfers(),
-      _warmMasterCaches(),
-    ]);
+    if (_running || !SyncStatusService().isOnline) return;
+    _running = true;
+    try {
+      await Future.wait([
+        _warmCustomers(),
+        _warmSalesOrders(),
+        _warmSalesInvoices(),
+        _warmPendingTransfers(),
+        _warmMasterCaches(),
+      ]);
+    } finally {
+      _running = false;
+    }
   }
 
   /// Reacts to a push notification's `data.doctype` (see
@@ -66,22 +57,30 @@ class PrefetchService {
 
   static Future<void> _warmCustomers() async {
     try {
-      final territories = await ErpService.getExpandedUserTerritories();
+      final epoch = AuthService.sessionEpoch;
+      final territories = await ErpService.getExpandedUserTerritories(
+        refresh: true,
+      );
+      if (epoch != AuthService.sessionEpoch) return;
       await CacheService.getListCached(
-        cacheDoctype: 'Customer_list',
-        cacheKey: '${territories.join(',')}|',
+        cacheDoctype: 'Customer_master',
+        cacheKey: 'master',
         fetch: () => ErpService.getList(
           'Customer',
           filters: [
             if (territories.isNotEmpty) ['territory', 'in', territories],
           ],
-          fields: const ['name', 'customer_name', 'territory'],
-          limit: 50,
+          fields: const [
+            'name',
+            'customer_name',
+            'territory',
+            'disabled',
+            'is_frozen',
+          ],
+          limit: 0,
         ),
       );
-    } catch (_) {
-      // Best-effort — the Customers screen will just fetch live when opened.
-    }
+    } catch (_) {}
   }
 
   static Future<void> _warmSalesOrders() async {
@@ -153,26 +152,55 @@ class PrefetchService {
 
   static Future<void> _warmMasterCaches() async {
     try {
-      final territories = await ErpService.getExpandedUserTerritories();
       await Future.wait([
-        // Customers
         CacheService.getListCached(
-          cacheDoctype: 'Customer_master',
+          cacheDoctype: 'Selling_defaults',
+          cacheKey: 'master',
+          fetch: () async {
+            final doc = await ErpService.getDoc(
+              'Selling Settings',
+              'Selling Settings',
+            );
+            return [
+              {'price_list': doc['selling_price_list']},
+            ];
+          },
+        ),
+        CacheService.getListCached(
+          cacheDoctype: 'Customer_pricing',
           cacheKey: 'master',
           fetch: () => ErpService.getList(
             'Customer',
-            filters: [
-              if (territories.isNotEmpty) ['territory', 'in', territories],
-            ],
-            fields: const [
-              'name',
-              'customer_name',
-              'territory',
-              'disabled',
-              'is_frozen',
-            ],
-            limit: 5000,
+            fields: const ['name', 'default_price_list'],
+            limit: 0,
           ),
+        ),
+        CacheService.getListCached(
+          cacheDoctype: 'Item Price_master',
+          cacheKey: 'master',
+          fetch: () => ErpService.getList(
+            'Item Price',
+            fields: const ['item_code', 'price_list', 'price_list_rate'],
+            filters: const [
+              ['selling', '=', 1],
+            ],
+            orderBy: 'modified desc',
+            limit: 0,
+          ),
+        ),
+        CacheService.getListCached(
+          cacheDoctype: 'Vehicle Service Item_master',
+          cacheKey: 'master',
+          fetch: () => ErpService.getList(
+            'Vehicle Service Item',
+            fields: const ['name'],
+            limit: 0,
+          ),
+        ),
+        CacheService.getListCached(
+          cacheDoctype: 'Treasury_master',
+          cacheKey: 'master',
+          fetch: ErpService.fetchTreasuryList,
         ),
         // Items
         CacheService.getListCached(
@@ -181,7 +209,7 @@ class PrefetchService {
           fetch: () => ErpService.getList(
             'Item',
             fields: const ['name', 'item_name'],
-            limit: 5000,
+            limit: 0,
           ),
         ),
         // Warehouses

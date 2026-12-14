@@ -49,6 +49,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   List<_NotificationItem> _items = [];
   bool _loading = true;
   bool _markingAll = false;
+  final Set<String> _markingRead = {};
   String? _error;
 
   @override
@@ -103,20 +104,31 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   int get _unreadCount => _items.where((i) => !i.read).length;
 
-  Future<void> _markRead(_NotificationItem item) async {
-    if (!item.read) {
-      setState(() => item.read = true);
-      try {
-        await ErpService.updateDoc('Notification Log', item.name, {'read': 1});
-      } catch (_) {
-        // Best-effort — a failed sync just means it may show unread again on
-        // next refresh; not worth blocking the UI over.
+  Future<bool> _saveRead(_NotificationItem item) async {
+    if (item.read) return true;
+    if (!_markingRead.add(item.name)) return false;
+    try {
+      await ErpService.markNotificationRead(item.name);
+      if (mounted) setState(() => item.read = true);
+      return true;
+    } catch (error) {
+      if (mounted) {
+        final message = handleErpError(context, error);
+        if (message != null) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+        }
       }
+      return false;
+    } finally {
+      _markingRead.remove(item.name);
     }
+  }
 
+  Future<void> _markRead(_NotificationItem item) async {
+    if (!await _saveRead(item) || !mounted) return;
     final docType = item.documentType;
     final docName = item.documentName;
-    if (docType != null && docName != null && mounted) {
+    if (docType != null && docName != null) {
       context.push(resolveNotificationRoute(docType, docName));
     }
   }
@@ -125,15 +137,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final unread = _items.where((i) => !i.read).toList();
     if (unread.isEmpty) return;
     setState(() => _markingAll = true);
-    for (final item in unread) {
-      setState(() => item.read = true);
-      try {
-        await ErpService.updateDoc('Notification Log', item.name, {'read': 1});
-      } catch (_) {
-        // Best-effort, same as _markRead.
+    try {
+      for (final item in unread) {
+        if (!mounted || !await _saveRead(item)) break;
       }
+    } finally {
+      if (mounted) setState(() => _markingAll = false);
     }
-    if (mounted) setState(() => _markingAll = false);
   }
 
   IconData _iconFor(String? type) {

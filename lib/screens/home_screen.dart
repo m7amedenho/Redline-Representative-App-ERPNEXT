@@ -1,3 +1,5 @@
+import 'dart:async';
+import '../services/sync_status_service.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -150,7 +152,29 @@ class _HomeScreenState extends State<HomeScreen> {
     // Fire-and-forget — warms the same caches Customers/Sales Orders/
     // Sales Invoices/... read from, so opening one later on a weak
     // connection paints instantly instead of waiting on a live call.
+    _online = SyncStatusService().isOnline;
+    SyncStatusService().addListener(_onNetworkChange);
     PrefetchService.warmCachesOnce();
+    _refresh = Timer.periodic(
+      const Duration(minutes: 10),
+      (_) => PrefetchService.warmCachesOnce(),
+    );
+  }
+
+  late final Timer _refresh;
+  late bool _online;
+
+  void _onNetworkChange() {
+    final online = SyncStatusService().isOnline;
+    if (online && !_online) PrefetchService.warmCachesOnce();
+    _online = online;
+  }
+
+  @override
+  void dispose() {
+    _refresh.cancel();
+    SyncStatusService().removeListener(_onNetworkChange);
+    super.dispose();
   }
 
   /// A region manager gets a different home screen entirely (team-focused
@@ -345,7 +369,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openNotifications() async {
     await context.push('/notifications');
     if (!mounted) return;
-    setState(() => _unreadNotifications = 0);
+    await _loadUnreadNotifications();
   }
 
   Future<void> _openAccount() async {
