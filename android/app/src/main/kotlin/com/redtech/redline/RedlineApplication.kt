@@ -13,6 +13,14 @@ class RedlineApplication : Application() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(notificationChannel())
+            manager.createNotificationChannel(NotificationChannel("redline_action", "عليك الدور", NotificationManager.IMPORTANCE_HIGH).apply {
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 450, 120, 450, 120, 450)
+            })
+            manager.createNotificationChannel(NotificationChannel("redline_info", "تحديثات المستندات", NotificationManager.IMPORTANCE_LOW).apply {
+                setSound(null, null)
+                enableVibration(false)
+            })
         }
     }
 

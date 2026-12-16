@@ -44,7 +44,18 @@ class PrefetchService {
           await CacheService.invalidate('DueInvoices');
           await _warmSalesInvoices();
         case 'Customer':
-          await CacheService.invalidate('Customer_list');
+          for (final key in [
+            'Customer_list',
+            'Customer_master',
+            '_ExpandedUserTerritories',
+            'DueInvoices',
+          ]) {
+            await CacheService.invalidate(key);
+          }
+          await _warmCustomers();
+        case 'Payment Entry':
+          await CacheService.invalidate('DueInvoices');
+          await CacheService.invalidate('LedgerV2');
         case 'Material Request':
           await CacheService.invalidate('Stock Entry_pending_transfers');
           await _warmPendingTransfers();
@@ -260,16 +271,6 @@ class PrefetchService {
             ],
             fields: const ['name', 'title'],
             limit: 100,
-          ),
-        ),
-        // Vehicles
-        CacheService.getListCached(
-          cacheDoctype: 'Vehicle_master',
-          cacheKey: 'master',
-          fetch: () => ErpService.getList(
-            'Vehicle',
-            fields: const ['name', 'license_plate', 'make', 'model'],
-            limit: 1000,
           ),
         ),
         // Territories

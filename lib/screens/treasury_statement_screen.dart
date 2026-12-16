@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../services/erp_service.dart';
+import '../widgets/ledger_period.dart';
 import '../theme/app_theme.dart';
 import '../widgets/loading_indicator.dart';
 import 'document_detail_screen.dart';
@@ -61,32 +61,20 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
     _load();
   }
 
-  Future<void> _load() async {
+  late final period = LedgerPeriod(account: widget.account);
+  Future<void> _load({bool next = false, bool all = false}) async {
+    if (period.busy || !mounted) return;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final entries = await ErpService.getList(
-        'GL Entry',
-        filters: [
-          ['account', '=', widget.account],
-          ['is_cancelled', '=', 0],
-        ],
-        fields: const [
-          'posting_date',
-          'voucher_type',
-          'voucher_no',
-          'debit',
-          'credit',
-          'against',
-          'remarks',
-        ],
-        orderBy: 'posting_date asc, creation asc',
-        limit: 500,
-      );
-
-      num running = 0;
+      await period.load(next: next);
+      while (all && period.more) {
+        await period.load(next: true);
+      }
+      final entries = period.entries;
+      num running = period.opening;
       final rows = <_LedgerRow>[];
       for (final entry in entries) {
         final debit = (entry['debit'] as num?) ?? 0;
@@ -120,7 +108,7 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final currentBalance = _rows.isNotEmpty ? _rows.first.runningBalance : 0;
+    final currentBalance = period.closing;
     return Scaffold(
       backgroundColor: AppColors.lightGray,
       appBar: AppBar(title: Text('كشف حساب — ${widget.treasuryName}')),
@@ -140,7 +128,10 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 12),
-                      TextButton(onPressed: _load, child: const Text('حاول مرة أخرى')),
+                      TextButton(
+                        onPressed: _load,
+                        child: const Text('حاول مرة أخرى'),
+                      ),
                     ],
                   ),
                 ),
@@ -151,6 +142,12 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                 child: ListView(
                   padding: const EdgeInsets.all(20),
                   children: [
+                    LedgerFilters(period, _load),
+                    if (period.more)
+                      TextButton(
+                        onPressed: () => _load(next: true),
+                        child: const Text("تحميل المزيد من الحركات الأحدث"),
+                      ),
                     Container(
                       padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
@@ -161,8 +158,11 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'الرصيد الحالي',
-                            style: TextStyle(color: AppColors.white, fontSize: 12.5),
+                            'رصيد آخر المدة',
+                            style: TextStyle(
+                              color: AppColors.white,
+                              fontSize: 12.5,
+                            ),
                           ),
                           const SizedBox(height: 6),
                           Text(
@@ -200,7 +200,9 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                             color: AppColors.white,
                             borderRadius: BorderRadius.circular(AppRadius.card),
                             child: InkWell(
-                              borderRadius: BorderRadius.circular(AppRadius.card),
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.card,
+                              ),
                               onTap: row.voucherType == '—'
                                   ? null
                                   : () => context.push(
@@ -217,8 +219,11 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                                       width: 34,
                                       height: 34,
                                       decoration: BoxDecoration(
-                                        color: (isIn ? AppColors.success : AppColors.accent)
-                                            .withValues(alpha: 0.12),
+                                        color:
+                                            (isIn
+                                                    ? AppColors.success
+                                                    : AppColors.accent)
+                                                .withValues(alpha: 0.12),
                                         borderRadius: BorderRadius.circular(10),
                                       ),
                                       child: Icon(
@@ -226,13 +231,16 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                                             ? Icons.arrow_downward_rounded
                                             : Icons.arrow_upward_rounded,
                                         size: 18,
-                                        color: isIn ? AppColors.success : AppColors.accent,
+                                        color: isIn
+                                            ? AppColors.success
+                                            : AppColors.accent,
                                       ),
                                     ),
                                     const SizedBox(width: 10),
                                     Expanded(
                                       child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
                                           Text(
                                             '${row.voucherType} — ${row.voucherNo}',
@@ -243,7 +251,8 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                                               fontSize: 13,
                                             ),
                                           ),
-                                          if ((row.against ?? row.remarks) != null) ...[
+                                          if ((row.against ?? row.remarks) !=
+                                              null) ...[
                                             const SizedBox(height: 2),
                                             Text(
                                               (row.against ?? row.remarks)!,
@@ -267,7 +276,8 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                                       ),
                                     ),
                                     Column(
-                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
                                       children: [
                                         Text(
                                           '${isIn ? '+' : '-'}${(isIn ? row.debit : row.credit).toStringAsFixed(2)}',

@@ -1,0 +1,81 @@
+﻿# Mobile and ERPNext project map
+
+Static audit of Flutter HEAD 999090e and red_app---ERPNEXT/red_app (B below, nested repository HEAD 3b46db7). The mobile HEAD gitlink red_app---ERPNEXT points to 274e0cb and is staged for removal. The nested checkout appeared during review. Compared against ../REDLabs/red_app at 9d6ffd5, the mobile expense, visit, team, permission, customer visibility, sales team and API modules and visit schema match ignoring line endings. hooks.py differs. SSH timed out. Deployed code, site overrides, installed fixtures, mobile_control implementation, core ERPNext/Frappe/HRMS versions, effective permissions and build in screenshots are unknown. Reconcile against the deployed revision before changes. No production records queried.
+
+## Entry and transport
+
+lib/main.dart wires navigation. lib/screens owns screens, lib/widgets shared pickers and log_visit_prompt, lib/services auth, HTTP, cache, prefetch, sync, notifications and PDF generation. lib/local_db holds Drift definitions. B/hooks.py registers document events and permission hooks. B/red_app/doctype holds custom schemas. B/fixtures contains exports. Root OpenAPI files are snapshots.
+
+In lib/services/erp_service.dart getList and getDoc read /api/resource/{DocType} and its named record. createDoc posts, updateDoc puts, submitDoc submits (202-276,522). RPC names below follow /api/method/. Custom methods start with red_app. Auth uses mobile_control.api.api_auth (auth_service.dart 126,200,269,370). Push registration uses red_app.fcm.register_device and unregister_device. Cache reads and stale-while-revalidate may show local data first.
+
+## Screen index
+
+Each row represents lib/screens/{name}_screen.dart. Columns list service calls, literal RPCs and principal documents including indirect operations. Local means no direct ERP request found. Approval set = Customer, Sales Order, Sales Invoice, Payment Entry, Material Request, Stock Entry, Expense Claim and Vehicle Log.
+
+|Screen|Calls|Documents or downstream operation|
+|---|---|---|
+|access_restricted|clearSession|local session reset|
+|account|isBiometricEnabled, logout, setBiometricEnabled|me, logout → session|
+|all_sales_invoices|getList, getListStaleWhileRevalidate, getWorkflowDefinition|Sales Invoice|
+|all_sales_orders|getList, getListStaleWhileRevalidate, getWorkflowDefinition|Sales Order|
+|auth|currentDomain, expireTokens, hasStoredSession, isBiometricEnabled, login, refreshSession, sessionEpoch|login, refresh_token → session|
+|customer_registration|createDoc, currentUserId, currentUserRoles, getExpandedUserTerritories, invalidate, resolveCurrentSalesPerson, resolveDefaultCompany, updateDoc|Customer, Sales Person, Territory, Company|
+|customer_statement|getDoc, getList, getListCached|GL Entry, dynamic voucher type|
+|customer_visits|callMethodList, createDoc, customerPickerSubtitle, getExpandedUserTerritories, getList, isCustomerSelectable, red_app.mobile_visits.list_visits, resolveCurrentSalesPerson|Customer, Customer Visit, Territory, Sales Person → Customer Visit|
+|customers|getCustomerCreditStatus, getDoc, getExpandedUserTerritories, getList, getListStaleWhileRevalidate, read|Customer, Territory, credit status|
+|document_detail|callMethod, callMethodList, callMethodListPost, callMethodPost, createDoc, currentUserRoles, frappe.model.workflow.apply_workflow, frappe.model.workflow.get_transitions, getAttachments, getCustomerCreditStatus, getDoc, getLastWorkflowTransition, getList, getPaymentEntryForDoc, getWorkflowDefinition, red_app.api.get_document_activity, red_app.api.get_item_tracking, resolveDiscountTier, submitDoc, tryAutoProgress, updateDoc, uploadFile|Comment, Item, Payment Entry, User, dynamic route document, Workflow, File, Sales Invoice, Sales Order|
+|due_invoices|getList, getListStaleWhileRevalidate, getUserTerritories|Customer, Sales Invoice, Territory|
+|expenses|getDoc, getList, getSearchListCached, resolveCurrentEmployee|Vehicle, Vehicle Log, Vehicle Service Item, Treasury, Employee, Expense Claim Type → mobile_expenses.record_expense → Expense Claim, optional Vehicle Log, Payment Entry|
+|home|currentUserRoles, getList, getMonthPerformanceForSalesPerson, me, resolveCurrentSalesPerson|Notification Log, Payment Entry, Sales Invoice, Sales Order, Sales Person, Sales Team|
+|issues|createDoc, customerPickerSubtitle, getList, isCustomerSelectable|Customer, Issue, Issue Priority, Issue Type|
+|material_request|callMethodList, confirmMaterialReceipt, createDoc, getList, getListStaleWhileRevalidate, red_app.api.get_completed_transfers, red_app.api.get_pending_transfers, resolveCurrentSalesPerson|Item, Material Request, Stock Entry|
+|notifications|getList, markNotificationRead|Notification Log|
+|onboarding|local|local|
+|payment_entry|createDoc, customerPickerSubtitle, getDoc, getExpandedUserTerritories, getList, getOutstandingReferenceDocuments, getSearchListCached, makePaymentEntryFromCustomer, submitDoc|Customer, Payment Entry, Sales Invoice, Treasury, Territory, Payment Entry Reference|
+|pending_approvals|callMethodListPost, callMethodPost, frappe.model.workflow.apply_workflow, frappe.model.workflow.get_transitions, getDoc, getList, getListStaleWhileRevalidate, getWorkflowDefinition|approval set, Workflow|
+|privacy_policy|local|local|
+|sales_invoice|createDoc, customerPickerSubtitle, getAvailableBatches, getAvailableSerialNumbers, getCurrentRepSellingWarehouses, getDoc, getExpandedUserTerritories, getList, getSearchListCached, getSellingSettingsPriceList, isCustomerSelectable, makeSalesInvoiceFromOrder, makeSalesReturn, resolveCurrentSalesPerson, resolveDefaultCompany, savedPriceList, updateDoc|Customer, Item, Item Price, Payment Terms Template, Price List, Sales Invoice, Terms and Conditions, Warehouse, Sales Order, Sales Person, Batch, Serial No|
+|sales_order|createDoc, customerPickerSubtitle, getDoc, getExpandedUserTerritories, getList, getSearchListCached, getSellingSettingsPriceList, isCustomerSelectable, resolveCurrentSalesPerson, resolveDefaultCompany, savedPriceList, updateDoc|Customer, Item, Item Price, Payment Terms Template, Price List, Sales Invoice, Sales Order, Terms and Conditions, Warehouse, Sales Person, Territory|
+|splash|hasStoredSession|local|
+|stock_balance|callMethodList, getAvailableBatches, getAvailableSerialNumbers, red_app.mobile_team.stock_balance|Bin, Warehouse, Item, Batch, Serial No|
+|stock_movement|callMethod, currentUserId, currentUserRoles, getDoc, getExpandedUserTerritories, getList, red_app.mobile_team.stock_totals, resolveCurrentSalesPerson|Item, Sales Person, Serial and Batch Entry, Stock Ledger Entry, Territory, Warehouse|
+|sync_queue|local|local SyncJobs → replay below|
+|team_dashboard|callMethod, red_app.mobile_team.dashboard|Employee, Sales Person, Territory, Customer, Sales Team, Sales Invoice, Expense Claim, Payment Entry, GL Entry|
+|treasury|callMethod, fetchTreasuryList, getSearchListCached, red_app.red_app.doctype.treasury.treasury.get_treasury_balances|Treasury, Account|
+|treasury_statement|getList|GL Entry, Account|
+|welcome|me|me → session|
+
+### Indirect calls
+
+- erp_service.dart 419-434 gets transitions and applies workflow. 1087-1256 covers get_batch_qty, get_party_details, make_sales_invoice, make_sales_return, customer.make_payment_entry, get_outstanding_reference_documents and get_payment_entry. 1304-1410 covers upload_file, stock conversions, red_app.api.confirm_material_receipt and get_customer_credit_status with legacy fallback.
+- log_visit_prompt.dart 89 creates a separate visit after invoice or collection. A successful payment does not imply a successful visit. expenses_screen.dart 389-458 always enqueues. Its header describes an older HRMS flow.
+
+## Offline and recovery
+
+sync_engine.dart 27-152 listens for connectivity changes, starts a drain at initialization and after enqueue. sync_status_service.dart checks ping. One drain selects pending jobs by ascending id, sets inProgress, decodes JSON and dispatches (169-205). Success stores resultDoctype/resultName. Exceptions store failed, lastError and increment retryCount. Interrupted inProgress becomes needsReview on recovery. sync_queue_screen.dart 47-69 allows manual retries. auth_service.dart 152,398 calls clearAllUserData (app_database.dart 37-43 deletes jobs). Preserve unsent work when planning account changes.
+
+- Replay 211-294 handles Sales Order, Sales Invoice, Payment Entry (save draft name then submit), Customer Visit (resolve current salesperson again) and Material Request. 295-406 handles photo uploads, generic calls and customer registration.
+- Expense jobs share one POST carrying JSON payload and a persistent 48-hex requestId. B/mobile_expenses.py 12-153 compares owner and payload hash, creates claim, optionally locks Vehicle and submits log, submits claim and pays, then checks the linked payment on replay. Old jobs without a key are rejected locally. Installed unique field and actual transaction behavior are unknown.
+
+## Permission boundaries
+
+- B/mobile_visits.py 12-48 filters get_all by enabled Sales Person.custom_user plus manager team and excludes cancelled visits. REST creation uses Customer Visit schema permissions (B/red_app/doctype/customer_visit/customer_visit.json 101-173). Read scope does not establish create rights.
+- B/mobile_team.py 7-34 requires active Employee. Regional managers get sales descendants plus managed territory descendants, filtered to enabled leaves with active same-company employees. General and system managers start with all enabled leaves. Stock methods 109-158 derive warehouse access separately.
+- B/hooks.py 95-105 invokes sales_team.ensure_sales_team. Lines 150-160 register expense and customer query/document hooks. B/customer_visibility.py 7-40 restricts specific office accounts by territory. Mobile territory filters and workflow buttons are UX controls. Effective linked-record User Permissions are unknown.
+- B/mobile_expenses.py 16-121 checks role, active employee, enabled salesperson, workflow, company defaults, treasury read and assignment, account currency, type, vehicle read and assignment, mileage. Internal writes use elevated permissions. Verify these checks with isolated role fixtures.
+
+## Feature inventory and follow-up
+
+The 30 screen files include routed screens and embedded views. See lib/main.dart:65–182. Follow-up backend observations use ../REDLabs/red_app/red_app because the nested checkout was no longer present.
+
+|Area|Existing flow|Requested extension or check|
+|---|---|---|
+|Access|Splash, onboarding, login, restricted, welcome, profile, privacy|Site-specific Desk restriction and mobile landing|
+|Operations|Home, notifications, pending approvals, document detail, sync queue|Actionable versus informational alerts, scoped mail for all workflows|
+|Customers|Directory, registration, visits, issues, statement|Current assignment after transfer, date ranges|
+|Sales|Order and invoice editors and lists, payments, due invoices|Installments, manager attribution, reconciliation|
+|Stock|Material request, pending transfers, receipt, movement and balance|Transfer ownership and receipt messaging|
+|Cash and fleet|Treasury, treasury statement, expenses with vehicle picker|Dedicated vehicle screens absent, proposed scope in ISSUES.md|
+|Management|Team dashboard and manager home actions|Align role aliases, team and territory visibility|
+
+AndroidManifest.xml:39–44 registers the redapp scheme. lib/main.dart:214–221 currently dispatches a document when both doctype and name are present. A generic Desk-to-home handoff and verified installation fallback are unknown. Existing access-restricted screen runs in Flutter and cannot enforce a browser policy.

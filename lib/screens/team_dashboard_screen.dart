@@ -48,6 +48,7 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
   num _regionAchieved = 0;
   num _regionExpenses = 0;
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  String _query = '';
   String _currency = '';
   _SortMetric _sortMetric = _SortMetric.sales;
 
@@ -205,7 +206,18 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
                     const SizedBox(height: 10),
                     _buildSortSelector(),
                     const SizedBox(height: 12),
-                    ..._reps.map(_buildRepCard),
+                    TextField(
+                      onChanged: (v) =>
+                          setState(() => _query = v.trim().toLowerCase()),
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search),
+                        hintText: 'ابحث باسم المندوب',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    ..._reps
+                        .where((r) => r.label.toLowerCase().contains(_query))
+                        .map(_buildRepCard),
                   ],
                 ),
               ),

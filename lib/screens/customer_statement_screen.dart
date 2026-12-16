@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
-import '../services/cache_service.dart';
+import '../widgets/ledger_period.dart';
 import '../services/erp_service.dart';
 import '../services/pdf_builder_service.dart';
 import '../theme/app_theme.dart';
@@ -51,7 +51,8 @@ class CustomerStatementScreen extends StatefulWidget {
   final String customerLabel;
 
   @override
-  State<CustomerStatementScreen> createState() => _CustomerStatementScreenState();
+  State<CustomerStatementScreen> createState() =>
+      _CustomerStatementScreenState();
 }
 
 class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
@@ -74,37 +75,20 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
     _load();
   }
 
-  Future<void> _load() async {
+  late final period = LedgerPeriod(customer: widget.customer);
+  Future<void> _load({bool next = false, bool all = false}) async {
+    if (period.busy || !mounted) return;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final result = await CacheService.getListCached(
-        cacheDoctype: 'GL Entry_statement',
-        cacheKey: widget.customer,
-        fetch: () => ErpService.getList(
-          'GL Entry',
-          filters: [
-            ['party_type', '=', 'Customer'],
-            ['party', '=', widget.customer],
-            ['is_cancelled', '=', 0],
-          ],
-          fields: const [
-            'posting_date',
-            'voucher_type',
-            'voucher_no',
-            'debit',
-            'credit',
-            'remarks',
-          ],
-          orderBy: 'posting_date asc, creation asc',
-          limit: 200,
-        ),
-      );
-      final list = result.rows;
-
-      num balance = 0;
+      await period.load(next: next);
+      while (all && period.more) {
+        await period.load(next: true);
+      }
+      final list = period.entries;
+      num balance = period.opening;
       final rows = <_StatementRow>[];
       for (final entry in list) {
         final debit = (entry['debit'] as num?) ?? 0;
@@ -125,7 +109,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
       if (!mounted) return;
       setState(() {
         _rows = rows;
-        _cachedAt = result.fromCache ? result.cachedAt : null;
+        _cachedAt = period.cached;
         _loading = false;
       });
     } catch (e) {
@@ -160,9 +144,15 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
     if (_exportingPdf) return;
     setState(() => _exportingPdf = true);
     try {
+      if (period.more) await _load(next: true, all: true);
+      if (!mounted || _error != null || period.more) return;
       final bytes = await PdfBuilderService.buildCustomerStatementPdf(
+        periodLabel: period.label,
+        opening: period.opening,
+        debit: period.debit,
+        credit: period.credit,
         customerLabel: widget.customerLabel,
-        currentBalance: _rows.isEmpty ? 0 : _rows.last.balance,
+        currentBalance: period.closing,
         rows: _rows
             .map(
               (r) => {
@@ -198,7 +188,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
       appBar: AppBar(
         title: Text('كشف حساب — ${widget.customerLabel}'),
         actions: [
-          if (_rows.isNotEmpty)
+          if (!_loading && _error == null)
             IconButton(
               onPressed: _exportingPdf ? null : _exportPdf,
               icon: _exportingPdf
@@ -225,31 +215,25 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(
-            _error!,
-            style: const TextStyle(color: AppColors.accent),
-            textAlign: TextAlign.center,
+          child: TextButton(
+            onPressed: _load,
+            child: Text(
+              _error!,
+              style: const TextStyle(color: AppColors.accent),
+              textAlign: TextAlign.center,
+            ),
           ),
         ),
       );
     }
 
-    if (_rows.isEmpty) {
-      return const Center(
-        child: Text(
-          'لا توجد حركات مالية مسجلة لهذا العميل',
-          style: TextStyle(color: AppColors.midGray),
-        ),
-      );
-    }
-
-    final currentBalance = _rows.last.balance;
-
+    final currentBalance = period.closing;
     final cachedAt = _cachedAt;
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        LedgerFilters(period, _load),
         if (cachedAt != null) CachedAtBanner(cachedAt: cachedAt),
         Container(
           padding: const EdgeInsets.all(18),
@@ -265,7 +249,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'المديونية الحالية',
+                'رصيد آخر المدة',
                 style: TextStyle(color: AppColors.midGray, fontSize: 12.5),
               ),
               const SizedBox(height: 6),
@@ -281,7 +265,13 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
           ),
         ),
         const SizedBox(height: 16),
+        if (_rows.isEmpty) const Text('لا توجد حركات في الفترة'),
         ..._rows.map(_buildRow),
+        if (period.more)
+          TextButton(
+            onPressed: () => _load(next: true),
+            child: const Text('تحميل المزيد'),
+          ),
       ],
     );
   }
@@ -302,12 +292,18 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
                     : '${row.voucherType} ${row.voucherNo}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
               ),
               const SizedBox(height: 2),
               Text(
                 row.date,
-                style: const TextStyle(color: AppColors.midGray, fontSize: 11.5),
+                style: const TextStyle(
+                  color: AppColors.midGray,
+                  fontSize: 11.5,
+                ),
               ),
             ],
           ),
@@ -360,7 +356,9 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
       child: !expandable
           ? Padding(padding: const EdgeInsets.all(14), child: header)
           : Theme(
-              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              data: Theme.of(
+                context,
+              ).copyWith(dividerColor: Colors.transparent),
               child: ExpansionTile(
                 tilePadding: const EdgeInsets.symmetric(horizontal: 14),
                 childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
@@ -403,7 +401,8 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
           const Divider(height: 1),
           const SizedBox(height: 8),
           ...items.whereType<Map>().map((item) {
-            final name = (item['item_name'] ?? item['item_code'] ?? '—').toString();
+            final name = (item['item_name'] ?? item['item_code'] ?? '—')
+                .toString();
             final qty = item['qty'];
             final rate = item['rate'];
             final amount = item['amount'];
@@ -423,7 +422,10 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
                     qty != null && rate != null
                         ? '$qty × $rate = ${amount ?? ''}'
                         : (amount?.toString() ?? '—'),
-                    style: const TextStyle(color: AppColors.midGray, fontSize: 11.5),
+                    style: const TextStyle(
+                      color: AppColors.midGray,
+                      fontSize: 11.5,
+                    ),
                   ),
                 ],
               ),
@@ -433,7 +435,10 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
             const SizedBox(height: 6),
             Text(
               'الإجمالي: ${doc['grand_total']}',
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 12.5,
+              ),
             ),
           ],
         ],
@@ -444,7 +449,8 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
     final paidAmount = doc['paid_amount'] ?? doc['received_amount'];
     final modeOfPayment = doc['mode_of_payment'];
     final account = doc['paid_to'] ?? doc['bank_or_cash_account'];
-    final hasPaymentInfo = paidAmount != null || modeOfPayment != null || account != null;
+    final hasPaymentInfo =
+        paidAmount != null || modeOfPayment != null || account != null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

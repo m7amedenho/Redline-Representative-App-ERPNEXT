@@ -196,7 +196,7 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen>
           ['territory', 'in', territories],
         ],
         fields: const ['name', 'customer_name', 'territory'],
-        limit: 200,
+        limit: 0,
       );
       if (customers.isEmpty) {
         if (!mounted) return;
@@ -208,16 +208,8 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen>
         return;
       }
 
-      final customerNames = customers.map((c) => c['name'] as String).toList();
-
-      final visitRows = await ErpService.getList(
-        'Customer Visit',
-        filters: [
-          ['customer', 'in', customerNames],
-        ],
-        fields: const ['customer', 'visit_datetime'],
-        orderBy: 'visit_datetime desc',
-        limit: 1000,
+      final visitRows = await ErpService.callMethodList(
+        '${ErpService.operations}last_visits',
       );
       final lastVisit = <String, String>{};
       for (final v in visitRows) {
@@ -624,11 +616,11 @@ class _LogVisitSheet extends StatefulWidget {
   State<_LogVisitSheet> createState() => _LogVisitSheetState();
 }
 
-const _visitTypes = ['متابعة', 'بيع', 'تحصيل', 'تنشيط'];
+const _visitTypes = ['زيارة', 'متابعة', 'بيع', 'تحصيل', 'تنشيط'];
 
 class _LogVisitSheetState extends State<_LogVisitSheet> {
   PickedRecord? _customer;
-  String _visitType = 'متابعة';
+  String _visitType = 'زيارة';
   final _notesController = TextEditingController();
   final _receiptController = TextEditingController();
   bool _submitting = false;
@@ -773,7 +765,7 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
         'visit_type': _visitType,
         if (receipt.isNotEmpty) 'receipt_number': receipt,
         if (customer.subtitle != null && customer.subtitle!.isNotEmpty)
-          'territory': customer.subtitle,
+          'territory': customer.subtitle!.split(' • ').first,
         if (_notesController.text.trim().isNotEmpty)
           'notes': _notesController.text.trim(),
         'location': location,

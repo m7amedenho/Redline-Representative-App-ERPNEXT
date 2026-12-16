@@ -1,0 +1,182 @@
+"""One notification per business event and recipient on the field site."""
+import hashlib
+from html import escape
+
+import frappe
+from red_app import mobile_notifications as legacy
+from red_app.field_operations import SITE
+
+STAGES = {
+    "في انتظار مدير المنطقة": {"WF - Region Manager","Region Manager"},
+    "في انتظار الحسابات": {"WF - Accounts Manager"},
+    "في انتظار المدير العام": {"WF - General Manager"},
+    "في انتظار أمين المخزن": {"Stock User","Stock Manager"},
+}
+CORRECTION="مطلوب تعديل"
+
+
+def digest(*parts):
+    return hashlib.sha256(repr(parts).encode()).hexdigest()
+
+
+def channels(owner, stage, prior, actors, changed):
+    targets={u:"update" for u in (set(prior)|{owner}) if u} if changed or stage in ("مرفوض",CORRECTION) else {}
+    if stage not in STAGES and stage not in (CORRECTION,"مسودة"):
+        targets[owner]="update"
+    if stage==CORRECTION:
+        targets[owner]="revision"
+    elif stage in STAGES:
+        for u in actors:
+            targets[u]="action"
+    return targets
+
+
+def _mail_users():
+    aliases = {"office":[], "warehouse":[], "general":[]}
+    for u in frappe.get_all("User",filters={"enabled":1},fields=["name","full_name"]):
+        local=u.name.partition("@")[0].lower()
+        if (u.full_name or "").split(" ")[0]=="فايز":
+            aliases["office"].append(u.name)
+        if local.startswith("seed"):
+            aliases["warehouse"].append(u.name)
+        if local=="asfor":
+            aliases["general"].append(u.name)
+    return {ids[0] for ids in aliases.values() if len(ids)==1}
+
+
+def _actors(doc, stage):
+    if stage not in STAGES:
+        return set()
+    if stage=="في انتظار أمين المخزن":
+        users={u for u in _mail_users() if u.partition("@")[0].lower().startswith("seed")}
+    elif stage=="في انتظار مدير المنطقة":
+        users=set(legacy.manager_users(doc.owner))
+    else:
+        from frappe.model.workflow import get_workflow_name
+        from frappe.workflow.doctype.workflow_action.workflow_action import get_next_possible_transitions,get_users_next_action_data
+        wf=get_workflow_name(doc.doctype)
+        transitions=get_next_possible_transitions(wf,stage,doc) if wf else []
+        users=set(get_users_next_action_data([t for t in transitions if t.allowed in STAGES[stage]],doc))
+    return {u for u in users if STAGES[stage].intersection(frappe.get_roles(u)) and
+            legacy._user_in_company(u,doc.get("company")) and frappe.has_permission(doc.doctype,"read",doc,user=u)}
+
+
+def updated(doc,method=None):
+    if frappe.local.site!=SITE:
+        return legacy.on_document_updated(doc,method)
+    stage=doc.get("workflow_state")
+    if not stage:
+        return
+    old=doc.get_doc_before_save()
+    changed=bool(old and old.get("workflow_state")==stage)
+    if changed:
+        from frappe.core.doctype.version.version import get_diff
+        diff=get_diff(old,doc)
+        if not diff or not any(diff.get(k) for k in ("changed","added","removed","row_changed")):
+            return
+    event=digest(doc.doctype,doc.name,str(doc.modified),stage)
+    frappe.enqueue("red_app.field_delivery.dispatch",queue="short",enqueue_after_commit=True,
+        doctype=doc.doctype,name=doc.name,version=str(doc.modified),event=event,changed=changed,
+        job_id="field-"+event,deduplicate=True)
+
+
+def action_created(doc,method=None):
+    if frappe.local.site!=SITE or doc.reference_doctype not in legacy.DOCTYPE_LABELS:
+        return legacy.on_workflow_action_created(doc,method)
+
+
+def action_updated(doc,method=None):
+    if frappe.local.site!=SITE or doc.reference_doctype not in legacy.DOCTYPE_LABELS:
+        return legacy.on_workflow_action_updated(doc,method)
+
+
+def dispatch(doctype,name,version,event,changed):
+    if frappe.local.site!=SITE or not frappe.db.exists(doctype,name):
+        return
+    doc=frappe.get_doc(doctype,name,for_update=True)
+    if str(doc.modified)!=version:
+        return
+    stage=doc.workflow_state
+    filters={"document_type":doctype,"document_name":name,"custom_delivery_key":["is","set"]}
+    prior=frappe.get_all("Notification Log",filters=filters,pluck="for_user")
+    actors=_actors(doc,stage)
+    previous=frappe.get_all("Notification Log",filters=dict(filters,custom_field_pending=1),fields=["name","for_user","custom_delivery_key"])
+    targets=channels(doc.owner,stage,prior,actors,changed)
+    for row in previous:
+        if row.custom_delivery_key!=digest(event,row.for_user):
+            frappe.db.set_value("Notification Log",row.name,"custom_field_pending",0,update_modified=False)
+    mail=_mail_users()
+    for user,kind in targets.items():
+        if not user or user in ("Guest","Administrator") or not frappe.db.get_value("User",user,"enabled"):
+            continue
+        if not frappe.has_permission(doctype,"read",doc,user=user):
+            continue
+        key=digest(event,user)
+        if frappe.db.exists("Notification Log",{"custom_delivery_key":key}):
+            continue
+        tag={"revision":"مطلوب تعديل منك","action":"عليك الدور","update":"تم التعديل" if changed else stage}[kind]
+        subject=f"{tag} • {legacy.DOCTYPE_LABELS.get(doctype,doctype)} {name}"
+        message=f'<div dir="rtl">{escape(subject)}<br>{escape(stage)}</div>'
+        frappe.get_doc(dict(doctype="Notification Log",type="Alert",for_user=user,subject=subject,
+            email_content=message,document_type=doctype,document_name=name,custom_delivery_key=key,
+            custom_field_pending=int(kind!="update"))).insert(ignore_permissions=True)
+        if kind!="update" and user in mail and not (changed and user in {r.for_user for r in previous}):
+            address=frappe.db.get_value("User",user,"email")
+            if address:
+                frappe.sendmail(recipients=[address],subject=subject,message=message,
+                                reference_doctype=doctype,reference_name=name,now=False)
+
+
+@frappe.whitelist()
+def inbox():
+    user=frappe.session.user
+    fields=["name","subject","type","read","creation","document_type","document_name","custom_field_pending","custom_delivery_key"]
+    filters={"for_user":user,"document_type":["!=","Email Queue"]}
+    pending=frappe.get_list("Notification Log",filters=dict(filters,custom_field_pending=1),fields=fields,order_by="creation desc",limit_page_length=0)
+    recent=frappe.get_list("Notification Log",filters=filters,fields=fields,order_by="creation desc",limit_page_length=250)
+    result={}
+    for row in pending+recent:
+        if row.document_type in legacy.DOCTYPE_LABELS and not row.custom_delivery_key:
+            continue
+        row.pop("custom_delivery_key",None)
+        result[row.name]=row
+    return list(result.values())
+
+
+def receipt_notice(source):
+    key=digest("received",source.name,source.owner)
+    if not frappe.db.exists("Notification Log",{"custom_delivery_key":key}):
+        frappe.get_doc(dict(doctype="Notification Log",type="Alert",for_user=source.owner,
+            subject=f"تم الاستلام • {source.name}",document_type="Stock Entry",document_name=source.name,
+            custom_delivery_key=key)).insert(ignore_permissions=True)
+
+
+
+def stock_submitted(doc, method=None):
+    if frappe.local.site != SITE:
+        return legacy.on_stock_submitted(doc, method)
+    if (not frappe.conf.get("redline_delivery_v2") or doc.purpose != "Material Transfer"
+            or doc.get("outgoing_stock_entry") or doc.get("custom_is_received")
+            or not doc.get("custom_sales_rep")):
+        return
+    user = frappe.db.get_value("Sales Person", doc.custom_sales_rep, "custom_user")
+    if not user or not frappe.db.get_value("User",user,"enabled"):
+        return
+    key = digest("incoming",doc.name,user)
+    if frappe.db.exists("Notification Log",{"custom_delivery_key":key}):
+        return
+    subject = f"عليك الدور • استلام بضاعة {doc.name}"
+    frappe.get_doc(dict(doctype="Notification Log",type="Alert",for_user=user,
+        subject=subject,document_type="Stock Entry",document_name=doc.name,
+        custom_delivery_key=key,custom_field_pending=1)).insert(ignore_permissions=True)
+    if user in _mail_users():
+        address = frappe.db.get_value("User",user,"email")
+        if address:
+            frappe.sendmail(recipients=[address],subject=subject,message=escape(subject),
+                            reference_doctype="Stock Entry",reference_name=doc.name,now=False)
+
+
+def close_receipt(source):
+    filters = dict(document_type="Stock Entry",document_name=source.name,custom_field_pending=1)
+    for name in frappe.get_all("Notification Log", filters=filters, pluck="name"):
+        frappe.db.set_value("Notification Log",name,"custom_field_pending",0,update_modified=False)

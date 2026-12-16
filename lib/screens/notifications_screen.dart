@@ -16,6 +16,7 @@ class _NotificationItem {
     required this.type,
     required this.creation,
     required this.read,
+    required this.pending,
     required this.documentType,
     required this.documentName,
   });
@@ -25,6 +26,12 @@ class _NotificationItem {
   final String? type;
   final DateTime? creation;
   bool read;
+  final bool pending;
+  int get category => !pending
+      ? 2
+      : subject.startsWith("مطلوب تعديل")
+      ? 1
+      : 0;
   final String? documentType;
   final String? documentName;
 }
@@ -47,6 +54,10 @@ class NotificationsScreen extends StatefulWidget {
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
   List<_NotificationItem> _items = [];
+  int tab = 3;
+  final labels = const ['عليك الدور', 'مطلوب تعديل', 'التحديثات', 'الكل'];
+  List<_NotificationItem> get visible =>
+      tab == 3 ? _items : _items.where((i) => i.category == tab).toList();
   bool _loading = true;
   bool _markingAll = false;
   final Set<String> _markingRead = {};
@@ -64,20 +75,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       _error = null;
     });
     try {
-      final list = await ErpService.getList(
-        'Notification Log',
-        fields: const [
-          'name',
-          'subject',
-          'type',
-          'read',
-          'creation',
-          'document_type',
-          'document_name',
-        ],
-        orderBy: 'creation desc',
-        limit: 100,
-      );
+      final list = await ErpService.inbox();
       if (!mounted) return;
       setState(() {
         _items = list.map((n) {
@@ -86,6 +84,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             subject: stripHtml((n['subject'] as String?) ?? 'إشعار'),
             type: n['type'] as String?,
             creation: DateTime.tryParse((n['creation'] as String?) ?? ''),
+            pending: n["custom_field_pending"] == 1,
             read: n['read'] == 1 || n['read'] == true,
             documentType: n['document_type'] as String?,
             documentName: n['document_name'] as String?,
@@ -115,7 +114,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       if (mounted) {
         final message = handleErpError(context, error);
         if (message != null) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(message)));
         }
       }
       return false;
@@ -129,7 +130,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final docType = item.documentType;
     final docName = item.documentName;
     if (docType != null && docName != null) {
-      context.push(resolveNotificationRoute(docType, docName));
+      await context.push(resolveNotificationRoute(docType, docName));
+      if (mounted) await _load();
     }
   }
 
@@ -207,7 +209,31 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             ),
         ],
       ),
-      body: SafeArea(child: _buildBody()),
+      body: SafeArea(
+        child: Column(
+          children: [
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (int i = 0; i < labels.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: ChoiceChip(
+                        label: Text(
+                          '${labels[i]} (${i == 3 ? _items.length : _items.where((n) => n.category == i).length})',
+                        ),
+                        selected: tab == i,
+                        onSelected: (_) => setState(() => tab = i),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Expanded(child: _buildBody()),
+          ],
+        ),
+      ),
     );
   }
 
@@ -242,7 +268,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       );
     }
 
-    if (_items.isEmpty) {
+    final items = visible;
+    if (items.isEmpty) {
       return const Center(
         child: Text(
           'لا توجد إشعارات حاليًا',
@@ -256,10 +283,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       color: AppColors.accent,
       child: ListView.separated(
         padding: const EdgeInsets.all(20),
-        itemCount: _items.length,
+        itemCount: items.length,
         separatorBuilder: (context, i) => const SizedBox(height: 12),
         itemBuilder: (context, i) {
-          final item = _items[i];
+          final item = items[i];
           final time = _relativeTime(item.creation);
           return Semantics(
             label: '${item.subject}.$time${item.read ? '' : '. غير مقروء'}',
@@ -294,8 +321,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: Icon(
-                          _iconFor(item.type),
-                          color: AppColors.black,
+                          item.pending
+                              ? Icons.notification_important_rounded
+                              : _iconFor(item.type),
+                          color: item.pending
+                              ? AppColors.accent
+                              : AppColors.black,
                           size: 20,
                         ),
                       ),

@@ -61,6 +61,7 @@ const _quickActions = [
     'طلب مواد',
     route: '/material-request',
   ),
+  _QuickAction(Icons.directions_car_rounded, 'سياراتي', route: '/my-vehicles'),
   _QuickAction(Icons.wallet_rounded, 'تسجيل مصروف', route: '/expenses'),
   _QuickAction(
     Icons.account_balance_wallet_rounded,
@@ -187,7 +188,14 @@ class _HomeScreenState extends State<HomeScreen> {
       final roles = await AuthService.currentUserRoles();
       if (!mounted) return;
       setState(() {
-        _isRegionManager = roles.contains('WF - Region Manager');
+        _isRegionManager = roles.any(
+          const {
+            'WF - Region Manager',
+            'Region Manager',
+            'WF - General Manager',
+            'System Manager',
+          }.contains,
+        );
         _resolvingRole = false;
       });
     } catch (_) {
@@ -333,13 +341,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadUnreadNotifications() async {
     try {
-      final unread = await ErpService.getList(
-        'Notification Log',
-        filters: const [
-          ['read', '=', 0],
-        ],
-        fields: const ['name'],
-        limit: 100,
+      final unread = (await ErpService.inbox()).where(
+        (r) => r['read'] == 0 || r['custom_field_pending'] == 1,
       );
       if (!mounted) return;
       setState(() => _unreadNotifications = unread.length);

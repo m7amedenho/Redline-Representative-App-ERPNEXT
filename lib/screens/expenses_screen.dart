@@ -8,6 +8,7 @@ import '../services/erp_service.dart';
 import '../services/sync_engine.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
+import '../utils/expense_input.dart';
 import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
 import 'treasury_screen.dart';
@@ -42,37 +43,28 @@ IconData _iconForExpenseType(String name) {
   }
 }
 
-/// Expenses — rebuilt on the real accounting foundation set up this round:
-/// 8 curated `Expense Claim Type` records (the rep only ever sees these,
-/// never the raw chart of accounts), a `Treasury` picker for which real
-/// account the money moved through, and the "المندوب" Accounting Dimension
-/// for per-rep reporting. Every path here does a plain `insert` + a direct
-/// [ErpService.submitDoc] — **no workflow, no approval gate** — an explicit
-/// product decision confirmed with the user: an expense must land in the
-/// books the moment the rep records it.
-///
-/// Vehicle fuel/maintenance still goes through `Vehicle Log` first (real
-/// DocType, tracks odometer/fuel/service history), then auto-creates and
-/// submits its own linked `Expense Claim` via the real HRMS RPC
-/// `hrms...vehicle_log.make_expense_claim` — see
-/// [ErpService.makeExpenseClaimFromVehicleLog]. "أخرى" (vehicle) skips
-/// Vehicle Log entirely — it's just a plain claim tagged
-/// `[_vehicleOtherExpenseType]`, same as the personal path.
-///
-/// `license_plate` (→ `Vehicle`) and `service_item` (→
-/// `Vehicle Service Item`) are real Link pickers now, not free text — a
-/// mistyped plate used to fail with a raw `LinkValidationError`, confirmed
-/// live this round. `employee`/`last_odometer` are resolved automatically
-/// (the previous version never sent either, despite both being mandatory
-/// on the server — every vehicle-log submission was silently broken).
+/// The queue stores one request ID per expense. Server replay creates the
+/// claim and payment together, including a log for fuel or maintenance.
 class ExpensesScreen extends StatefulWidget {
-  const ExpensesScreen({super.key});
+  const ExpensesScreen({super.key, this.assignedVehicle});
+  final PickedRecord? assignedVehicle;
 
   @override
   State<ExpensesScreen> createState() => _ExpensesScreenState();
 }
 
 class _ExpensesScreenState extends State<ExpensesScreen> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.assignedVehicle != null) {
+      _vehicle = widget.assignedVehicle;
+      _type = 'vehicle';
+      _step = _Step.chooseVehicleSubtype;
+      _fetchLastOdometer(_vehicle!.name);
+    }
+  }
+
   _Step _step = _Step.chooseType;
   String? _type; // 'vehicle' | 'personal'
   String? _vehicleSubtype; // 'fuel' | 'maintenance' | 'other'
@@ -85,6 +77,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   PickedRecord? _expenseType;
   TreasuryInfo? _treasury;
 
+  final _fuelController = TextEditingController();
   final _odometerController = TextEditingController();
   final _amountController = TextEditingController();
   final _notesController = TextEditingController();
@@ -99,6 +92,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
   @override
   void dispose() {
+    _fuelController.dispose();
     _odometerController.dispose();
     _amountController.dispose();
     _notesController.dispose();
@@ -132,6 +126,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     _serviceItem = null;
     _expenseType = null;
     _treasury = null;
+    _fuelController.clear();
     _odometerController.clear();
     _amountController.clear();
     _notesController.clear();
@@ -141,6 +136,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     setState(() {
       _vehicleSubtype = subtype;
       _step = _Step.form;
+      if (_isVehicleLogForm) _autoResolveVehicle();
       if (subtype == 'other') {
         _expenseType = const PickedRecord(
           name: _vehicleOtherExpenseType,
@@ -164,17 +160,13 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   Future<void> _autoResolveVehicle() async {
     if (_vehicle != null) return;
     try {
-      final employee = await ErpService.resolveCurrentEmployee();
-      if (employee == null) return;
-      final rows = await ErpService.getList(
-        'Vehicle',
-        filters: [
-          ['employee', '=', employee],
-        ],
-        fields: const ['name', 'license_plate', 'make', 'model'],
-        limit: 1,
-      );
-      if (rows.isEmpty || !mounted) return;
+      final rows = await ErpService.myVehicles();
+      if (rows.length != 1 ||
+          !mounted ||
+          _vehicle != null ||
+          !_isVehicleLogForm) {
+        return;
+      }
       final v = rows.first;
       final result = PickedRecord(
         name: v['name'] as String,
@@ -197,30 +189,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       title: 'اختر السيارة',
       hintText: 'ابحث برقم اللوحة...',
       search: (query) async {
-        final list = await CacheService.getSearchListCached(
-          cacheDoctype: 'Vehicle_master',
-          fetch: () => ErpService.getList(
-            'Vehicle',
-            filters: query.isEmpty
-                ? null
-                : [
-                    ['license_plate', 'like', '%$query%'],
-                  ],
-            fields: const ['name', 'license_plate', 'make', 'model'],
-            limit: 20,
-          ),
-          searchFilter: (row) {
-            final name = (row['name'] ?? '').toString().toLowerCase();
-            final license = (row['license_plate'] ?? '')
-                .toString()
-                .toLowerCase();
-            final q = query.toLowerCase();
-            if (q.isNotEmpty && !name.contains(q) && !license.contains(q)) {
-              return false;
-            }
-            return true;
-          },
-        );
+        final list = await ErpService.myVehicles(query: query.trim());
         return list
             .map(
               (v) => PickedRecord(
@@ -235,8 +204,9 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
             .toList();
       },
     );
-    if (result == null) return;
+    if (!mounted || result == null) return;
     setState(() {
+      if (_vehicle?.name != result.name) _odometerController.clear();
       _vehicle = result;
       _lastOdometer = null;
     });
@@ -259,20 +229,22 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         limit: 1,
       );
       if (logs.isNotEmpty) {
-        if (mounted) {
+        if (mounted && _vehicle?.name == vehicleName) {
           setState(() => _lastOdometer = logs.first['odometer'] as num?);
         }
         return;
       }
       final vehicleDoc = await ErpService.getDoc('Vehicle', vehicleName);
-      if (mounted) {
+      if (mounted && _vehicle?.name == vehicleName) {
         setState(() => _lastOdometer = vehicleDoc['last_odometer'] as num?);
       }
     } catch (_) {
       // Best-effort — the field just stays unknown, `last_odometer` sent
       // to the server falls back to the current reading (see submit).
     } finally {
-      if (mounted) setState(() => _loadingLastOdometer = false);
+      if (mounted && _vehicle?.name == vehicleName) {
+        setState(() => _loadingLastOdometer = false);
+      }
     }
   }
 
@@ -371,15 +343,18 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       !_submitting &&
       _vehicle != null &&
       _treasury != null &&
-      double.tryParse(_amountController.text.trim()) != null &&
-      double.tryParse(_odometerController.text.trim()) != null &&
+      expenseNumber(_amountController.text) != null &&
+      !_loadingLastOdometer &&
+      expenseMileage(_odometerController.text, _lastOdometer) != null &&
+      (_vehicleSubtype != 'fuel' ||
+          expenseNumber(_fuelController.text) != null) &&
       (_vehicleSubtype != 'maintenance' || _serviceItem != null);
 
   bool get _canSubmitExpenseClaim =>
       !_submitting &&
       _expenseType != null &&
       _treasury != null &&
-      double.tryParse(_amountController.text.trim()) != null;
+      expenseNumber(_amountController.text) != null;
 
   Future<bool> _queueExpense(
     SyncJobType type,
@@ -418,15 +393,16 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
   Future<bool> _submitVehicleLogPath() async {
     if (!_canSubmitVehicleLog) return false;
-    final amount = double.parse(_amountController.text.trim());
+    final amount = expenseNumber(_amountController.text)!;
     final today = DateTime.now().toIso8601String().split('T').first;
+    final litres = expenseNumber(_fuelController.text);
     return _queueExpense(SyncJobType.expenseClaimVehicleLogChain, {
       'licensePlate': _vehicle!.name,
       'date': today,
-      'odometer': double.parse(_odometerController.text.trim()),
+      'odometer': expenseMileage(_odometerController.text, _lastOdometer)!,
       'type': _vehicleSubtype == 'fuel' ? 'Fuel' : 'Service',
-      if (_vehicleSubtype == 'fuel') 'fuelQty': 1,
-      if (_vehicleSubtype == 'fuel') 'price': amount,
+      if (_vehicleSubtype == 'fuel') 'fuelQty': litres!,
+      if (_vehicleSubtype == 'fuel') 'price': amount / litres!,
       if (_vehicleSubtype != 'fuel')
         'serviceDetail': [
           {
@@ -449,7 +425,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     if (!_canSubmitExpenseClaim) return false;
     return _queueExpense(SyncJobType.expenseClaimPersonalCreate, {
       'expenseType': _expenseType!.name,
-      'amount': double.parse(_amountController.text.trim()),
+      'amount': expenseNumber(_amountController.text)!,
       'expenseDate': DateTime.now().toIso8601String().split('T').first,
       'modeOfPayment': _treasury!.modeOfPayment,
       'account': _treasury!.account,
@@ -631,7 +607,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                       ? 'جاري تحميل آخر قراءة...'
                       : (_lastOdometer != null
                             ? 'آخر قراءة مسجلة: ${_lastOdometer!.toStringAsFixed(0)}'
-                            : 'لا توجد قراءة سابقة (أول تسجيل لهذه السيارة)'),
+                            : 'القراءة السابقة غير متاحة'),
                   style: const TextStyle(
                     color: AppColors.midGray,
                     fontSize: 11.5,
@@ -646,6 +622,18 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 decoration: const InputDecoration(hintText: 'كم'),
                 onChanged: (_) => setState(() {}),
               ),
+              if (_vehicleSubtype == 'fuel') ...[
+                const SizedBox(height: 16),
+                _label('كمية الوقود باللتر'),
+                TextFormField(
+                  controller: _fuelController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(hintText: '0.00'),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ],
               if (_vehicleSubtype == 'maintenance') ...[
                 const SizedBox(height: 16),
                 _label('نوع الصيانة'),

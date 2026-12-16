@@ -14,6 +14,7 @@ import 'screens/customers_screen.dart';
 import 'screens/document_detail_screen.dart';
 import 'screens/due_invoices_screen.dart';
 import 'screens/expenses_screen.dart';
+import 'screens/vehicles_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/issues_screen.dart';
 import 'screens/material_request_screen.dart';
@@ -117,6 +118,7 @@ final _router = GoRouter(
       path: '/customers',
       builder: (context, state) => const CustomersScreen(),
     ),
+    GoRoute(path: '/my-vehicles', builder: (_, _) => const VehiclesScreen()),
     GoRoute(
       path: '/expenses',
       builder: (context, state) => const ExpensesScreen(),
@@ -213,6 +215,10 @@ class _RedErpAppState extends State<RedErpApp> {
 
   void _handleDeepLink(Uri uri) {
     if (uri.scheme == 'redapp') {
+      if (uri.host == 'home') {
+        _router.go('/');
+        return;
+      }
       final doctype = uri.queryParameters['doctype'];
       final name = uri.queryParameters['name'];
       if (doctype != null && name != null) {

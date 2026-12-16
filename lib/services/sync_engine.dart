@@ -64,6 +64,19 @@ class SyncEngine {
     required Map<String, dynamic> payload,
     String? localPhotoPath,
   }) async {
+    if (const {
+          'salesOrderCreate',
+          'salesInvoiceCreate',
+          'materialRequestCreate',
+          'customerVisitCreate',
+          'customerRegistrationCreate',
+        }.contains(type.name) &&
+        await ErpService.isFieldSite) {
+      payload = {
+        ...payload,
+        '_mobileKey': payload['_mobileKey'] ?? ErpService.newRequestKey(),
+      };
+    }
     final id = await _db
         .into(_db.syncJobs)
         .insert(
@@ -145,7 +158,11 @@ class SyncEngine {
           : 'حدث خطأ غير متوقع أثناء إعادة الإرسال';
       await (_db.update(_db.syncJobs)..where((t) => t.id.equals(job.id))).write(
         SyncJobsCompanion(
-          status: Value(SyncJobStatus.failed.name),
+          status: Value(
+            e is ErpException && e.serverRejected
+                ? SyncJobStatus.failed.name
+                : 'needsReview',
+          ),
           lastError: Value(message),
           retryCount: Value(job.retryCount + 1),
           updatedAt: Value(DateTime.now()),
@@ -254,6 +271,10 @@ class SyncEngine {
     // Persist the created name before submit.  If connectivity drops after
     // creation, retrying the queue submits that same draft instead of
     // creating a second receipt for the same cash collection.
+    if (payload.containsKey('custom_mobile_receipt_key')) {
+      final result = await ErpService.collect(payload);
+      return _ReplayResult('Payment Entry', result['name'] as String);
+    }
     var name = job.resultName;
     if (name == null || name.isEmpty) {
       final created = await ErpService.createDoc('Payment Entry', payload);

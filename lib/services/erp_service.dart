@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:async';
 import 'dart:convert';
 
@@ -197,10 +198,71 @@ class ErpService {
     );
   }
 
+  static Future<List<Map<String, dynamic>>> inbox() async {
+    if (await isFieldSite) {
+      return (await callMethodList(
+        '/api/method/red_app.field_delivery.inbox',
+      )).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    }
+    return getList(
+      'Notification Log',
+      fields: const [
+        'name',
+        'subject',
+        'read',
+        'type',
+        'creation',
+        'document_type',
+        'document_name',
+      ],
+      orderBy: 'creation desc',
+      limit: 100,
+    );
+  }
+
+  static String newRequestKey() {
+    final random = Random.secure();
+    return List.generate(
+      24,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+  }
+
+  static Future<bool> get isFieldSite async =>
+      Uri.tryParse(await AuthService.currentDomain() ?? '')?.host ==
+      'nahda.alexasfor.com';
+  static const operations = '/api/method/red_app.field_operations.';
+  static Future<Map<String, dynamic>> collect(Map<String, dynamic> data) async {
+    final result = await callMethodPost(
+      '${operations}collect',
+      params: {'payload': jsonEncode(data)},
+    );
+    try {
+      await CacheService.invalidate('DueInvoices');
+      await CacheService.invalidate('LedgerV2');
+    } catch (_) {}
+    return result;
+  }
+
   static Future<Map<String, dynamic>> createDoc(
     String doctype,
     Map<String, dynamic> data,
   ) async {
+    if (const {
+          'Sales Order',
+          'Sales Invoice',
+          'Customer Visit',
+          'Material Request',
+          'Customer',
+        }.contains(doctype) &&
+        await isFieldSite) {
+      final key = data.putIfAbsent('_mobileKey', newRequestKey);
+      final clean = Map<String, dynamic>.from(data)..remove('_mobileKey');
+      return callMethodPost(
+        '${operations}create',
+        params: {'doctype': doctype, 'key': key, 'payload': jsonEncode(clean)},
+      );
+    }
     final response = await _send('POST', '/api/resource/$doctype', data: data);
     return _unwrapDoc(response.data);
   }
@@ -718,21 +780,6 @@ class ErpService {
           final val = r['name']?.toString();
           if (val != null) territories.add(val);
         }
-
-        if (territories.isEmpty) {
-          final fallbackRows = await getList(
-            'Territory',
-            filters: [
-              ['name', 'like', '%$salesPerson%'],
-            ],
-            fields: const ['name'],
-            limit: 10,
-          );
-          for (final r in fallbackRows) {
-            final val = r['name']?.toString();
-            if (val != null) territories.add(val);
-          }
-        }
       }
     } catch (e) {
       // Best-effort â€” whatever layer 1 already found is still returned.
@@ -803,7 +850,7 @@ class ErpService {
               ['rgt', '<', rgt],
             ],
             fields: const ['name'],
-            limit: 200,
+            limit: 0,
           );
           allTerritoryNames.addAll(
             descendants.map((d) => d['name'] as String?).whereType<String>(),
@@ -824,54 +871,22 @@ class ErpService {
   /// a real Sales Person name â€” returns null (never blocks document
   /// creation) on any failure or when nothing matches.
   static Future<String?> resolveCurrentSalesPerson() async {
+    final user = await AuthService.currentUserId();
+    if (user == null) return null;
     try {
-      final userId = await AuthService.currentUserId();
-      if (userId != null) {
-        final rows = await getList(
-          'Sales Person',
-          filters: [
-            ['custom_user', '=', userId],
-          ],
-          fields: const ['name'],
-          limit: 1,
-        );
-        if (rows.isNotEmpty) return rows.first['name'] as String?;
-      }
-    } catch (_) {
-      // Fall through to the name-matching fallback below.
+      final rows = await getList(
+        'Sales Person',
+        filters: [
+          ['custom_user', '=', user],
+          ['enabled', '=', 1],
+        ],
+        fields: const ['name'],
+        limit: 2,
+      );
+      if (rows.length == 1) return rows.single['name'] as String?;
+    } on ErpException catch (e) {
+      if (e.sessionExpired) rethrow;
     }
-
-    try {
-      final me = await AuthService.me();
-      final fullName = me['full_name']?.toString();
-      if (fullName != null && fullName.isNotEmpty) {
-        final rows = await getList(
-          'Sales Person',
-          filters: [
-            ['sales_person_name', 'like', '%$fullName%'],
-          ],
-          fields: const ['name'],
-          limit: 1,
-        );
-        if (rows.isNotEmpty) return rows.first['name'] as String?;
-      }
-
-      final firstName = me['first_name']?.toString();
-      if (firstName != null && firstName.isNotEmpty) {
-        final rows = await getList(
-          'Sales Person',
-          filters: [
-            ['sales_person_name', 'like', '%$firstName%'],
-          ],
-          fields: const ['name'],
-          limit: 1,
-        );
-        if (rows.isNotEmpty) return rows.first['name'] as String?;
-      }
-    } catch (_) {
-      // Ignored â€” see doc comment above.
-    }
-
     return null;
   }
 
@@ -889,6 +904,7 @@ class ErpService {
         'Employee',
         filters: [
           ['user_id', '=', userId],
+          ['status', '=', 'Active'],
         ],
         fields: const ['name'],
         limit: 1,
@@ -898,6 +914,42 @@ class ErpService {
       // Ignored â€” caller treats null as "couldn't resolve, don't block".
     }
     return null;
+  }
+
+  static bool vehicleAssignedTo(Map<String, dynamic> row, String? employee) =>
+      employee != null &&
+      employee.trim().isNotEmpty &&
+      row['employee'] == employee;
+
+  static Future<List<Map<String, dynamic>>> myVehicles({
+    String query = '',
+  }) async {
+    final epoch = AuthService.sessionEpoch;
+    final employee = await resolveCurrentEmployee();
+    if (employee == null ||
+        employee.trim().isEmpty ||
+        epoch != AuthService.sessionEpoch) {
+      return [];
+    }
+    final rows = await getList(
+      'Vehicle',
+      filters: [
+        ['employee', '=', employee],
+        if (query.isNotEmpty) ['license_plate', 'like', '%$query%'],
+      ],
+      fields: const [
+        'name',
+        'license_plate',
+        'make',
+        'model',
+        'employee',
+        'last_odometer',
+        'fuel_type',
+      ],
+      limit: 20,
+    );
+    if (epoch != AuthService.sessionEpoch) return [];
+    return rows.where((row) => vehicleAssignedTo(row, employee)).toList();
   }
 
   /// This month's target vs. actual for one `Sales Person` â€” reusable for
@@ -1195,7 +1247,13 @@ class ErpService {
   /// `/api/resource/Payment Entry`.
   static Future<Map<String, dynamic>> makePaymentEntryFromCustomer(
     String customerName,
-  ) {
+  ) async {
+    if (await isFieldSite) {
+      return callMethod(
+        '${operations}collection_draft',
+        params: {'customer': customerName},
+      );
+    }
     return callMethod(
       '/api/method/erpnext.selling.doctype.customer.customer.make_payment_entry',
       params: {'source_name': customerName},
@@ -1216,13 +1274,23 @@ class ErpService {
     required String company,
     String partyType = 'Customer',
     String paymentType = 'Receive',
+    String? partyAccount,
   }) async {
-    String? partyAccount;
+    if (partyType == 'Customer' &&
+        paymentType == 'Receive' &&
+        await isFieldSite) {
+      return callMethodList(
+        '${operations}references',
+        params: {'customer': party},
+      );
+    }
     try {
-      final companyDoc = await getDoc('Company', company);
-      partyAccount = partyType == 'Customer'
-          ? companyDoc['default_receivable_account'] as String?
-          : companyDoc['default_payable_account'] as String?;
+      if (partyAccount == null) {
+        final companyDoc = await getDoc('Company', company);
+        partyAccount = partyType == 'Customer'
+            ? companyDoc['default_receivable_account'] as String?
+            : companyDoc['default_payable_account'] as String?;
+      }
     } catch (_) {
       // Best-effort â€” the RPC below will very likely fail without it, but
       // a Company-lookup hiccup shouldn't be what blocks payment collection.

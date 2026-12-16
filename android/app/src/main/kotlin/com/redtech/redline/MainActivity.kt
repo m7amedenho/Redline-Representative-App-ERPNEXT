@@ -4,7 +4,6 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
@@ -20,19 +19,11 @@ class MainActivity : FlutterFragmentActivity() {
             when (call.method) {
                 "show" -> {
                     val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-                    val channel = "redline_updates_v2"
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        val notificationChannel = NotificationChannel(channel, "إشعارات RedLine", NotificationManager.IMPORTANCE_HIGH)
-                        notificationChannel.enableVibration(true)
-                        notificationChannel.vibrationPattern = longArrayOf(0, 300, 180, 300)
-                        notificationChannel.setSound(
-                            android.provider.Settings.System.DEFAULT_NOTIFICATION_URI,
-                            android.media.AudioAttributes.Builder()
-                                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
-                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .build()
-                        )
-                        manager.createNotificationChannel(notificationChannel)
+                    val title = call.argument<String>("title").orEmpty()
+                    val channel = when {
+                        title.startsWith("عليك الدور") || title.startsWith("مطلوب تعديل منك") -> "redline_action"
+                        title.contains(" • ") -> "redline_info"
+                        else -> "redline_updates_v2"
                     }
                     val payload = call.argument<String>("payload") ?: "{}"
                     val id = (call.argument<String>("eventId") ?: payload).hashCode()

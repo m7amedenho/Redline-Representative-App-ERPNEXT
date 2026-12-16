@@ -1,4 +1,5 @@
-import 'package:drift/drift.dart' show Value, OrderingTerm;
+import 'package:drift/drift.dart'
+    show Value, OrderingTerm, BooleanExpressionOperators;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -51,18 +52,38 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
   }
 
   Future<void> _retry(SyncJob job) async {
-    await (_db.update(_db.syncJobs)..where((t) => t.id.equals(job.id))).write(
+    if (job.status == 'needsReview') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('راجع المستند قبل التكرار'),
+          content: const Text(
+            'قد تكون العملية وصلت بالفعل. هل راجعت النظام وتأكدت من عدم تسجيلها؟',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('رجوع'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('تأكدت، أعد المحاولة'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    await (_db.update(
+      _db.syncJobs,
+    )..where((t) => t.id.equals(job.id) & t.status.equals(job.status))).write(
       const SyncJobsCompanion(status: Value('pending'), lastError: Value(null)),
     );
     await SyncEngine().drainQueue();
   }
 
   Future<void> _retryAllFailed(List<SyncJob> jobs) async {
-    final failed = jobs.where(
-      (j) =>
-          j.status == SyncJobStatus.failed.name ||
-          j.status == SyncJobStatus.needsReview.name,
-    );
+    final failed = jobs.where((j) => j.status == SyncJobStatus.failed.name);
     for (final job in failed) {
       await _retry(job);
     }
@@ -197,9 +218,7 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
             }
 
             final hasFailed = jobs.any(
-              (j) =>
-                  j.status == SyncJobStatus.failed.name ||
-                  j.status == SyncJobStatus.needsReview.name,
+              (j) => j.status == SyncJobStatus.failed.name,
             );
 
             return Column(

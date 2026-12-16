@@ -169,6 +169,10 @@ class PdfBuilderService {
     required String customerLabel,
     required List<Map<String, dynamic>> rows,
     required num currentBalance,
+    String? periodLabel,
+    num opening = 0,
+    num debit = 0,
+    num credit = 0,
   }) async {
     final regularFont = await _loadFont(
       'assets/fonts/IBMPlexSansArabic-Regular.ttf',
@@ -188,6 +192,7 @@ class PdfBuilderService {
 
     pdfDoc.addPage(
       pw.MultiPage(
+        maxPages: 2000,
         pageFormat: PdfPageFormat.a4,
         textDirection: pw.TextDirection.rtl,
         margin: const pw.EdgeInsets.all(28),
@@ -198,6 +203,11 @@ class PdfBuilderService {
               'كشف حساب — $customerLabel',
               style: pw.TextStyle(font: boldFont, fontSize: 16),
             ),
+            if (periodLabel != null)
+              pw.Text(
+                '$periodLabel  أول المدة ${_fmt(opening)}  مدين ${_fmt(debit)}  دائن ${_fmt(credit)}',
+                style: pw.TextStyle(font: regularFont, fontSize: 9),
+              ),
             pw.SizedBox(height: 6),
             pw.Divider(thickness: 1),
           ],
@@ -226,7 +236,7 @@ class PdfBuilderService {
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
                 pw.Text(
-                  'المديونية الحالية',
+                  'رصيد آخر المدة',
                   style: pw.TextStyle(font: regularFont, fontSize: 10),
                 ),
                 pw.Text(

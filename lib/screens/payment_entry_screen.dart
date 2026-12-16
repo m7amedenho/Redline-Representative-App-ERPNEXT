@@ -65,11 +65,17 @@ class _OutstandingInvoice {
 /// from framework knowledge, not from the OpenAPI specs which don't cover
 /// DocType field shapes) instead of just posting the untouched draft.
 class PaymentEntryScreen extends StatefulWidget {
-  const PaymentEntryScreen({super.key, this.presetCustomer});
+  const PaymentEntryScreen({
+    super.key,
+    this.presetCustomer,
+    this.presetInvoice,
+    this.presetTerm,
+  });
 
   /// لو جايين من زرار "الذهاب للتحصيل" (شاشة تسجيل الزيارة، غرض "تحصيل")
   /// — يبدأ الشاشة على طول بالعميل ده محمّل بدل ما يدور عليه تاني.
   final PickedRecord? presetCustomer;
+  final String? presetInvoice, presetTerm;
 
   @override
   State<PaymentEntryScreen> createState() => _PaymentEntryScreenState();
@@ -314,6 +320,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
 
     try {
       final draft = await ErpService.makePaymentEntryFromCustomer(result.name);
+      if (!mounted || _customer?.name != result.name) return;
       final company = draft['company'] as String?;
 
       List<_OutstandingInvoice> outstanding = [];
@@ -322,6 +329,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
         try {
           final raw = await ErpService.getOutstandingReferenceDocuments(
             party: result.name,
+            partyAccount: draft['paid_from'] as String?,
             company: company,
           );
           // ERPNext يرجّع صف منفصل لكل شرط دفع في الفاتورة (لو مقسّمة على
@@ -377,10 +385,26 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
         }
       }
 
-      if (!mounted) return;
+      if (!mounted || _customer?.name != result.name) return;
       setState(() {
         _draftDoc = draft;
         _outstanding = outstanding;
+        if (result.name == widget.presetCustomer?.name &&
+            widget.presetInvoice != null) {
+          final selected = outstanding.where(
+            (i) =>
+                i.voucherType == 'Sales Invoice' &&
+                i.voucherNo == widget.presetInvoice &&
+                (widget.presetTerm == null ||
+                    i.paymentTerm == widget.presetTerm),
+          );
+          _selectedKeys.addAll(selected.map((i) => i.key));
+          if (selected.isNotEmpty) {
+            _amountController.text = selected
+                .fold<num>(0, (a, b) => a + b.outstandingAmount)
+                .toStringAsFixed(2);
+          }
+        }
         _outstandingError = outstandingError;
       });
     } catch (e) {
@@ -471,6 +495,9 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
           .toList();
 
       payload = Map<String, dynamic>.from(_draftDoc!);
+      if (await ErpService.isFieldSite) {
+        payload['custom_mobile_receipt_key'] = ErpService.newRequestKey();
+      }
       payload['paid_amount'] = _enteredAmount;
       payload['received_amount'] = _enteredAmount;
       payload['references'] = references;
@@ -528,7 +555,10 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
       // updated immediately.  Keep submission errors out of the generic
       // offline-enqueue catch below: once create succeeded, queueing the
       // original payload would create a duplicate receipt on retry.
-      final created = await ErpService.createDoc('Payment Entry', payload);
+      final atomic = payload.containsKey('custom_mobile_receipt_key');
+      final created = atomic
+          ? await ErpService.collect(payload)
+          : await ErpService.createDoc('Payment Entry', payload);
       final createdName = created['name'] as String?;
       if (createdName == null) {
         throw const ErpException(
@@ -537,7 +567,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
         );
       }
       try {
-        await ErpService.submitDoc('Payment Entry', createdName);
+        if (!atomic) await ErpService.submitDoc('Payment Entry', createdName);
       } catch (e) {
         if (!mounted) return false;
         final message = handleErpError(context, e);
@@ -620,7 +650,11 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
       _draftDoc != null &&
       !_submitting &&
       _selectedKeys.isNotEmpty &&
+      _treasury?.account != null &&
+      _treasury?.modeOfPayment != null &&
+      _enteredAmount.isFinite &&
       _enteredAmount > 0 &&
+      (_enteredAmount - _totalAllocated).abs() < 0.005 &&
       _receiptNumberController.text.trim().isNotEmpty;
 
   @override
