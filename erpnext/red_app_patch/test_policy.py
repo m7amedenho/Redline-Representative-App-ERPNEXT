@@ -31,3 +31,11 @@ class DeliveryTests(unittest.TestCase):
     def test_one_actor_even_with_multiple_roles(self):
         self.assertEqual(self.choose("rep","في انتظار الحسابات",[],["accounts","accounts"],False),{"accounts":"action"})
 
+class ExpenseTests(unittest.TestCase):
+    def test_approver_is_active_authorized_and_independent(self):
+        valid = policy("field_operations", {"valid_expense_approver"})["valid_expense_approver"]
+        self.assertTrue(valid("accounts","rep",1,["Expense Approver"]))
+        self.assertFalse(valid(None,"rep",1,["Expense Approver"]))
+        self.assertFalse(valid("rep","rep",1,["Expense Approver"]))
+        self.assertFalse(valid("accounts","rep",0,["Expense Approver"]))
+        self.assertFalse(valid("accounts","rep",1,["Accounts User"]))

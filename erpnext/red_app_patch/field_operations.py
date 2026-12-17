@@ -450,3 +450,21 @@ def receipt_document(draft):
                 super().set_missing_ref_details(force,ordinary,reference_exchange_details)
     return MobileReceipt(draft)
 
+
+def valid_expense_approver(approver, user, enabled, roles):
+    return bool(approver and approver not in (user, "Guest", "Administrator")
+                and enabled and "Expense Approver" in roles)
+
+
+def set_expense_approver(claim):
+    if frappe.local.site != SITE:
+        return
+    approver = frappe.db.get_value("Employee", claim.employee, "expense_approver")
+    if not approver and not frappe.db.get_single_value(
+            "HR Settings", "expense_approver_mandatory_in_expense_claim"):
+        return
+    enabled = approver and frappe.db.get_value("User", approver, "enabled")
+    if not valid_expense_approver(approver, frappe.session.user, enabled,
+                                  frappe.get_roles(approver) if enabled else []):
+        frappe.throw("لم يتم تسجيل المصروف. راجع الإدارة لتحديد مسؤول اعتماد صالح في ملف الموظف.")
+    claim.expense_approver = approver

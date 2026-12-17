@@ -19,6 +19,12 @@ has_permission["Customer"] = "red_app.field_operations.customer_permission"
             frappe.throw("سجل المندوب تجميعي. راجع الإدارة")
         sales_person = None
     company = frappe.get_cached_doc("Company", employee.company)''')
+    anchor = "        claim.insert("
+    if s.count(anchor) != 1:
+        raise ValueError("Unexpected mobile_expenses insertion point")
+    s=s.replace(anchor, """        from red_app.field_operations import set_expense_approver
+        set_expense_approver(claim)
+""" + anchor)
     changes['mobile_expenses.py']=s
     s=source['api.py']
     for func in ('get_pending_transfers','get_completed_transfers'):
