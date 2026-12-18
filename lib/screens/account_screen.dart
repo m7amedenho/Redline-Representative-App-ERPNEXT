@@ -5,6 +5,7 @@ import 'package:local_auth/local_auth.dart';
 import '../services/auth_service.dart';
 import '../local_db/app_database.dart';
 import '../theme/app_theme.dart';
+import '../widgets/pin_pad.dart';
 
 /// Account screen — real logout flow, plus the biometric-lock preference
 /// that gates whether the fingerprint option shows up on the login screen
@@ -22,6 +23,7 @@ class _AccountScreenState extends State<AccountScreen> {
   bool _biometricEnabled = true;
   bool _biometricSupported = true;
   bool _loadingBiometricSetting = true;
+  bool _pinEnabled = false;
 
   @override
   void initState() {
@@ -29,7 +31,25 @@ class _AccountScreenState extends State<AccountScreen> {
     _loadBiometricSetting();
   }
 
+  Future<void> _togglePin(bool value) async {
+    if (value) {
+      final saved = await showPinSetupSheet(context);
+      final hasPin = await AuthService.hasPin();
+      if (mounted) setState(() => _pinEnabled = hasPin);
+      if (saved && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم تفعيل الدخول بالرقم السري.')),
+        );
+      }
+    } else {
+      await AuthService.removePin();
+      if (mounted) setState(() => _pinEnabled = false);
+    }
+  }
+
   Future<void> _loadBiometricSetting() async {
+    final hasPin = await AuthService.hasPin();
+    if (mounted) setState(() => _pinEnabled = hasPin);
     final enabled = await AuthService.isBiometricEnabled();
     bool supported = true;
     try {
@@ -199,6 +219,54 @@ class _AccountScreenState extends State<AccountScreen> {
                   Icons.fingerprint_rounded,
                   color: AppColors.accent,
                 ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              decoration: BoxDecoration(
+                color: AppColors.white,
+                borderRadius: BorderRadius.circular(AppRadius.card),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.04),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    value: _pinEnabled,
+                    onChanged: _togglePin,
+                    activeThumbColor: AppColors.accent,
+                    title: const Text(
+                      'الدخول بالرقم السري (PIN)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'رقم من 4 أرقام يعمل حتى لو السيرفر أو الإنترنت غير متاح',
+                      style: TextStyle(color: AppColors.midGray, fontSize: 12),
+                    ),
+                    secondary: const Icon(
+                      Icons.pin_rounded,
+                      color: AppColors.accent,
+                    ),
+                  ),
+                  if (_pinEnabled)
+                    ListTile(
+                      leading: const SizedBox(width: 24),
+                      title: const Text(
+                        'تغيير الرقم السري',
+                        style: TextStyle(fontSize: 13.5),
+                      ),
+                      trailing: const Icon(Icons.chevron_left_rounded),
+                      onTap: () => _togglePin(true),
+                    ),
+                ],
               ),
             ),
             const SizedBox(height: 24),

@@ -8,6 +8,7 @@ import '../services/auth_service.dart';
 import '../services/push_notification_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_logo.dart';
+import '../widgets/pin_pad.dart';
 
 /// The login screen — also the app's re-entry point every time it's
 /// reopened with a stored session (see SplashScreen, which always routes
@@ -46,6 +47,7 @@ class _AuthScreenState extends State<AuthScreen> {
   String? _errorText;
 
   bool _showBiometricOption = false;
+  bool _showPinOption = false;
   bool _biometricBusy = false;
 
   @override
@@ -62,6 +64,13 @@ class _AuthScreenState extends State<AuthScreen> {
 
     final hasSession = await AuthService.hasStoredSession();
     if (!hasSession) return;
+
+    final storedUser = await AuthService.storedUsername();
+    if (storedUser != null && mounted && _usernameController.text.isEmpty) {
+      _usernameController.text = storedUser;
+    }
+    final hasPin = await AuthService.hasPin();
+    if (mounted) setState(() => _showPinOption = hasPin);
 
     final biometricEnabled = await AuthService.isBiometricEnabled();
     if (!biometricEnabled) return;
@@ -98,28 +107,7 @@ class _AuthScreenState extends State<AuthScreen> {
       }
 
       if (!mounted) return;
-      final router = GoRouter.of(context);
-      final epoch = AuthService.sessionEpoch;
-      Future<void> validateSession() async {
-        try {
-          await AuthService.refreshSession();
-        } on AuthException catch (error) {
-          if (!error.serverRejected || epoch != AuthService.sessionEpoch) {
-            return;
-          }
-          await AuthService.expireTokens();
-          if (error.accessRestricted) {
-            router.go('/access-restricted', extra: error.message);
-          } else {
-            router.go('/auth');
-          }
-        }
-      }
-
-      unawaited(validateSession());
-      unawaited(PushNotificationService.registerForCurrentUser());
-      if (!mounted) return;
-      context.go('/home');
+      _enterStoredSession();
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -127,6 +115,81 @@ class _AuthScreenState extends State<AuthScreen> {
         _errorText = 'تعذّر تأكيد البصمة، حاول مرة أخرى أو سجّل الدخول يدويًا.';
       });
     }
+  }
+
+  /// Opens Home on the session already stored on this device (after a local
+  /// biometric or PIN check). Never waits for the server: the token refresh
+  /// runs in the background, and only an explicit server rejection sends
+  /// the rep back to the login form. Network/server outages keep them in.
+  void _enterStoredSession({bool offlineNotice = false}) {
+    final router = GoRouter.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final epoch = AuthService.sessionEpoch;
+    Future<void> validateSession() async {
+      try {
+        await AuthService.refreshSession();
+      } on AuthException catch (error) {
+        if (!error.serverRejected || epoch != AuthService.sessionEpoch) {
+          return;
+        }
+        await AuthService.expireTokens();
+        if (error.accessRestricted) {
+          router.go('/access-restricted', extra: error.message);
+        } else {
+          router.go('/auth');
+        }
+      }
+    }
+
+    unawaited(validateSession());
+    unawaited(PushNotificationService.registerForCurrentUser());
+    router.go('/home');
+    if (offlineNotice) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'السيرفر غير متاح حاليًا. تم الدخول بالبيانات المحفوظة، وسيتم رفع أي عمليات عند عودة الاتصال.',
+          ),
+          duration: Duration(seconds: 5),
+        ),
+      );
+    }
+  }
+
+  Future<void> _handlePinLogin() async {
+    setState(() => _errorText = null);
+    final ok = await showPinEntrySheet(context);
+    if (!mounted) return;
+    if (ok) {
+      _enterStoredSession();
+    } else {
+      final stillHasPin = await AuthService.hasPin();
+      if (mounted) setState(() => _showPinOption = stillHasPin);
+    }
+  }
+
+  Future<void> _offerPinSetup() async {
+    if (await AuthService.hasPin() || !mounted) return;
+    final wants = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('الدخول السريع بالرقم السري'),
+        content: const Text(
+          'فعّل رقمًا سريًا من 4 أرقام للدخول بسرعة، حتى لو السيرفر أو الإنترنت غير متاح.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('لاحقًا'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('تفعيل'),
+          ),
+        ],
+      ),
+    );
+    if (wants == true && mounted) await showPinSetupSheet(context);
   }
 
   @override
@@ -150,13 +213,18 @@ class _AuthScreenState extends State<AuthScreen> {
     });
 
     try {
-      await AuthService.login(
+      final result = await AuthService.login(
         domain: _domainController.text,
         username: _usernameController.text.trim(),
         password: _passwordController.text,
       );
+      if (!mounted) return;
+      if (result.offline) {
+        _enterStoredSession(offlineNotice: true);
+        return;
+      }
       unawaited(PushNotificationService.registerForCurrentUser());
-
+      await _offerPinSetup();
       if (!mounted) return;
       context.go('/welcome');
     } on AuthException catch (e) {
@@ -238,7 +306,19 @@ class _AuthScreenState extends State<AuthScreen> {
                   const SizedBox(height: 28),
                   if (_showBiometricOption) ...[
                     _buildBiometricOption(),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 12),
+                  ],
+                  if (_showPinOption) ...[
+                    _buildQuickOption(
+                      icon: Icons.pin_rounded,
+                      title: 'الدخول بالرقم السري',
+                      subtitle: 'يعمل حتى لو السيرفر أو الإنترنت غير متاح',
+                      onTap: _handlePinLogin,
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (_showBiometricOption || _showPinOption) ...[
+                    const SizedBox(height: 8),
                     Row(
                       children: const [
                         Expanded(child: Divider()),
@@ -388,13 +468,27 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
-  Widget _buildBiometricOption() {
+  Widget _buildBiometricOption() => _buildQuickOption(
+    icon: Icons.fingerprint_rounded,
+    title: 'الدخول بالبصمة',
+    subtitle: 'استخدم بصمتك للدخول بسرعة',
+    onTap: _handleBiometricLogin,
+    busy: _biometricBusy,
+  );
+
+  Widget _buildQuickOption({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+    bool busy = false,
+  }) {
     return Material(
       color: AppColors.lightGray,
       borderRadius: BorderRadius.circular(AppRadius.card),
       child: InkWell(
         borderRadius: BorderRadius.circular(AppRadius.card),
-        onTap: _biometricBusy ? null : _handleBiometricLogin,
+        onTap: busy ? null : onTap,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
@@ -406,7 +500,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   color: AppColors.black,
                   shape: BoxShape.circle,
                 ),
-                child: _biometricBusy
+                child: busy
                     ? const Padding(
                         padding: EdgeInsets.all(12),
                         child: CircularProgressIndicator(
@@ -414,27 +508,27 @@ class _AuthScreenState extends State<AuthScreen> {
                           color: AppColors.white,
                         ),
                       )
-                    : const Icon(
-                        Icons.fingerprint_rounded,
-                        color: AppColors.white,
-                      ),
+                    : Icon(icon, color: AppColors.white),
               ),
               const SizedBox(width: 14),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'الدخول بالبصمة',
-                      style: TextStyle(
+                      title,
+                      style: const TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 14,
                       ),
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: 2),
                     Text(
-                      'استخدم بصمتك للدخول بسرعة',
-                      style: TextStyle(color: AppColors.midGray, fontSize: 12),
+                      subtitle,
+                      style: const TextStyle(
+                        color: AppColors.midGray,
+                        fontSize: 12,
+                      ),
                     ),
                   ],
                 ),

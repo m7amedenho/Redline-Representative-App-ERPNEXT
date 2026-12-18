@@ -136,6 +136,13 @@ class CacheService {
   /// Used by [PrefetchService.handlePushRefresh] — a push telling the app
   /// "this doctype changed" invalidates rather than tries to guess which
   /// exact cache key is now wrong.
+  /// Stores rows directly (for single-record lookups cached by hand).
+  static Future<void> put(
+    String cacheDoctype,
+    String cacheKey,
+    List<Map<String, dynamic>> rows,
+  ) => _write(cacheDoctype, cacheKey, rows, DateTime.now());
+
   static Future<void> invalidate(String cacheDoctype) {
     return (_db.delete(
       _db.referenceCache,

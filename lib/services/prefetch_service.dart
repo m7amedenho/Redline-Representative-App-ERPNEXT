@@ -16,10 +16,73 @@ class PrefetchService {
         _warmSalesInvoices(),
         _warmPendingTransfers(),
         _warmMasterCaches(),
+        _warmDueInvoices(),
+        _warmVehicles(),
       ]);
+      // Needs the customer list warmed above.
+      await _warmCustomerBalances();
     } finally {
       _running = false;
     }
+  }
+
+  static DateTime? _balancesWarmedAt;
+  static const _balancesInterval = Duration(hours: 3);
+  static const _maxBalanceCustomers = 400;
+
+  /// Latest debt per customer, saved for offline display. Throttled so the
+  /// server is not asked for every balance on each 10-minute refresh.
+  static Future<void> _warmCustomerBalances() async {
+    final last = _balancesWarmedAt;
+    if (last != null && DateTime.now().difference(last) < _balancesInterval) {
+      return;
+    }
+    try {
+      final epoch = AuthService.sessionEpoch;
+      final master = await CacheService.read('Customer_master', 'master');
+      if (master == null) return;
+      final customers = master.rows
+          .where((r) => r['disabled'] != 1 && r['disabled'] != true)
+          .map((r) => r['name'] as String?)
+          .whereType<String>()
+          .take(_maxBalanceCustomers)
+          .toList();
+      const batch = 4;
+      for (var i = 0; i < customers.length; i += batch) {
+        if (epoch != AuthService.sessionEpoch ||
+            !SyncStatusService().isOnline) {
+          return;
+        }
+        await Future.wait(
+          customers
+              .skip(i)
+              .take(batch)
+              .map(ErpService.getCustomerCreditStatus),
+        );
+      }
+      _balancesWarmedAt = DateTime.now();
+    } catch (_) {}
+  }
+
+  static Future<void> _warmDueInvoices() async {
+    try {
+      final domain = await AuthService.currentDomain();
+      final user = await AuthService.currentUserId();
+      await CacheService.getListCached(
+        cacheDoctype: 'DueInvoices',
+        cacheKey: 'v2|$domain|$user',
+        fetch: () async => (await ErpService.callMethodList(
+          '${ErpService.operations}due',
+        )).map((x) => Map<String, dynamic>.from(x as Map)).toList(),
+      );
+    } catch (_) {}
+  }
+
+  static Future<void> _warmVehicles() async {
+    try {
+      await ErpService.resolveCurrentSalesPerson();
+      await ErpService.myVehicles();
+    } catch (_) {}
   }
 
   /// Reacts to a push notification's `data.doctype` (see

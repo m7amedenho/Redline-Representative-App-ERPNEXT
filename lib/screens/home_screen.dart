@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../services/sync_status_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 
 import '../services/auth_service.dart';
@@ -12,9 +13,11 @@ import 'document_detail_screen.dart';
 import 'treasury_screen.dart';
 
 class _QuickAction {
-  const _QuickAction(this.icon, this.label, {this.route});
+  const _QuickAction(this.svg, this.label, {this.route, this.icon});
 
-  final IconData icon;
+  /// File name (without extension) under assets/Icons/app/.
+  final String? svg;
+  final IconData? icon;
   final String label;
 
   /// Null means "not built yet" — tapping shows the coming-soon SnackBar.
@@ -24,61 +27,31 @@ class _QuickAction {
 /// Single flat grid, 3 icons per row — the user explicitly rejected the
 /// categorized/sectioned layout tried in Round 10.
 const _quickActions = [
+  _QuickAction('basket', 'طلبية مبيعات', route: '/sales-order'),
+  _QuickAction('invoice', 'إصدار فاتورة', route: '/sales-invoice'),
+  _QuickAction('money-coin', 'تحصيل من عميل', route: '/payment-entry'),
+  _QuickAction('users', 'إدارة العملاء', route: '/customers'),
+  _QuickAction('invoice-clip', 'فواتير المستحقات', route: '/due-invoices'),
+  _QuickAction('pin', 'تسجيل زيارة', route: '/customer-visits'),
+  _QuickAction('chat', 'المذكرات', route: '/issues'),
   _QuickAction(
-    Icons.add_shopping_cart_rounded,
-    'طلبية مبيعات',
-    route: '/sales-order',
-  ),
-  _QuickAction(
-    Icons.receipt_long_rounded,
-    'إصدار فاتورة',
-    route: '/sales-invoice',
-  ),
-  _QuickAction(
-    Icons.payments_rounded,
-    'تحصيل من عميل',
-    route: '/payment-entry',
-  ),
-  _QuickAction(Icons.groups_rounded, 'إدارة العملاء', route: '/customers'),
-  _QuickAction(
-    Icons.event_note_rounded,
-    'فواتير المستحقات',
-    route: '/due-invoices',
-  ),
-  _QuickAction(
-    Icons.add_location_alt_rounded,
-    'تسجيل زيارة',
-    route: '/customer-visits',
-  ),
-  _QuickAction(Icons.note_alt_rounded, 'المذكرات', route: '/issues'),
-  _QuickAction(
-    Icons.person_add_rounded,
+    'user-settings',
     'تسجيل عميل جديد',
     route: '/customer-registration',
   ),
+  _QuickAction('store', 'طلب مواد', route: '/material-request'),
+  // No car in the supplied icon pack; keep a matching outlined glyph.
   _QuickAction(
-    Icons.local_shipping_rounded,
-    'طلب مواد',
-    route: '/material-request',
+    null,
+    'سياراتي',
+    route: '/my-vehicles',
+    icon: Icons.directions_car_outlined,
   ),
-  _QuickAction(Icons.directions_car_rounded, 'سياراتي', route: '/my-vehicles'),
-  _QuickAction(Icons.wallet_rounded, 'تسجيل مصروف', route: '/expenses'),
-  _QuickAction(
-    Icons.account_balance_wallet_rounded,
-    'الخزنة',
-    route: '/treasury',
-  ),
-  _QuickAction(
-    Icons.fact_check_rounded,
-    'بانتظار موافقتي',
-    route: '/pending-approvals',
-  ),
-  _QuickAction(Icons.history_rounded, 'حركة المخزون', route: '/stock-movement'),
-  _QuickAction(
-    Icons.inventory_2_rounded,
-    'رصيد المخزون',
-    route: '/stock-balance',
-  ),
+  _QuickAction('receipt', 'تسجيل مصروف', route: '/expenses'),
+  _QuickAction('money', 'الخزنة', route: '/treasury'),
+  _QuickAction('docs', 'بانتظار موافقتي', route: '/pending-approvals'),
+  _QuickAction('chart-2', 'حركة المخزون', route: '/stock-movement'),
+  _QuickAction('database', 'رصيد المخزون', route: '/stock-balance'),
 ];
 
 /// Shown instead of [_quickActions] for a `WF - Region Manager` — full
@@ -88,7 +61,7 @@ const _quickActions = [
 /// subset assuming managers only approve/oversee; the business explicitly
 /// wants managers able to do everything a rep can do, not just review it.
 const _managerQuickActions = [
-  _QuickAction(Icons.groups_rounded, 'لوحة فريقي', route: '/team-dashboard'),
+  _QuickAction('team', 'لوحة فريقي', route: '/team-dashboard'),
   ..._quickActions,
 ];
 
@@ -734,21 +707,24 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Material(
                   color: AppColors.white,
-                  shape: const CircleBorder(),
-                  elevation: 1,
-                  shadowColor: Colors.black.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(20),
+                  elevation: 0,
                   child: InkWell(
-                    customBorder: const CircleBorder(),
+                    borderRadius: BorderRadius.circular(20),
                     onTap: () => action.route == null
                         ? _showComingSoon()
                         : context.push(action.route!),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Icon(
-                        action.icon,
-                        color: AppColors.accent,
-                        size: 24,
+                    child: Ink(
+                      width: 62,
+                      height: 62,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(20),
+                        color: AppColors.accent.withValues(alpha: 0.07),
+                        border: Border.all(
+                          color: AppColors.accent.withValues(alpha: 0.10),
+                        ),
                       ),
+                      child: Center(child: _QuickActionGlyph(action: action)),
                     ),
                   ),
                 ),
@@ -756,8 +732,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 Text(
                   action.label,
                   textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 11.5,
+                    height: 1.25,
+                    fontWeight: FontWeight.w600,
                     color: AppColors.black,
                   ),
                 ),
@@ -979,6 +959,28 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         );
       }).toList(),
+    );
+  }
+}
+
+class _QuickActionGlyph extends StatelessWidget {
+  const _QuickActionGlyph({required this.action});
+
+  final _QuickAction action;
+
+  @override
+  Widget build(BuildContext context) {
+    final svg = action.svg;
+    if (svg == null) {
+      return Icon(action.icon, color: AppColors.accent, size: 28);
+    }
+    // The pack is duotone (#1C1F21 strokes + 30% fills); srcIn keeps each
+    // layer's alpha while recolouring it to the brand accent.
+    return SvgPicture.asset(
+      'assets/Icons/app/$svg.svg',
+      width: 30,
+      height: 30,
+      colorFilter: const ColorFilter.mode(AppColors.accent, BlendMode.srcIn),
     );
   }
 }

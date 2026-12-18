@@ -110,13 +110,29 @@ Future<TreasuryInfo?> pickTreasury(BuildContext context) async {
 /// as zero, so it's never mistaken for a genuine zero balance).
 Future<Map<String, num>> fetchTreasuryBalances(List<String> names) async {
   if (names.isEmpty) return {};
+  final key = ([...names]..sort()).join('|');
   try {
     final result = await ErpService.callMethod(
       '/api/method/red_app.red_app.doctype.treasury.treasury.get_treasury_balances',
       params: {'names': jsonEncode(names)},
     );
-    return result.map((key, value) => MapEntry(key, (value as num?) ?? 0));
+    final balances = result.map(
+      (key, value) => MapEntry(key, (value as num?) ?? 0),
+    );
+    try {
+      await CacheService.put('TreasuryBalances', key, [balances]);
+    } catch (_) {}
+    return balances;
   } catch (_) {
+    // Server unreachable: show the last balances saved on this device.
+    try {
+      final cached = await CacheService.read('TreasuryBalances', key);
+      if (cached != null && cached.rows.isNotEmpty) {
+        return cached.rows.first.map(
+          (key, value) => MapEntry(key, (value as num?) ?? 0),
+        );
+      }
+    } catch (_) {}
     return {};
   }
 }

@@ -370,18 +370,50 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         24,
         (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
       ).join();
-      await SyncEngine().enqueue(type: type, payload: payload);
-      _lastSubmitWasQueued = true;
+      // Always persisted first (durable + idempotent requestId), then sent
+      // immediately when the server is reachable. The user is only told it
+      // is "queued" when it actually could not be sent right now.
+      final engine = SyncEngine();
+      final jobId = await engine.enqueue(type: type, payload: payload);
+      final job = await engine.waitForJob(jobId);
       if (!mounted) return true;
+      final messenger = ScaffoldMessenger.of(context);
+      if (job?.status == SyncJobStatus.success.name) {
+        _lastSubmitWasQueued = false;
+        setState(_resetToStart);
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              job?.resultName == null
+                  ? 'تم تسجيل المصروف على السيرفر بنجاح.'
+                  : 'تم تسجيل المصروف بنجاح (${job!.resultName}).',
+            ),
+          ),
+        );
+        return true;
+      }
+      if (job?.status == SyncJobStatus.failed.name) {
+        // Rejected by the server: keep the form so the rep can fix it.
+        setState(
+          () => _error = job?.lastError ?? 'رفض السيرفر تسجيل المصروف.',
+        );
+        return false;
+      }
+      _lastSubmitWasQueued = true;
       setState(_resetToStart);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+      messenger.showSnackBar(
+        SnackBar(
           content: Text(
-            'تم حفظ الطلب محليًا. تابع اعتماد المصروف وسند الدفع من قائمة الرفع.',
+            job == null
+                ? 'السيرفر غير متاح الآن. تم حفظ المصروف وسيُرسل تلقائيًا عند عودة الاتصال.'
+                : 'تعذر تأكيد الإرسال. راجع المصروف في قائمة الرفع.',
+          ),
+          action: SnackBarAction(
+            label: 'قائمة الرفع',
+            onPressed: () => context.push('/sync-queue'),
           ),
         ),
       );
-      context.push('/sync-queue');
       return true;
     } catch (e) {
       if (mounted) setState(() => _error = handleErpError(context, e));

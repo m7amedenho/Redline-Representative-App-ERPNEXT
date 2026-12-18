@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../local_db/app_database.dart';
+import 'local_credentials.dart';
 import 'secure_store.dart';
 import 'push_notification_service.dart';
 
@@ -49,10 +50,18 @@ class AuthException implements Exception {
 }
 
 class AuthResult {
-  const AuthResult({required this.accessToken, required this.refreshToken});
+  const AuthResult({
+    required this.accessToken,
+    required this.refreshToken,
+    this.offline = false,
+  });
 
   final String accessToken;
   final String refreshToken;
+
+  /// True when the server was unreachable and the rep was let back into the
+  /// session already stored on this device after a local password check.
+  final bool offline;
 }
 
 /// Talks to the `mobile_control` auth endpoints (login/refresh/me/logout)
@@ -78,6 +87,8 @@ class AuthService {
   /// Swaps in a test double. Only for widget/unit tests.
   @visibleForTesting
   static void debugOverrideStore(SecureStore store) => _store = store;
+
+  static LocalCredentials get _local => LocalCredentials(_store);
 
   static Dio _client(String baseUrl) {
     final dio = _dio ??= Dio(
@@ -112,7 +123,92 @@ class AuthService {
     return domain;
   }
 
+  static String _scopeFor(String baseUrl, String username) =>
+      '$baseUrl|${username.trim().toLowerCase()}';
+
+  /// Online login first. When the server cannot be reached at all (no
+  /// network, server down, 5xx) and this device already holds a session for
+  /// the same domain + user, the password is checked against the local
+  /// verifier saved at the last successful online login and the stored
+  /// session is reopened. A server rejection is never bypassed.
   static Future<AuthResult> login({
+    required String domain,
+    required String username,
+    required String password,
+  }) async {
+    try {
+      return await _onlineLogin(
+        domain: domain,
+        username: username,
+        password: password,
+      );
+    } on AuthException catch (error) {
+      if (error.serverRejected) rethrow;
+      final offline = await _offlineLogin(
+        domain: domain,
+        username: username,
+        password: password,
+      );
+      if (offline == null) rethrow;
+      return offline;
+    }
+  }
+
+  static Future<AuthResult?> _offlineLogin({
+    required String domain,
+    required String username,
+    required String password,
+  }) async {
+    final scope = _scopeFor(normalizeDomain(domain), username);
+    if (await _store.read(_sessionUserKey) != scope) return null;
+    final access = await _store.read(_accessTokenKey);
+    final refresh = await _store.read(_refreshTokenKey);
+    if (refresh == null) return null;
+    if (!await _local.verifyPassword(scope, password)) {
+      throw const AuthException(
+        'السيرفر غير متاح حاليًا، وكلمة المرور لا تطابق آخر دخول محفوظ على هذا الجهاز.',
+      );
+    }
+    return AuthResult(
+      accessToken: access ?? '',
+      refreshToken: refresh,
+      offline: true,
+    );
+  }
+
+  /// Username of the session stored on this device (for prefilling the
+  /// login form), or null.
+  static Future<String?> storedUsername() async {
+    final scope = await _store.read(_sessionUserKey);
+    if (scope == null || !scope.contains('|')) return null;
+    return scope.substring(scope.indexOf('|') + 1);
+  }
+
+  // ---------------- PIN ----------------
+
+  static Future<bool> hasPin() => _local.hasPin();
+
+  static Future<void> setPin(String pin) async {
+    final scope = await _store.read(_sessionUserKey);
+    if (scope == null) {
+      throw const AuthException('سجّل الدخول أولًا لتفعيل الرقم السري.');
+    }
+    await _local.setPin(scope, pin);
+  }
+
+  static Future<void> removePin() => _local.removePin();
+
+  /// Checks the PIN against the session stored on this device. Works with
+  /// no network. Five wrong attempts remove the PIN.
+  static Future<PinCheck> verifyPin(String pin) async {
+    final scope = await _store.read(_sessionUserKey);
+    if (scope == null || !await hasStoredSession()) {
+      return const PinCheck(PinResult.notSet, 0);
+    }
+    return _local.verifyPin(scope, pin);
+  }
+
+  static Future<AuthResult> _onlineLogin({
     required String domain,
     required String username,
     required String password,
@@ -140,7 +236,7 @@ class AuthService {
         throw const AuthException('تعذر إتمام تسجيل الدخول، حاول مرة أخرى.');
       }
 
-      final nextScope = '$baseUrl|${username.trim().toLowerCase()}';
+      final nextScope = _scopeFor(baseUrl, username);
       final previousScope = await _store.read(_sessionUserKey);
       sessionEpoch++;
       _refresh = null;
@@ -148,6 +244,7 @@ class AuthService {
       _cachedUserId = null;
       if (previousScope != nextScope) {
         await _store.delete(_cachedProfileKey);
+        await _local.clearAll();
         try {
           await AppDatabase.instance.clearAllUserData();
         } catch (_) {
@@ -160,6 +257,11 @@ class AuthService {
       await _store.write(_accessTokenKey, accessToken);
       await _store.write(_refreshTokenKey, refreshToken);
       await _store.write(_sessionUserKey, nextScope);
+      try {
+        await _local.rememberPassword(nextScope, password);
+      } catch (_) {
+        // Offline re-entry is a convenience; never fail a valid login on it.
+      }
 
       return AuthResult(accessToken: accessToken, refreshToken: refreshToken);
     } on DioException catch (e) {
@@ -405,6 +507,7 @@ class AuthService {
     await _store.delete(_refreshTokenKey);
     await _store.delete(_cachedProfileKey);
     await _store.delete(_sessionUserKey);
+    await _local.clearAll();
     _cachedUserId = null;
     _cachedRoles = null;
   }

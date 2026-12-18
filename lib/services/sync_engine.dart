@@ -90,6 +90,34 @@ class SyncEngine {
     return id;
   }
 
+  /// Waits (bounded) for one queued job to leave the pending/inProgress
+  /// states. Returns the final row, or null when it is still waiting after
+  /// [timeout] (offline or a slow server) — the job stays queued and is
+  /// replayed later with the same idempotency key either way.
+  Future<SyncJob?> waitForJob(
+    int id, {
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(deadline)) {
+      final job = await (_db.select(
+        _db.syncJobs,
+      )..where((t) => t.id.equals(id))).getSingleOrNull();
+      if (job == null) return null;
+      if (job.status != SyncJobStatus.pending.name &&
+          job.status != SyncJobStatus.inProgress.name) {
+        return job;
+      }
+      if (job.status == SyncJobStatus.pending.name &&
+          !SyncStatusService().isOnline &&
+          !_draining) {
+        return null;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
+    return null;
+  }
+
   /// Forces a drain attempt right now — used by the "sync now" button and
   /// after enqueueing. Safe to call anytime: it's a no-op while already
   /// draining, and it verifies real reachability itself rather than

@@ -391,6 +391,17 @@ class _CustomersScreenState extends State<CustomersScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (credit['_cachedAt'] != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Text(
+                                'آخر تحديث محفوظ: ${credit['_cachedAt'].toString().substring(0, 16).replaceFirst('T', ' ')}',
+                                style: const TextStyle(
+                                  color: AppColors.midGray,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ),
                           Text('سقف الدين: ${limit.toStringAsFixed(2)} ج.م'),
                           Text(
                             'المديونية: ${outstanding.toStringAsFixed(2)} ج.م',

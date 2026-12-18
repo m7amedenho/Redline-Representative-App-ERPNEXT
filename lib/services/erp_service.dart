@@ -874,15 +874,20 @@ class ErpService {
     final user = await AuthService.currentUserId();
     if (user == null) return null;
     try {
-      final rows = await getList(
-        'Sales Person',
-        filters: [
-          ['custom_user', '=', user],
-          ['enabled', '=', 1],
-        ],
-        fields: const ['name'],
-        limit: 2,
-      );
+      // Cached so offline work (visits, orders) still resolves the rep.
+      final rows = (await CacheService.getListCached(
+        cacheDoctype: 'Sales Person_self',
+        cacheKey: user,
+        fetch: () => getList(
+          'Sales Person',
+          filters: [
+            ['custom_user', '=', user],
+            ['enabled', '=', 1],
+          ],
+          fields: const ['name'],
+          limit: 2,
+        ),
+      )).rows;
       if (rows.length == 1) return rows.single['name'] as String?;
     } on ErpException catch (e) {
       if (e.sessionExpired) rethrow;
@@ -900,15 +905,19 @@ class ErpService {
     try {
       final userId = await AuthService.currentUserId();
       if (userId == null) return null;
-      final rows = await getList(
-        'Employee',
-        filters: [
-          ['user_id', '=', userId],
-          ['status', '=', 'Active'],
-        ],
-        fields: const ['name'],
-        limit: 1,
-      );
+      final rows = (await CacheService.getListCached(
+        cacheDoctype: 'Employee_self',
+        cacheKey: userId,
+        fetch: () => getList(
+          'Employee',
+          filters: [
+            ['user_id', '=', userId],
+            ['status', '=', 'Active'],
+          ],
+          fields: const ['name'],
+          limit: 1,
+        ),
+      )).rows;
       if (rows.isNotEmpty) return rows.first['name'] as String?;
     } catch (_) {
       // Ignored â€” caller treats null as "couldn't resolve, don't block".
@@ -931,25 +940,40 @@ class ErpService {
         epoch != AuthService.sessionEpoch) {
       return [];
     }
-    final rows = await getList(
-      'Vehicle',
-      filters: [
-        ['employee', '=', employee],
-        if (query.isNotEmpty) ['license_plate', 'like', '%$query%'],
-      ],
-      fields: const [
-        'name',
-        'license_plate',
-        'make',
-        'model',
-        'employee',
-        'last_odometer',
-        'fuel_type',
-      ],
-      limit: 20,
-    );
+    // The full assigned list is cached (offline-capable); search filters it
+    // locally, so the picker works with no connection too.
+    final rows = (await CacheService.getListCached(
+      cacheDoctype: 'Vehicle_mine',
+      cacheKey: employee,
+      fetch: () => getList(
+        'Vehicle',
+        filters: [
+          ['employee', '=', employee],
+        ],
+        fields: const [
+          'name',
+          'license_plate',
+          'make',
+          'model',
+          'employee',
+          'last_odometer',
+          'fuel_type',
+        ],
+        limit: 100,
+      ),
+    )).rows;
     if (epoch != AuthService.sessionEpoch) return [];
-    return rows.where((row) => vehicleAssignedTo(row, employee)).toList();
+    final q = query.trim().toLowerCase();
+    return rows
+        .where((row) => vehicleAssignedTo(row, employee))
+        .where(
+          (row) =>
+              q.isEmpty ||
+              '${row['license_plate'] ?? ''} ${row['name']}'
+                  .toLowerCase()
+                  .contains(q),
+        )
+        .toList();
   }
 
   /// This month's target vs. actual for one `Sales Person` â€” reusable for
@@ -1462,7 +1486,33 @@ class ErpService {
   /// Any failure here (404, different shape, ...) is treated as "credit
   /// info unavailable" rather than a hard error, since it's a secondary
   /// enhancement on the customer list, not a blocker.
+  /// Live credit/debt status, saved per customer so it is still shown
+  /// (with its timestamp in `_cachedAt`) when the server is unreachable.
   static Future<Map<String, dynamic>?> getCustomerCreditStatus(
+    String customer, {
+    String? company,
+  }) async {
+    final key = '$customer|${company ?? ''}';
+    final live = await _liveCustomerCreditStatus(customer, company: company);
+    if (live != null) {
+      try {
+        await CacheService.put('CustomerCredit', key, [live]);
+      } catch (_) {}
+      return live;
+    }
+    try {
+      final cached = await CacheService.read('CustomerCredit', key);
+      if (cached != null && cached.rows.isNotEmpty) {
+        return {
+          ...cached.rows.first,
+          '_cachedAt': cached.cachedAt.toIso8601String(),
+        };
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<Map<String, dynamic>?> _liveCustomerCreditStatus(
     String customer, {
     String? company,
   }) async {
@@ -1479,9 +1529,11 @@ class ErpService {
     ]) {
       try {
         return await callMethod(path, params: params);
-      } on ErpException {
-        // Try the compatible route; credit is supplementary and should not
-        // prevent the customer/document itself from opening.
+      } on ErpException catch (e) {
+        // Server unreachable: the second route would fail the same way.
+        if (e.isConnectivityFailure && !e.sessionExpired) break;
+        // Otherwise try the compatible route; credit is supplementary and
+        // should not prevent the customer/document itself from opening.
       }
     }
     return null;

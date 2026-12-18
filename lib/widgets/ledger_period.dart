@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import '../services/auth_service.dart';
-import '../services/cache_service.dart';
 import '../services/erp_service.dart';
 
 String dayKey(DateTime d) => d.toIso8601String().substring(0, 10);
@@ -28,24 +26,28 @@ class LedgerPeriod {
         cached = null;
       }
       final offset = entries.length;
-      final result = await CacheService.getListCached(
-        cacheDoctype: 'LedgerV2',
-        cacheKey:
-            '${await AuthService.currentDomain()}|${await AuthService.currentUserId()}|$customer|$account|$label|$offset',
-        fetch: () async => [
-          await ErpService.callMethod(
-            '/api/method/red_app.field_operations.ledger',
-            params: {
-              'start': dayKey(start),
-              'end': dayKey(end),
-              'customer': ?customer,
-              'account': ?account,
-              'offset': offset,
-            },
-          ),
-        ],
-      );
-      final page = result.rows.single;
+      // Statements are always read live from the server (never from an
+      // offline copy) so balances are never shown stale.
+      final Map<String, dynamic> page;
+      try {
+        page = await ErpService.callMethod(
+          '/api/method/red_app.field_operations.ledger',
+          params: {
+            'start': dayKey(start),
+            'end': dayKey(end),
+            'customer': ?customer,
+            'account': ?account,
+            'offset': offset,
+          },
+        );
+      } on ErpException catch (e) {
+        if (e.isConnectivityFailure && !e.sessionExpired) {
+          throw const ErpException(
+            'السيرفر غير متاح حاليًا. كشف الحساب يُعرض من السيرفر مباشرة، حاول مرة أخرى بعد عودة الاتصال.',
+          );
+        }
+        rethrow;
+      }
       if (next &&
           (company != page['company'] ||
               debit != page['debit'] ||
@@ -58,7 +60,6 @@ class LedgerPeriod {
       debit = page['debit'] as num;
       credit = page['credit'] as num;
       closing = page['closing'] as num;
-      if (result.fromCache) cached = result.cachedAt;
       final chunk = (page['rows'] as List).cast<Map<String, dynamic>>();
       final names = entries.map((r) => r['name']).toSet();
       if (chunk.any((r) => !names.add(r['name'])) ||

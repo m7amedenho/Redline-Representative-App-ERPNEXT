@@ -48,7 +48,7 @@ Each row represents lib/screens/{name}_screen.dart. Columns list service calls, 
 ### Indirect calls
 
 - erp_service.dart 419-434 gets transitions and applies workflow. 1087-1256 covers get_batch_qty, get_party_details, make_sales_invoice, make_sales_return, customer.make_payment_entry, get_outstanding_reference_documents and get_payment_entry. 1304-1410 covers upload_file, stock conversions, red_app.api.confirm_material_receipt and get_customer_credit_status with legacy fallback.
-- log_visit_prompt.dart 89 creates a separate visit after invoice or collection. A successful payment does not imply a successful visit. expenses_screen.dart 389-458 always enqueues. Its header describes an older HRMS flow.
+- log_visit_prompt.dart 89 creates a separate visit after invoice or collection. A successful payment does not imply a successful visit. expenses_screen.dart enqueues durably, then waits up to 30 s for that job; it reports success or rejection inline and only says "queued" when the server is unreachable. Its header describes an older HRMS flow.
 
 ## Offline and recovery
 
@@ -56,6 +56,8 @@ sync_engine.dart 27-152 listens for connectivity changes, starts a drain at init
 
 - Replay 211-294 handles Sales Order, Sales Invoice, Payment Entry (save draft name then submit), Customer Visit (resolve current salesperson again) and Material Request. 295-406 handles photo uploads, generic calls and customer registration.
 - Expense jobs share one POST carrying JSON payload and a persistent 48-hex requestId. B/mobile_expenses.py 12-153 compares owner and payload hash, creates claim, optionally locks Vehicle and submits log, submits claim and pays, then checks the linked payment on replay. Old jobs without a key are rejected locally. Installed unique field and actual transaction behavior are unknown.
+
+- Offline re-entry (1.0.9): lib/services/local_credentials.dart keeps salted PBKDF2 verifiers for the last online password and an optional 4-digit PIN (5 wrong tries remove it). AuthService.login falls back to them only on connectivity/5xx failures for the same domain and user; server rejections are never bypassed. Statements (lib/widgets/ledger_period.dart) are live-only. Customer credit, treasury balances, own vehicles, employee and sales person lookups are cached; prefetch refreshes them every 10 minutes (balances every 3 hours, first 400 customers).
 
 ## Permission boundaries
 
