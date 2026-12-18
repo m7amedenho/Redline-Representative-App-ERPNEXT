@@ -9,6 +9,7 @@ import '../services/erp_service.dart';
 import '../services/prefetch_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/server_status_icon.dart';
+import '../widgets/update_banner.dart';
 import 'document_detail_screen.dart';
 import 'treasury_screen.dart';
 
@@ -372,6 +373,7 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             _buildHeader(),
             const SizedBox(height: 20),
+            const UpdateBanner(),
             _buildTreasurySection(),
             const SizedBox(height: 24),
             _buildSectionTitle('إجراءات سريعة'),
