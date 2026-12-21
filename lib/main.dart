@@ -4,6 +4,7 @@ import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'screens/my_expenses_screen.dart';
 import 'screens/access_restricted_screen.dart';
 import 'screens/account_screen.dart';
 import 'screens/auth_screen.dart';
@@ -119,6 +120,7 @@ final _router = GoRouter(
       builder: (context, state) => const CustomersScreen(),
     ),
     GoRoute(path: '/my-vehicles', builder: (_, _) => const VehiclesScreen()),
+    GoRoute(path: '/my-expenses', builder: (_, _) => const MyExpensesScreen()),
     GoRoute(
       path: '/expenses',
       builder: (context, state) => const ExpensesScreen(),

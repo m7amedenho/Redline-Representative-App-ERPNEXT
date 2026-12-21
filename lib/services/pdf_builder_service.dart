@@ -4,6 +4,8 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../utils/expense_export.dart';
+
 const _docTypeTitles = {
   'Sales Invoice': 'فاتورة مبيعات',
   'Sales Order': 'أمر بيع',
@@ -294,6 +296,122 @@ class PdfBuilderService {
       ),
     );
 
+    return pdfDoc.save();
+  }
+
+  /// "My expenses" report for a date range.
+  static Future<Uint8List> buildExpensesPdf({
+    required String title,
+    required String periodLabel,
+    required List<ExpenseRow> rows,
+  }) async {
+    final regularFont = await _loadFont(
+      'assets/fonts/IBMPlexSansArabic-Regular.ttf',
+    );
+    final boldFont = await _loadFont('assets/fonts/IBMPlexSansArabic-Bold.ttf');
+    final pdfDoc = pw.Document(
+      theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
+    );
+    final headerStyle = pw.TextStyle(
+      font: boldFont,
+      fontSize: 10,
+      color: PdfColors.white,
+    );
+    final cellStyle = pw.TextStyle(font: regularFont, fontSize: 9.5);
+    final total = rows.fold<num>(0, (s, r) => s + r.amount);
+
+    pdfDoc.addPage(
+      pw.MultiPage(
+        maxPages: 500,
+        pageFormat: PdfPageFormat.a4,
+        textDirection: pw.TextDirection.rtl,
+        margin: const pw.EdgeInsets.all(28),
+        header: (context) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.end,
+          children: [
+            pw.Text(title, style: pw.TextStyle(font: boldFont, fontSize: 16)),
+            pw.Text(
+              periodLabel,
+              style: pw.TextStyle(font: regularFont, fontSize: 9),
+            ),
+            pw.SizedBox(height: 6),
+            pw.Divider(thickness: 1),
+          ],
+        ),
+        footer: (context) => pw.Text(
+          'صفحة ${context.pageNumber} من ${context.pagesCount}',
+          style: pw.TextStyle(
+            font: regularFont,
+            fontSize: 9,
+            color: PdfColors.grey600,
+          ),
+        ),
+        build: (context) => [
+          pw.Container(
+            padding: const pw.EdgeInsets.all(10),
+            decoration: pw.BoxDecoration(
+              color: PdfColors.grey100,
+              borderRadius: pw.BorderRadius.circular(6),
+            ),
+            child: pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(
+                  'إجمالي المصروفات (${rows.length})',
+                  style: pw.TextStyle(font: regularFont, fontSize: 10),
+                ),
+                pw.Text(
+                  '${_fmt(total)} ج.م',
+                  style: pw.TextStyle(font: boldFont, fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+          pw.SizedBox(height: 14),
+          pw.Table(
+            border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+            columnWidths: const {
+              0: pw.FlexColumnWidth(3),
+              1: pw.FlexColumnWidth(1.3),
+              2: pw.FlexColumnWidth(1.6),
+              3: pw.FlexColumnWidth(2.2),
+              4: pw.FlexColumnWidth(1.7),
+            },
+            children: [
+              pw.TableRow(
+                decoration: const pw.BoxDecoration(color: PdfColors.grey800),
+                children: [
+                  _cell('ملاحظات', headerStyle, pad: 6),
+                  _cell('الحالة', headerStyle, pad: 6),
+                  _cell('المبلغ', headerStyle, pad: 6),
+                  _cell('النوع', headerStyle, pad: 6),
+                  _cell('التاريخ', headerStyle, pad: 6),
+                ],
+              ),
+              ...rows.map(
+                (r) => pw.TableRow(
+                  children: [
+                    _cell(
+                      (r.note == null || r.note!.isEmpty) ? '—' : r.note!,
+                      cellStyle,
+                      pad: 6,
+                    ),
+                    _cell(r.status, cellStyle, pad: 6),
+                    _cell(_fmt(r.amount), cellStyle, pad: 6),
+                    _cell(
+                      r.vehicle == null ? r.type : '${r.type} (${r.vehicle})',
+                      cellStyle,
+                      pad: 6,
+                    ),
+                    _cell(r.date, cellStyle, pad: 6),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
     return pdfDoc.save();
   }
 

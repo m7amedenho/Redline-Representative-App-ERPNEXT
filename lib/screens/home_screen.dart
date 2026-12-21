@@ -49,6 +49,7 @@ const _quickActions = [
     icon: Icons.directions_car_outlined,
   ),
   _QuickAction('receipt', 'تسجيل مصروف', route: '/expenses'),
+  _QuickAction('books', 'مصروفاتي', route: '/my-expenses'),
   _QuickAction('money', 'الخزنة', route: '/treasury'),
   _QuickAction('docs', 'بانتظار موافقتي', route: '/pending-approvals'),
   _QuickAction('chart-2', 'حركة المخزون', route: '/stock-movement'),
