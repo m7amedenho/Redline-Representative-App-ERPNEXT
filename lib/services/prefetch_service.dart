@@ -1,5 +1,6 @@
 import 'auth_service.dart';
 import 'cache_service.dart';
+import 'calendar_service.dart';
 import 'erp_service.dart';
 import 'sync_status_service.dart';
 
@@ -56,10 +57,7 @@ class PrefetchService {
           return;
         }
         await Future.wait(
-          customers
-              .skip(i)
-              .take(batch)
-              .map(ErpService.getCustomerCreditStatus),
+          customers.skip(i).take(batch).map(ErpService.getCustomerCreditStatus),
         );
       }
       _balancesWarmedAt = DateTime.now();
@@ -70,13 +68,15 @@ class PrefetchService {
     try {
       final domain = await AuthService.currentDomain();
       final user = await AuthService.currentUserId();
-      await CacheService.getListCached(
+      final due = await CacheService.getListCached(
         cacheDoctype: 'DueInvoices',
         cacheKey: 'v2|$domain|$user',
         fetch: () async => (await ErpService.callMethodList(
           '${ErpService.operations}due',
         )).map((x) => Map<String, dynamic>.from(x as Map)).toList(),
       );
+      // Keeps the phone calendar in step when the rep turned sync on.
+      if (!due.fromCache) await CalendarService.syncDueIfEnabled(due.rows);
     } catch (_) {}
   }
 

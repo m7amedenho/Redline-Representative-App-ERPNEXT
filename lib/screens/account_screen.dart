@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:local_auth/local_auth.dart';
 
 import '../services/auth_service.dart';
+import '../services/calendar_service.dart';
+import '../services/erp_service.dart';
 import '../local_db/app_database.dart';
 import '../theme/app_theme.dart';
 import '../widgets/pin_pad.dart';
@@ -24,11 +26,50 @@ class _AccountScreenState extends State<AccountScreen> {
   bool _biometricSupported = true;
   bool _loadingBiometricSetting = true;
   bool _pinEnabled = false;
+  bool _calendarSync = false;
+  bool _calendarBusy = false;
 
   @override
   void initState() {
     super.initState();
     _loadBiometricSetting();
+    CalendarService.isDueSyncEnabled().then((on) {
+      if (mounted) setState(() => _calendarSync = on);
+    });
+  }
+
+  /// Due dates go into the phone calendar with a reminder two days before.
+  /// Turning on needs the server once (the due list) and calendar permission.
+  Future<void> _toggleCalendarSync(bool value) async {
+    setState(() => _calendarBusy = true);
+    String message;
+    try {
+      final rows = value
+          ? (await ErpService.callMethodList(
+              '${ErpService.operations}due',
+            )).map((x) => Map<String, dynamic>.from(x as Map)).toList()
+          : const <Map<String, dynamic>>[];
+      final count = await CalendarService.setDueSyncEnabled(value, rows);
+      if (count == null) {
+        message =
+            'تعذر الوصول للتقويم: ${CalendarService.lastError ?? 'راجع صلاحية التقويم'}';
+      } else {
+        message = value
+            ? 'تمت إضافة $count موعد استحقاق للتقويم، والتنبيه قبلها بيومين.'
+            : 'تم إيقاف المزامنة وحذف مواعيد الاستحقاق من التقويم.';
+      }
+    } catch (e) {
+      message = 'السيرفر غير متاح الآن. حاول تفعيل المزامنة لاحقًا.';
+    }
+    final on = await CalendarService.isDueSyncEnabled();
+    if (!mounted) return;
+    setState(() {
+      _calendarSync = on;
+      _calendarBusy = false;
+    });
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _togglePin(bool value) async {
@@ -266,6 +307,33 @@ class _AccountScreenState extends State<AccountScreen> {
                       trailing: const Icon(Icons.chevron_left_rounded),
                       onTap: () => _togglePin(true),
                     ),
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    value: _calendarSync,
+                    onChanged: _calendarBusy ? null : _toggleCalendarSync,
+                    activeThumbColor: AppColors.accent,
+                    title: const Text(
+                      'مواعيد الاستحقاق في التقويم',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'تتضاف تلقائيًا باسم العميل وتاريخ الاستحقاق، مع تنبيه قبلها بيومين',
+                      style: TextStyle(color: AppColors.midGray, fontSize: 12),
+                    ),
+                    secondary: _calendarBusy
+                        ? const SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(
+                            Icons.event_available_rounded,
+                            color: AppColors.accent,
+                          ),
+                  ),
                 ],
               ),
             ),
