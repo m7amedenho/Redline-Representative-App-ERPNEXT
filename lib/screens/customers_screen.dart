@@ -423,6 +423,35 @@ class _CustomersScreenState extends State<CustomersScreen> {
                     );
                   },
                 ),
+                FutureBuilder<Map<String, dynamic>?>(
+                  future: ErpService.getCustomerAdvance(customer.name),
+                  builder: (context, snapshot) {
+                    final amount = (snapshot.data?['amount'] as num?) ?? 0;
+                    if (amount <= 0.005) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.savings_outlined,
+                            color: AppColors.success,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'دفعة مقدمة للعميل: ${amount.toStringAsFixed(2)} ج.م',
+                              style: const TextStyle(
+                                color: AppColors.success,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
                 const SizedBox(height: 16),
                 ListTile(
                   contentPadding: EdgeInsets.zero,

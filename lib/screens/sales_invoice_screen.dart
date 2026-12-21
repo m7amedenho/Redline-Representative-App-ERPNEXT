@@ -114,6 +114,11 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
   num? _creditLimit;
   num? _currentOutstanding;
   bool _loadingPartyDetails = false;
+
+  /// The customer's advance (see [ErpService.getCustomerAdvance]); `null`
+  /// when unknown. The rep is told as soon as the customer is chosen and
+  /// must decide whether to deduct it before the invoice is saved.
+  Map<String, dynamic>? _advance;
   DateTime? _deliveryDate;
   PickedRecord? _paymentTerms;
   List<Map<String, dynamic>> _paymentScheduleTerms = [];
@@ -381,6 +386,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       _priceListStatus = null;
       _currentOutstanding = null;
       _outstandingStatus = null;
+      _advance = null;
       _loadingPartyDetails = true;
     });
 
@@ -457,7 +463,124 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       _currentOutstanding = outstanding;
     }
 
+    final advance = await ErpService.getCustomerAdvance(
+      result.name,
+    ).timeout(const Duration(seconds: 4), onTimeout: () => null);
+    if (_customer?.name == result.name) _advance = advance;
+
     if (mounted) setState(() => _loadingPartyDetails = false);
+    if (mounted && _customer?.name == result.name && _hasAdvance) {
+      await _showAdvanceNotice();
+    }
+  }
+
+  num get _advanceAmount => (_advance?['amount'] as num?) ?? 0;
+
+  bool get _hasAdvance => !_isReturn && _advanceAmount > 0.005;
+
+  String? get _advanceCachedAt {
+    final at = _advance?['_cachedAt']?.toString();
+    if (at == null || at.length < 16) return null;
+    return at.substring(0, 16).replaceFirst('T', ' ');
+  }
+
+  /// Shown right after picking a customer who has an advance, so the rep
+  /// knows before adding anything.
+  Future<void> _showAdvanceNotice() {
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.savings_outlined, color: AppColors.success),
+        title: const Text('للعميل دفعة مقدمة'),
+        content: Text(
+          'للعميل ${_customer?.label ?? ''} دفعة مقدمة '
+          '${_advanceAmount.toStringAsFixed(2)} ج.م.\n'
+          'قبل حفظ الفاتورة هتختار تخصمها منها ولا لأ.'
+          '${_advanceCachedAt != null ? '\n(آخر تحديث محفوظ: $_advanceCachedAt)' : ''}',
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('تمام'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// `true` deduct, `false` keep the advance, `null` go back to the form.
+  Future<bool?> _askApplyAdvance() {
+    final total = _grandTotal ?? 0;
+    final deduct = total < _advanceAmount ? total : _advanceAmount;
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.savings_outlined, color: AppColors.success),
+        title: const Text('خصم الدفعة المقدمة؟'),
+        content: Text(
+          'للعميل دفعة مقدمة ${_advanceAmount.toStringAsFixed(2)} ج.م.\n'
+          'لو خصمتها: هيتخصم ${deduct.toStringAsFixed(2)} ج.م من الفاتورة'
+          '${_advanceAmount - deduct > 0.005 ? '، والباقي (${(_advanceAmount - deduct).toStringAsFixed(2)}) يفضل للعميل' : ''}.\n'
+          'لو مخصمتهاش: الدفعة تفضل على حساب العميل للفواتير الجاية.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('رجوع'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('بدون خصم'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('اخصمها'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAdvanceCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.success.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: AppColors.success.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.savings_outlined, color: AppColors.success),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'دفعة مقدمة للعميل: ${_advanceAmount.toStringAsFixed(2)} ج.م',
+                  style: const TextStyle(
+                    color: AppColors.success,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _advanceCachedAt != null
+                      ? 'آخر تحديث محفوظ: $_advanceCachedAt — هتختار قبل الحفظ تخصمها ولا لأ'
+                      : 'هتختار قبل حفظ الفاتورة تخصمها ولا لأ',
+                  style: const TextStyle(
+                    color: AppColors.midGray,
+                    fontSize: 11.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _addItem() async {
@@ -1443,6 +1566,14 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     final withinCreditLimit = await _checkCreditLimit();
     if (!withinCreditLimit) return false;
 
+    // The rep decides on the advance before anything is saved; backing out
+    // of the dialog cancels the save.
+    bool? applyAdvance;
+    if (_hasAdvance) {
+      applyAdvance = await _askApplyAdvance();
+      if (applyAdvance == null) return false;
+    }
+
     setState(() {
       _submitting = true;
       _error = null;
@@ -1519,6 +1650,11 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         'update_stock': 1,
         if (_isReturn) 'is_return': 1,
         if (_isReturn && _sourceDoc != null) 'return_against': _sourceDoc!.name,
+        // ERPNext fills the advance rows on save; the approver sees them
+        // and they are settled when the invoice is submitted.
+        if (applyAdvance != null)
+          'allocate_advances_automatically': applyAdvance ? 1 : 0,
+        if (applyAdvance == false && widget.editDoc != null) 'advances': [],
       };
 
       final editDoc = widget.editDoc;
@@ -1667,6 +1803,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     _locationStatus = null;
     _sourceDoc = null;
     _isReturn = false;
+    _advance = null;
   }
 
   bool get _onAllInvoicesTab => !_isEditing && _tabController.index == 1;
@@ -1834,6 +1971,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
               : null,
         ),
         if (_customer != null && !_loadingPartyDetails) ...[
+          if (_hasAdvance) ...[const SizedBox(height: 8), _buildAdvanceCard()],
           if (_customer!.subtitle != null) ...[
             const SizedBox(height: 6),
             Padding(

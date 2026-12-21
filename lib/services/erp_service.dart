@@ -1512,6 +1512,39 @@ class ErpService {
     return null;
   }
 
+  /// The customer's advance (payments not yet allocated to any invoice) —
+  /// the same total ERPNext deducts from a new invoice when
+  /// `allocate_advances_automatically` is on. Field site only. Saved per
+  /// customer so the rep still sees it offline (`_cachedAt` then set).
+  /// `null` means unknown — never treat that as zero.
+  static Future<Map<String, dynamic>?> getCustomerAdvance(
+    String customer,
+  ) async {
+    if (!await isFieldSite) return null;
+    try {
+      final live = await callMethod(
+        '${operations}customer_advance',
+        params: {'customer': customer},
+      );
+      if (live['amount'] is num) {
+        try {
+          await CacheService.put('CustomerAdvance', customer, [live]);
+        } catch (_) {}
+        return live;
+      }
+    } catch (_) {}
+    try {
+      final cached = await CacheService.read('CustomerAdvance', customer);
+      if (cached != null && cached.rows.isNotEmpty) {
+        return {
+          ...cached.rows.first,
+          '_cachedAt': cached.cachedAt.toIso8601String(),
+        };
+      }
+    } catch (_) {}
+    return null;
+  }
+
   static Future<Map<String, dynamic>?> _liveCustomerCreditStatus(
     String customer, {
     String? company,
