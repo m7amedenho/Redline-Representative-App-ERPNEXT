@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../widgets/loading_indicator.dart';
 import '../widgets/row_sync_icon.dart';
+import '../widgets/search_picker.dart';
 import 'document_detail_screen.dart';
 
 class _CustomerRow {
@@ -433,6 +434,25 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   onTap: () {
                     Navigator.of(sheetContext).pop();
                     context.push('/customer-visits');
+                  },
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.payments_outlined,
+                    color: AppColors.accent,
+                  ),
+                  title: const Text('استلام دفعة'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    context.push(
+                      '/payment-entry',
+                      extra: PickedRecord(
+                        name: customer.name,
+                        label: customer.label,
+                        subtitle: customer.territory,
+                      ),
+                    );
                   },
                 ),
                 ListTile(

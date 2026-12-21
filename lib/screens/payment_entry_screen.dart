@@ -463,7 +463,9 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
   /// حمراء بدل ما يفترض النجاح لمجرد إن حركة السحب خلصت (كان ده العطل
   /// الحقيقي المؤكد: "خطأ غير متوقع" بيظهر تحت زرار أخضر "تم التحصيل").
   Future<bool> _submit() async {
-    if (_draftDoc == null || _selectedKeys.isEmpty || _enteredAmount <= 0) {
+    // No selected invoice (or money left after them) is allowed: the rest is
+    // booked on the customer's account as an advance (server verifies).
+    if (_draftDoc == null || _enteredAmount <= 0) {
       return false;
     }
 
@@ -649,12 +651,11 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
   bool get _canSubmit =>
       _draftDoc != null &&
       !_submitting &&
-      _selectedKeys.isNotEmpty &&
       _treasury?.account != null &&
       _treasury?.modeOfPayment != null &&
       _enteredAmount.isFinite &&
       _enteredAmount > 0 &&
-      (_enteredAmount - _totalAllocated).abs() < 0.005 &&
+      _totalAllocated <= _enteredAmount + 0.005 &&
       _receiptNumberController.text.trim().isNotEmpty;
 
   @override
@@ -848,7 +849,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                         ),
                         child: const Center(
                           child: Text(
-                            'لا توجد فواتير مستحقة على هذا العميل',
+                            'لا توجد فواتير مستحقة — أي مبلغ هيتسجل دفعة مقدمة',
                             style: TextStyle(color: AppColors.midGray),
                           ),
                         ),
@@ -929,19 +930,12 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                           ),
                         );
                       }),
-                    if (_selectedKeys.isNotEmpty && _enteredAmount > 0) ...[
-                      const SizedBox(height: 4),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Text(
-                          unallocated > 0.01
-                              ? 'تم توزيع ${totalAllocated.toStringAsFixed(2)} من ${_enteredAmount.toStringAsFixed(2)} — الباقي (${unallocated.toStringAsFixed(2)}) بدون فاتورة محددة'
-                              : 'تم توزيع المبلغ بالكامل على الفواتير المحددة',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12.5,
-                          ),
-                        ),
+                    if (_enteredAmount > 0) ...[
+                      const SizedBox(height: 8),
+                      _AllocationSummary(
+                        entered: _enteredAmount,
+                        allocated: totalAllocated,
+                        advance: unallocated > 0.005 ? unallocated : 0,
                       ),
                     ],
                   ],
@@ -990,4 +984,79 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
       ),
     );
   }
+}
+
+/// Shows how the entered amount is split: what pays the selected invoices
+/// and what stays on the customer's account as an advance (دفعة مقدمة).
+class _AllocationSummary extends StatelessWidget {
+  const _AllocationSummary({
+    required this.entered,
+    required this.allocated,
+    required this.advance,
+  });
+
+  final num entered;
+  final num allocated;
+  final num advance;
+
+  @override
+  Widget build(BuildContext context) {
+    final allAdvance = allocated <= 0.005;
+    final lines = <Widget>[
+      if (!allAdvance)
+        _line('على الفواتير المحددة', allocated, AppColors.black),
+      if (advance > 0)
+        _line('دفعة مقدمة على حساب العميل', advance, AppColors.success),
+    ];
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: advance > 0
+            ? AppColors.success.withValues(alpha: 0.08)
+            : AppColors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ...lines,
+          if (advance > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              allAdvance
+                  ? 'المبلغ كله هيتسجل دفعة مقدمة، وهيتخصم من فواتير العميل الجاية.'
+                  : 'الزيادة هتتسجل دفعة مقدمة، وهتتخصم من فواتير العميل الجاية.',
+              style: const TextStyle(color: AppColors.midGray, fontSize: 11.5),
+            ),
+          ] else
+            const Text(
+              'تم توزيع المبلغ بالكامل على الفواتير المحددة',
+              style: TextStyle(color: AppColors.midGray, fontSize: 11.5),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _line(String label, num value, Color color) => Padding(
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+          ),
+        ),
+        Text(
+          value.toStringAsFixed(2),
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: 13.5,
+            color: color,
+          ),
+        ),
+      ],
+    ),
+  );
 }
