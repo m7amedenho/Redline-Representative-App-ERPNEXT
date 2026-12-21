@@ -225,11 +225,27 @@ class _HomeScreenState extends State<HomeScreen> {
   /// endpoint, so this is assembled client-side from doctypes already used
   /// elsewhere in the app; the server's own permission engine still decides
   /// which documents this user can see (same as everywhere else in the app).
+  ///
+  /// Only the signed-in user's own documents (`owner` = them): the server
+  /// lets reps read other reps' documents, and this feed must not show them.
+  /// If the user can't be resolved the feed stays empty rather than
+  /// falling back to everyone's documents.
   Future<void> _loadRecentActivities() async {
     setState(() => _loadingActivities = true);
 
+    final owner = await AuthService.currentUserId();
+    if (owner == null || owner.isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _activities = [];
+        _loadingActivities = false;
+      });
+      return;
+    }
+
     final results = await Future.wait([
       _fetchActivitySource(
+        owner: owner,
         doctype: 'Sales Invoice',
         icon: Icons.receipt_long_rounded,
         title: 'فاتورة جديدة',
@@ -237,6 +253,7 @@ class _HomeScreenState extends State<HomeScreen> {
         amountField: 'grand_total',
       ),
       _fetchActivitySource(
+        owner: owner,
         doctype: 'Payment Entry',
         icon: Icons.payments_rounded,
         title: 'تحصيل من عميل',
@@ -244,6 +261,7 @@ class _HomeScreenState extends State<HomeScreen> {
         amountField: 'paid_amount',
       ),
       _fetchActivitySource(
+        owner: owner,
         doctype: 'Sales Order',
         icon: Icons.local_shipping_rounded,
         title: 'طلبية جديدة',
@@ -266,6 +284,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<List<_Activity>> _fetchActivitySource({
+    required String owner,
     required String doctype,
     required IconData icon,
     required String title,
@@ -275,6 +294,9 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final list = await ErpService.getList(
         doctype,
+        filters: [
+          ['owner', '=', owner],
+        ],
         fields: ['name', ...subtitleFields, amountField, 'creation'],
         orderBy: 'creation desc',
         limit: 5,

@@ -81,6 +81,9 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen>
   String? _visitsError;
   List<_VisitRow> _visits = [];
   String? _visitTypeFilter;
+
+  /// From ERPNext — see [ErpService.visitTypes].
+  List<String> _visitFilterTypes = const [];
   String? _salesPersonFilter;
 
   bool _loadingOverdue = false;
@@ -98,6 +101,9 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen>
         }
       });
     _loadVisits();
+    ErpService.visitTypes().then((types) {
+      if (mounted) setState(() => _visitFilterTypes = types);
+    });
   }
 
   @override
@@ -388,7 +394,7 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen>
                       value: null,
                       child: Text('كل الأنواع'),
                     ),
-                    ..._visitTypes.map(
+                    ..._visitFilterTypes.map(
                       (type) =>
                           DropdownMenuItem(value: type, child: Text(type)),
                     ),
@@ -616,11 +622,12 @@ class _LogVisitSheet extends StatefulWidget {
   State<_LogVisitSheet> createState() => _LogVisitSheetState();
 }
 
-const _visitTypes = ['زيارة', 'متابعة', 'بيع', 'تحصيل', 'تنشيط'];
-
 class _LogVisitSheetState extends State<_LogVisitSheet> {
   PickedRecord? _customer;
-  String _visitType = 'زيارة';
+
+  /// From ERPNext — see [ErpService.visitTypes]. `null` until loaded.
+  List<String>? _visitTypes;
+  String? _visitType;
   final _notesController = TextEditingController();
   final _receiptController = TextEditingController();
   bool _submitting = false;
@@ -632,6 +639,18 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
   void initState() {
     super.initState();
     _customer = widget.presetCustomer;
+    _loadVisitTypes();
+  }
+
+  Future<void> _loadVisitTypes() async {
+    final types = await ErpService.visitTypes();
+    if (!mounted) return;
+    setState(() {
+      _visitTypes = types;
+      if (_visitType == null || !types.contains(_visitType)) {
+        _visitType = types.isNotEmpty ? types.first : null;
+      }
+    });
   }
 
   @override
@@ -733,6 +752,10 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
   Future<bool> _submit() async {
     final customer = _customer;
     if (customer == null) return false;
+    if (_visitType == null) {
+      setState(() => _error = 'اختر نوع الزيارة');
+      return false;
+    }
     // رقم الوصل إجباري لو الزيارة "تحصيل" — لا معنى لتسجيل تحصيل بدون
     // إثبات الوصل الورقي اللي اتحصّل بيه.
     final receipt = _receiptController.text.trim();
@@ -902,25 +925,46 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
               style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
             ),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: _visitTypes.map((type) {
-                final selected = _visitType == type;
-                return ChoiceChip(
-                  label: Text(type),
-                  selected: selected,
-                  selectedColor: AppColors.accent,
-                  labelStyle: TextStyle(
-                    color: selected ? AppColors.white : AppColors.black,
-                    fontWeight: FontWeight.w700,
+            if (_visitTypes == null)
+              const LinearProgressIndicator()
+            else if (_visitTypes!.isEmpty)
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'تعذر تحميل أنواع الزيارة من السيرفر',
+                      style: TextStyle(color: AppColors.accent, fontSize: 12.5),
+                    ),
                   ),
-                  onSelected: (_) => setState(() {
-                    _visitType = type;
-                    _receiptError = null;
-                  }),
-                );
-              }).toList(),
-            ),
+                  TextButton(
+                    onPressed: () {
+                      setState(() => _visitTypes = null);
+                      _loadVisitTypes();
+                    },
+                    child: const Text('إعادة المحاولة'),
+                  ),
+                ],
+              )
+            else
+              Wrap(
+                spacing: 8,
+                children: _visitTypes!.map((type) {
+                  final selected = _visitType == type;
+                  return ChoiceChip(
+                    label: Text(type),
+                    selected: selected,
+                    selectedColor: AppColors.accent,
+                    labelStyle: TextStyle(
+                      color: selected ? AppColors.white : AppColors.black,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    onSelected: (_) => setState(() {
+                      _visitType = type;
+                      _receiptError = null;
+                    }),
+                  );
+                }).toList(),
+              ),
             if (_visitType == 'تحصيل') ...[
               const SizedBox(height: 12),
               TextFormField(

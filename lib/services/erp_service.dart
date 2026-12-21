@@ -1512,6 +1512,31 @@ class ErpService {
     return null;
   }
 
+  /// Visit types as configured in ERPNext (Customer Visit.visit_type
+  /// options, via red_app `visit_types`), saved on the phone for offline
+  /// use. Empty when never loaded — no list is hard-coded in the app.
+  static Future<List<String>> visitTypes() async {
+    try {
+      final live = (await callMethodList(
+        '${operations}visit_types',
+      )).map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
+      if (live.isNotEmpty) {
+        try {
+          await CacheService.put('VisitTypes', 'all', [
+            {'types': live},
+          ]);
+        } catch (_) {}
+        return live;
+      }
+    } catch (_) {}
+    try {
+      final cached = await CacheService.read('VisitTypes', 'all');
+      final types = cached?.rows.firstOrNull?['types'];
+      if (types is List) return types.map((e) => e.toString()).toList();
+    } catch (_) {}
+    return const [];
+  }
+
   /// The customer's advance (payments not yet allocated to any invoice) —
   /// the same total ERPNext deducts from a new invoice when
   /// `allocate_advances_automatically` is on. Field site only. Saved per

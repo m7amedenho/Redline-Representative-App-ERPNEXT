@@ -21,7 +21,7 @@ Future<void> promptLogVisit(
   String? territory,
   required String referenceDoctype,
   String? referenceName,
-  String visitType = 'زيارة',
+  String visitType = 'متابعة',
   String? receiptNumber,
 }) async {
   final wantsToLog = await showDialog<bool>(

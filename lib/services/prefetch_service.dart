@@ -18,6 +18,8 @@ class PrefetchService {
         _warmMasterCaches(),
         _warmDueInvoices(),
         _warmVehicles(),
+        // Saves ERPNext's visit types for offline visit logging.
+        ErpService.visitTypes(),
       ]);
       // Needs the customer list warmed above.
       await _warmCustomerBalances();
