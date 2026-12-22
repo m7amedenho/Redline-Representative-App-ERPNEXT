@@ -18,6 +18,25 @@ TYPES = {FUEL: FUEL, OIL: OIL, SERVICE: SERVICE,
 VIEWS = {"إجمالي لكل سيارة": "vehicle", "إجمالي لكل موظف": "employee_name",
          "إجمالي لكل نوع": "kind", "إجمالي لكل شهر": "month"}
 
+# Stored in each Report record. The period decides the dates, whatever dates an
+# old link or bookmark carries; without one, the current month is shown.
+SCRIPT = """
+today = frappe.utils.getdate()
+month = frappe.utils.get_first_day(today)
+ranges = {
+    "الشهر الحالي": (month, frappe.utils.get_last_day(today)),
+    "الشهر السابق": (frappe.utils.add_months(month, -1), frappe.utils.add_days(month, -1)),
+    "آخر 3 شهور": (frappe.utils.add_months(month, -2), frappe.utils.get_last_day(today)),
+    "السنة الحالية": (today.replace(month=1, day=1), today),
+}
+period = filters.get("period")
+if not period and not filters.get("from_date"):
+    period = "الشهر الحالي"
+if period in ranges:
+    filters.update({"from_date": str(ranges[period][0]), "to_date": str(ranges[period][1])})
+data = frappe.call("METHOD", filters=filters)
+""".strip()
+
 
 # ─── Arithmetic (no database) ────────────────────────────────────────────────
 def readings(logs):
@@ -233,7 +252,7 @@ def _cards(total):
 
 def build(filters):
     end = getdate(filters.get("to_date") or today())
-    start = getdate(filters.get("from_date") or end.replace(month=1, day=1))
+    start = getdate(filters.get("from_date") or end.replace(day=1))
     if start > end:
         frappe.throw("تاريخ البداية بعد تاريخ النهاية.")
     rows = _rows(start, end)
@@ -267,7 +286,7 @@ def install():
     doc = frappe.get_doc("Report", REPORT)
     doc.update({
         "report_type": "Script Report", "query": None, "filters": [], "columns": [], "add_total_row": 0,
-        "report_script": 'data = frappe.call("red_app.vehicle_report.run", filters=filters)',
+        "report_script": SCRIPT.replace("METHOD", "red_app.vehicle_report.run"),
         "javascript": pathlib.Path(__file__).with_suffix(".js").read_text(encoding="utf-8"),
     })
     doc.save(ignore_permissions=True)

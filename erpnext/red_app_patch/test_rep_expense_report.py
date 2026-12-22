@@ -12,7 +12,7 @@ utils = types.ModuleType("frappe.utils")
 utils.flt = lambda v, *a: float(v or 0)
 utils.getdate = utils.today = lambda *a: None
 vehicle = types.ModuleType("red_app.vehicle_report")
-vehicle.TYPES, vehicle._column, vehicle._many = {}, None, None
+vehicle.TYPES, vehicle.SCRIPT, vehicle._column, vehicle._many = {}, "", None, None
 spec = importlib.util.spec_from_file_location(
     "rep_expense_report", pathlib.Path(__file__).with_name("rep_expense_report.py"))
 r = importlib.util.module_from_spec(spec)

@@ -10,7 +10,7 @@ import frappe
 from frappe.utils import flt, getdate, today
 
 from red_app.vehicle_report import TYPES as VEHICLE_TYPES
-from red_app.vehicle_report import _column, _many
+from red_app.vehicle_report import SCRIPT, _column, _many
 
 REPORT = "تقرير مصروفات المندوبين"
 VIEWS = {"إجمالي لكل مندوب": "employee_name", "إجمالي لكل منطقة": "region",
@@ -151,7 +151,7 @@ def _cards(rows, total, types):
 
 def build(filters):
     end = getdate(filters.get("to_date") or today())
-    start = getdate(filters.get("from_date") or end.replace(month=1, day=1))
+    start = getdate(filters.get("from_date") or end.replace(day=1))
     if start > end:
         frappe.throw("تاريخ البداية بعد تاريخ النهاية.")
     with_vehicle = str(filters.get("with_vehicle") or 0) in ("1", "True")
@@ -187,7 +187,7 @@ def install():
     doc = frappe.get_doc("Report", REPORT)
     doc.update({
         "report_type": "Script Report", "query": None, "filters": [], "columns": [], "add_total_row": 0,
-        "report_script": 'data = frappe.call("red_app.rep_expense_report.run", filters=filters)',
+        "report_script": SCRIPT.replace("METHOD", "red_app.rep_expense_report.run"),
         "javascript": pathlib.Path(__file__).with_suffix(".js").read_text(encoding="utf-8"),
     })
     doc.save(ignore_permissions=True)

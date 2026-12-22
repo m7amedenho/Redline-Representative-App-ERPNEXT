@@ -4,34 +4,22 @@ frappe.query_reports["تقرير مصروفات السيارات"] = {
 			fieldname: "period",
 			label: "الفترة",
 			fieldtype: "Select",
-			options: ["السنة الحالية", "الشهر الحالي", "الشهر السابق", "آخر 3 شهور", "تاريخ محدد"],
-			default: "السنة الحالية",
-			on_change(report) {
-				const today = frappe.datetime.get_today();
-				const month = (n) => frappe.datetime.add_months(today, n).slice(0, 8) + "01";
-				const range = {
-					"السنة الحالية": [today.slice(0, 5) + "01-01", today],
-					"الشهر الحالي": [month(0), today],
-					"الشهر السابق": [month(-1), frappe.datetime.add_days(month(0), -1)],
-					"آخر 3 شهور": [month(-2), today],
-				}[report.get_filter_value("period")];
-				if (range) report.set_filter_value({ from_date: range[0], to_date: range[1] });
-				else report.refresh();
-			},
+			options: ["الشهر الحالي", "الشهر السابق", "آخر 3 شهور", "السنة الحالية", "تاريخ محدد"],
+			default: "الشهر الحالي",
 		},
 		{
 			fieldname: "from_date",
 			label: "من تاريخ",
 			fieldtype: "Date",
-			reqd: 1,
-			default: frappe.datetime.get_today().slice(0, 5) + "01-01",
+			default: frappe.datetime.month_start(),
+			depends_on: "eval:doc.period == 'تاريخ محدد'",
 		},
 		{
 			fieldname: "to_date",
 			label: "إلى تاريخ",
 			fieldtype: "Date",
-			reqd: 1,
-			default: frappe.datetime.get_today(),
+			default: frappe.datetime.month_end(),
+			depends_on: "eval:doc.period == 'تاريخ محدد'",
 		},
 		{
 			fieldname: "view",
