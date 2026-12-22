@@ -176,14 +176,14 @@ class _SearchPickerScreenState extends State<_SearchPickerScreen> {
             children: [
               const Icon(
                 Icons.error_outline_rounded,
-                color: AppColors.accent,
+                color: AppColors.danger,
                 size: 18,
               ),
               const SizedBox(width: 8),
               Flexible(
                 child: Text(
                   _error!,
-                  style: const TextStyle(color: AppColors.accent),
+                  style: const TextStyle(color: AppColors.danger),
                   textAlign: TextAlign.center,
                 ),
               ),

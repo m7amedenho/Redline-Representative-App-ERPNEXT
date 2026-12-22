@@ -2,6 +2,7 @@
 // fake secure store — no real network, no real platform channel.
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -9,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:red_erp/services/auth_service.dart';
 import 'package:red_erp/services/erp_service.dart';
 import 'package:red_erp/services/secure_store.dart';
+import 'package:red_erp/services/site_settings.dart';
 
 class _FakeSecureStore implements SecureStore {
   final Map<String, String> _values = {};
@@ -53,13 +55,28 @@ ResponseBody _jsonResponse(Object body, int statusCode) {
 
 void main() {
   late _FakeSecureStore store;
+  late Directory root;
 
   setUp(() async {
     store = _FakeSecureStore();
     AuthService.debugOverrideStore(store);
-    await store.write('red_erp_domain', 'https://company.redtch.com');
+    await store.write('red_erp_domain', 'https://erp.example.com');
     await store.write('red_erp_access_token', 'AT-current');
     await store.write('red_erp_refresh_token', 'RT-current');
+    // A plain ERPNext site: already asked, has no field operations.
+    root = await Directory.systemTemp.createTemp('erp_service');
+    final site = Directory('${root.path}/site_settings/erp.example.com');
+    await site.create(recursive: true);
+    await File(
+      '${site.path}/features.json',
+    ).writeAsString('{"field_operations": false}');
+    SiteSettings.debugRoot = root;
+    SiteSettings.instance.debugReset();
+  });
+
+  tearDown(() async {
+    SiteSettings.instance.debugReset();
+    await root.delete(recursive: true);
   });
 
   test('Frappe nested validation messages retain the actual cause', () async {

@@ -59,8 +59,8 @@ class CalendarService {
       // an account calendar is created. Create an app-owned local calendar
       // once so reminders still work without requiring a Google account.
       final created = await _plugin.createCalendar(
-        'Red ERP - الاستحقاقات',
-        localAccountName: 'Red ERP',
+        'مواعيد الاستحقاق',
+        localAccountName: 'REDLINE',
       );
       if (created.data != null && created.data!.isNotEmpty) {
         return created.data;
@@ -97,7 +97,7 @@ class CalendarService {
       _ensureTimezone();
       final calendarId = await _resolveWritableCalendarId();
       if (calendarId == null) {
-        lastError ??= 'تعذر إنشاء تقويم Red ERP. تأكد من منح صلاحية التقويم.';
+        lastError ??= 'تعذر إنشاء تقويم للتطبيق. تأكد من منح صلاحية التقويم.';
         return false;
       }
 

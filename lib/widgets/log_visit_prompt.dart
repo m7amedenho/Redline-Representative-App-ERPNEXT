@@ -152,7 +152,7 @@ Future<void> _showLocationRequired(BuildContext context) async {
     builder: (context) => AlertDialog(
       title: const Text('الموقع مطلوب'),
       content: const Text(
-        'لا يمكن تسجيل زيارة بدون الموقع. شغّل GPS وامنح Red ERP صلاحية الموقع ثم حاول مرة أخرى.',
+        'لا يمكن تسجيل زيارة بدون الموقع. شغّل GPS وامنح التطبيق صلاحية الموقع ثم حاول مرة أخرى.',
       ),
       actions: [
         TextButton(

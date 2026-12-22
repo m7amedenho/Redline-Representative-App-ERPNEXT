@@ -529,7 +529,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         end: 4,
                         child: Container(
                           padding: const EdgeInsets.all(4),
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             color: AppColors.accent,
                             shape: BoxShape.circle,
                           ),
@@ -565,7 +565,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// logic for this DocType; this just displays whatever it returns.
   Widget _buildTreasurySection() {
     if (_loadingTreasuries) {
-      return const Padding(
+      return Padding(
         padding: EdgeInsets.symmetric(vertical: 24),
         child: Center(
           child: SizedBox(
@@ -780,7 +780,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// never a misleading 0/0).
   Widget _buildPerformanceCard() {
     if (_loadingPerformance) {
-      return const Padding(
+      return Padding(
         padding: EdgeInsets.symmetric(vertical: 12),
         child: Center(
           child: SizedBox(
@@ -860,7 +860,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildRecentActivities() {
     if (_loadingActivities) {
-      return const Padding(
+      return Padding(
         padding: EdgeInsets.symmetric(vertical: 20),
         child: Center(
           child: SizedBox(
@@ -1005,7 +1005,7 @@ class _QuickActionGlyph extends StatelessWidget {
       'assets/Icons/app/$svg.svg',
       width: 30,
       height: 30,
-      colorFilter: const ColorFilter.mode(AppColors.accent, BlendMode.srcIn),
+      colorFilter: ColorFilter.mode(AppColors.accent, BlendMode.srcIn),
     );
   }
 }

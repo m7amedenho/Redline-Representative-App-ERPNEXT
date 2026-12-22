@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Central color palette for Red ERP. Change values here to re-theme the app.
+/// The app's palette. [accent] belongs to the site, not to the app: it is the
+/// company colour from the stored identity (`SiteSettings`), neutral until
+/// one is known.
 class AppColors {
   AppColors._();
 
@@ -9,7 +11,11 @@ class AppColors {
   static const Color white = Color(0xFFFFFFFF);
   static const Color lightGray = Color(0xFFF5F5F5);
   static const Color midGray = Color(0xFF7A7A7A);
-  static const Color accent = Color(0xFFD62828);
+  static const Color neutralAccent = Color(0xFF37474F);
+  static Color accent = neutralAccent;
+
+  /// Errors, refusals and money going out. Never the company colour.
+  static const Color danger = Color(0xFFC62828);
   static const Color success = Color(0xFF1E7A3C);
 }
 
@@ -42,7 +48,7 @@ class AppTheme {
           onSecondary: AppColors.white,
           surface: AppColors.white,
           onSurface: AppColors.black,
-          error: AppColors.accent,
+          error: AppColors.danger,
         );
 
     return base.copyWith(
@@ -110,15 +116,15 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.field),
-          borderSide: const BorderSide(color: AppColors.accent, width: 1.5),
+          borderSide: BorderSide(color: AppColors.accent, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.field),
-          borderSide: const BorderSide(color: AppColors.accent, width: 1.2),
+          borderSide: const BorderSide(color: AppColors.danger, width: 1.2),
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.field),
-          borderSide: const BorderSide(color: AppColors.accent, width: 1.5),
+          borderSide: BorderSide(color: AppColors.accent, width: 1.5),
         ),
         hintStyle: GoogleFonts.ibmPlexSansArabic(color: AppColors.midGray),
         labelStyle: GoogleFonts.ibmPlexSansArabic(color: AppColors.midGray),

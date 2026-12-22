@@ -68,22 +68,22 @@ void main() {
   group('normalizeDomain', () {
     test('adds https:// when no protocol given', () {
       expect(
-        AuthService.normalizeDomain('company.redtch.com'),
-        'https://company.redtch.com',
+        AuthService.normalizeDomain('erp.example.com'),
+        'https://erp.example.com',
       );
     });
 
     test('upgrades an explicit http:// to encrypted https', () {
       expect(
-        AuthService.normalizeDomain('http://company.redtch.com'),
-        'https://company.redtch.com',
+        AuthService.normalizeDomain('http://erp.example.com'),
+        'https://erp.example.com',
       );
     });
 
     test('strips a trailing slash', () {
       expect(
-        AuthService.normalizeDomain('https://company.redtch.com/'),
-        'https://company.redtch.com',
+        AuthService.normalizeDomain('https://erp.example.com/'),
+        'https://erp.example.com',
       );
     });
   });
@@ -99,7 +99,7 @@ void main() {
       });
 
       final result = await AuthService.login(
-        domain: 'company.redtch.com',
+        domain: 'erp.example.com',
         username: 'red',
         password: '1234',
       );
@@ -108,7 +108,7 @@ void main() {
       expect(result.refreshToken, 'RT-1');
       expect(await store.read('red_erp_access_token'), 'AT-1');
       expect(await store.read('red_erp_refresh_token'), 'RT-1');
-      expect(await store.read('red_erp_domain'), 'https://company.redtch.com');
+      expect(await store.read('red_erp_domain'), 'https://erp.example.com');
     });
 
     test('also accepts a Frappe-style {"message": {...}} envelope', () async {
@@ -119,7 +119,7 @@ void main() {
       });
 
       final result = await AuthService.login(
-        domain: 'company.redtch.com',
+        domain: 'erp.example.com',
         username: 'red',
         password: '1234',
       );
@@ -139,7 +139,7 @@ void main() {
 
       await expectLater(
         AuthService.login(
-          domain: 'company.redtch.com',
+          domain: 'erp.example.com',
           username: 'red',
           password: '1234',
         ),
@@ -159,7 +159,7 @@ void main() {
 
       await expectLater(
         AuthService.login(
-          domain: 'company.redtch.com',
+          domain: 'erp.example.com',
           username: 'red',
           password: 'wrong',
         ),
@@ -178,7 +178,7 @@ void main() {
 
       await expectLater(
         AuthService.login(
-          domain: 'company.redtch.com',
+          domain: 'erp.example.com',
           username: 'red',
           password: 'wrong',
         ),
@@ -204,7 +204,7 @@ void main() {
 
         await expectLater(
           AuthService.login(
-            domain: 'company.redtch.com',
+            domain: 'erp.example.com',
             username: 'red',
             password: '1234',
           ),
@@ -235,7 +235,7 @@ void main() {
     });
 
     test('rotates tokens on success', () async {
-      await store.write('red_erp_domain', 'https://company.redtch.com');
+      await store.write('red_erp_domain', 'https://erp.example.com');
       await store.write('red_erp_refresh_token', 'RT-old');
 
       _useFakeDio((options) {
@@ -270,7 +270,7 @@ void main() {
 
   group('logout', () {
     test('clears local storage even if the network call fails', () async {
-      await store.write('red_erp_domain', 'https://company.redtch.com');
+      await store.write('red_erp_domain', 'https://erp.example.com');
       await store.write('red_erp_access_token', 'AT-1');
       await store.write('red_erp_refresh_token', 'RT-1');
 

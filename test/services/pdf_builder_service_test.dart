@@ -11,8 +11,8 @@ void main() {
         doctype: 'Sales Invoice',
         name: 'ACC-SINV-2026-00011',
         doc: {
-          'company': 'اليكس للمستلزمات الزراعية',
-          'customer_name': 'محمد حامد',
+          'company': 'شركة تجريبية',
+          'customer_name': 'عميل تجريبي',
           'posting_date': '2026-09-04',
           'items': [
             {

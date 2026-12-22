@@ -124,7 +124,7 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                     children: [
                       Text(
                         _error!,
-                        style: const TextStyle(color: AppColors.accent),
+                        style: const TextStyle(color: AppColors.danger),
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 12),
@@ -222,7 +222,7 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                                         color:
                                             (isIn
                                                     ? AppColors.success
-                                                    : AppColors.accent)
+                                                    : AppColors.danger)
                                                 .withValues(alpha: 0.12),
                                         borderRadius: BorderRadius.circular(10),
                                       ),
@@ -233,7 +233,7 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                                         size: 18,
                                         color: isIn
                                             ? AppColors.success
-                                            : AppColors.accent,
+                                            : AppColors.danger,
                                       ),
                                     ),
                                     const SizedBox(width: 10),
@@ -284,7 +284,7 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                                           style: TextStyle(
                                             color: isIn
                                                 ? AppColors.success
-                                                : AppColors.accent,
+                                                : AppColors.danger,
                                             fontWeight: FontWeight.w800,
                                             fontSize: 13.5,
                                           ),

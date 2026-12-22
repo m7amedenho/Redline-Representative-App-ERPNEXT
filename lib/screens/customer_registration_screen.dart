@@ -290,7 +290,7 @@ class _CustomerRegistrationScreenState
                 (t) => ListTile(
                   title: Text(t),
                   trailing: _territory == t
-                      ? const Icon(Icons.check_rounded, color: AppColors.accent)
+                      ? Icon(Icons.check_rounded, color: AppColors.accent)
                       : null,
                   onTap: () => Navigator.of(context).pop(t),
                 ),
@@ -762,14 +762,14 @@ class _CustomerRegistrationScreenState
       children: [
         const Icon(
           Icons.error_outline_rounded,
-          color: AppColors.accent,
+          color: AppColors.danger,
           size: 16,
         ),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
             _error!,
-            style: const TextStyle(color: AppColors.accent, fontSize: 13),
+            style: const TextStyle(color: AppColors.danger, fontSize: 13),
           ),
         ),
       ],

@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.4.0+16
+version: 1.5.0+17
 
 environment:
   sdk: ^3.12.2
@@ -62,6 +62,7 @@ dependencies:
   app_links: ^7.2.1
   in_app_update: ^5.0.0
   share_plus: ^13.3.1
+  jinja: ^0.7.2
 
 dev_dependencies:
   flutter_test:
@@ -88,14 +89,18 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/logo.svg
     - assets/Icons/app/
     - assets/Falling Parcel.svg
     - assets/Drones isometric Lottie animation.svg
     - assets/Delivery car logistic.gif
     - assets/Loading.gif
+    # The app's own interface font, found here by google_fonts when offline.
     - assets/fonts/IBMPlexSansArabic-Regular.ttf
     - assets/fonts/IBMPlexSansArabic-Bold.ttf
+    # Used by the sites' print designs.
+    - assets/fonts/Cairo-Regular.ttf
+    - assets/fonts/Cairo-Bold.ttf
+    - assets/fonts/Cairo-OFL.txt
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

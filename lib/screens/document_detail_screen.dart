@@ -12,7 +12,8 @@ import '../local_db/sync_job_type.dart';
 import '../services/auth_service.dart';
 import '../services/calendar_service.dart';
 import '../services/erp_service.dart';
-import '../services/pdf_builder_service.dart';
+import '../services/print_service.dart';
+import '../services/print_template_engine.dart';
 import '../services/sync_engine.dart';
 import '../services/sync_status_service.dart';
 import '../theme/app_theme.dart';
@@ -416,7 +417,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(
               'تأكيد',
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.accent,
                 fontWeight: FontWeight.w700,
               ),
@@ -637,7 +638,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text(
+            child: Text(
               'حفظ',
               style: TextStyle(
                 color: AppColors.accent,
@@ -721,32 +722,39 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     }
   }
 
-  /// Built entirely on-device from the document data already loaded on this
-  /// screen ([_doc]) — no server round trip. Replaces the old server-side
-  /// `frappe.utils.print_format.download_pdf` call, which reps on real
-  /// field connections reported as slow/unreliable; generating locally
-  /// removes that network hop (and its failure surface) completely.
+  /// The server's signed file when online, else the site's own design drawn
+  /// on the phone from the document already on this screen — [PrintService].
   Future<void> _sharePdf() async {
     if (_sharingPdf) return;
     final doc = _doc;
     if (doc == null) return;
     setState(() => _sharingPdf = true);
     try {
-      final pdfDoc = Map<String, dynamic>.from(doc);
+      final printDoc = Map<String, dynamic>.from(doc);
+      final expiry = <String, String>{};
       final rawItems = doc['items'];
       if (rawItems is List) {
-        pdfDoc['items'] = rawItems.whereType<Map>().map((rawItem) {
+        printDoc['items'] = rawItems.whereType<Map>().map((rawItem) {
           final item = Map<String, dynamic>.from(rawItem);
           final tracking = _itemTracking[item['name']] as Map?;
-          final batches = tracking?['batches'] as List? ?? const [];
+          final batches = (tracking?['batches'] as List? ?? const [])
+              .whereType<Map>()
+              .toList();
           final serials = tracking?['serials'] as List? ?? const [];
+          for (final batch in batches) {
+            final date = batch['expiry_date']?.toString() ?? '';
+            if (date.isNotEmpty) expiry['${batch['batch_no']}'] = date;
+          }
           if (batches.isNotEmpty) {
+            item['serial_and_batch_bundle'] ??= item['name'];
+            item[PrintTemplateEngine.batchesKey] = [
+              for (final batch in batches) batch['batch_no'],
+            ];
             item['batch_details'] = batches
-                .whereType<Map>()
                 .map((batch) {
-                  final expiry = batch['expiry_date']?.toString();
+                  final date = expiry['${batch['batch_no']}'];
                   return '${batch['batch_no']}'
-                      '${expiry == null || expiry.isEmpty ? '' : ' (صلاحية $expiry)'}';
+                      '${date == null ? '' : ' (صلاحية $date)'}';
                 })
                 .join('، ');
           }
@@ -754,18 +762,21 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           return item;
         }).toList();
       }
-      final bytes = await PdfBuilderService.buildDocumentPdf(
+      final bytes = await PrintService.document(
         doctype: widget.doctype,
         name: widget.name,
-        doc: pdfDoc,
+        doc: printDoc,
+        batchExpiry: expiry,
       );
       if (!mounted) return;
       await Printing.sharePdf(bytes: bytes, filename: '${widget.name}.pdf');
     } catch (e) {
       if (!mounted) return;
+      final message = handleErpError(context, e);
+      if (message == null) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('تعذر إنشاء ملف PDF: $e')));
+      ).showSnackBar(SnackBar(content: Text(message)));
     } finally {
       if (mounted) setState(() => _sharingPdf = false);
     }
@@ -994,7 +1005,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                 onPressed: receiptNumberController.text.trim().isEmpty
                     ? null
                     : () => Navigator.of(context).pop(true),
-                child: const Text(
+                child: Text(
                   'تأكيد التحصيل',
                   style: TextStyle(
                     color: AppColors.accent,
@@ -1353,7 +1364,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                 onPressed: exceeds
                     ? null
                     : () => Navigator.of(context).pop(true),
-                child: const Text(
+                child: Text(
                   'حفظ',
                   style: TextStyle(
                     color: AppColors.accent,
@@ -1679,7 +1690,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                     children: [
                       Text(
                         _docError!,
-                        style: const TextStyle(color: AppColors.accent),
+                        style: const TextStyle(color: AppColors.danger),
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 12),
@@ -1838,7 +1849,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                     'المديونية: ${((_customerCredit!['outstanding'] as num?) ?? 0).toStringAsFixed(2)} ج.م  •  '
                     'المتاح: ${((_customerCredit!['available'] as num?) ?? 0).toStringAsFixed(2)} ج.م',
                     style: const TextStyle(
-                      color: AppColors.accent,
+                      color: AppColors.danger,
                       fontWeight: FontWeight.w700,
                       fontSize: 13,
                     ),
@@ -2061,7 +2072,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           ],
           if (_loadingWorkflowStates) ...[
             const SizedBox(height: 16),
-            const Center(
+            Center(
               child: SizedBox(
                 width: 20,
                 height: 20,
@@ -2096,7 +2107,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           ],
           if (_loadingTransitions) ...[
             const SizedBox(height: 16),
-            const Center(
+            Center(
               child: SizedBox(
                 width: 20,
                 height: 20,
@@ -2136,7 +2147,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           ),
           const SizedBox(height: 8),
           if (_loadingComments)
-            const Center(
+            Center(
               child: CircularProgressIndicator(color: AppColors.accent),
             )
           else if (_comments.isEmpty)
@@ -2315,7 +2326,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                             discountPercentage > 0)
                           Text(
                             'خصم الصنف: $discountPercentage%',
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: AppColors.accent,
                               fontSize: 11.5,
                             ),
@@ -2729,7 +2740,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.history_rounded,
                       size: 18,
                       color: AppColors.accent,

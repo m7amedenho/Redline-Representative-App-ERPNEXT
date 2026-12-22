@@ -329,7 +329,7 @@ class _CreateIssueSheetState extends State<_CreateIssueSheet> {
               ),
               if (_error != null) ...[
                 const SizedBox(height: 10),
-                Text(_error!, style: const TextStyle(color: AppColors.accent)),
+                Text(_error!, style: const TextStyle(color: AppColors.danger)),
               ],
               const SizedBox(height: 16),
               FilledButton.icon(

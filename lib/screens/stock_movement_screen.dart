@@ -4,7 +4,7 @@ import 'package:printing/printing.dart';
 
 import '../services/auth_service.dart';
 import '../services/erp_service.dart';
-import '../services/pdf_builder_service.dart';
+import '../services/print_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../widgets/loading_indicator.dart';
@@ -513,7 +513,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
               ListTile(
                 title: const Text('كل المخازن المتاحة لك'),
                 trailing: _selectedWarehouse == null
-                    ? const Icon(Icons.check_rounded, color: AppColors.accent)
+                    ? Icon(Icons.check_rounded, color: AppColors.accent)
                     : null,
                 onTap: () => Navigator.of(context).pop<String?>(null),
               ),
@@ -521,7 +521,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
                 (e) => ListTile(
                   title: Text(e.value),
                   trailing: _selectedWarehouse == e.key
-                      ? const Icon(Icons.check_rounded, color: AppColors.accent)
+                      ? Icon(Icons.check_rounded, color: AppColors.accent)
                       : null,
                   onTap: () => Navigator.of(context).pop<String?>(e.key),
                 ),
@@ -537,6 +537,36 @@ class _StockMovementScreenState extends State<StockMovementScreen>
     await Future.wait([_loadWarehouseMovements(), _loadItemMovements()]);
   }
 
+  /// The same rows as the server's own stock report: these warehouses, over
+  /// the days on screen. Null when that cannot be told, so it is drawn here.
+  Future<Map<String, dynamic>?> _serverReportFilters() async {
+    final selected = _selectedWarehouse;
+    final warehouses = selected == null
+        ? _allowedWarehouses.keys.toList()
+        : [selected];
+    final days = _warehouseMovements.map((r) => r.postingDate).toList()..sort();
+    if (warehouses.isEmpty || days.isEmpty || days.first.isEmpty) return null;
+    try {
+      final rows = await ErpService.getList(
+        'Warehouse',
+        filters: [
+          ['name', 'in', warehouses],
+        ],
+        fields: const ['name', 'company'],
+      );
+      final companies = rows.map((r) => r['company']).toSet();
+      if (companies.length != 1 || companies.first == null) return null;
+      return {
+        'company': companies.first,
+        'warehouse': warehouses,
+        'from_date': days.first,
+        'to_date': days.last,
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _exportWarehouseStatement() async {
     if (_exportingPdf || _warehouseMovements.isEmpty) return;
     setState(() => _exportingPdf = true);
@@ -545,7 +575,8 @@ class _StockMovementScreenState extends State<StockMovementScreen>
       final label = selected == null
           ? 'كل المخازن المتاحة'
           : (_allowedWarehouses[selected] ?? selected);
-      final bytes = await PdfBuilderService.buildStockStatementPdf(
+      final bytes = await PrintService.stockMovement(
+        serverFilters: await _serverReportFilters(),
         warehouseLabel: label,
         rows: _warehouseMovements
             .map(
@@ -567,9 +598,11 @@ class _StockMovementScreenState extends State<StockMovementScreen>
       await Printing.sharePdf(bytes: bytes, filename: 'كشف حركة المخزن.pdf');
     } catch (error) {
       if (!mounted) return;
+      final message = handleErpError(context, error);
+      if (message == null) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('تعذر إنشاء كشف المخزن: $error')));
+      ).showSnackBar(SnackBar(content: Text(message)));
     } finally {
       if (mounted) setState(() => _exportingPdf = false);
     }
@@ -621,7 +654,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
                   padding: const EdgeInsets.all(24),
                   child: Text(
                     _warehousesError!,
-                    style: const TextStyle(color: AppColors.accent),
+                    style: const TextStyle(color: AppColors.danger),
                     textAlign: TextAlign.center,
                   ),
                 ),
@@ -642,7 +675,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
           padding: const EdgeInsets.all(24),
           child: Text(
             _warehouseMovementsError!,
-            style: const TextStyle(color: AppColors.accent),
+            style: const TextStyle(color: AppColors.danger),
             textAlign: TextAlign.center,
           ),
         ),
@@ -763,7 +796,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
           padding: const EdgeInsets.all(24),
           child: Text(
             _itemMovementsError!,
-            style: const TextStyle(color: AppColors.accent),
+            style: const TextStyle(color: AppColors.danger),
             textAlign: TextAlign.center,
           ),
         ),
@@ -807,7 +840,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: (incoming ? AppColors.success : AppColors.accent)
+                  color: (incoming ? AppColors.success : AppColors.danger)
                       .withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(10),
                 ),
@@ -815,7 +848,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
                   incoming
                       ? Icons.arrow_downward_rounded
                       : Icons.arrow_upward_rounded,
-                  color: incoming ? AppColors.success : AppColors.accent,
+                  color: incoming ? AppColors.success : AppColors.danger,
                   size: 18,
                 ),
               ),
@@ -872,7 +905,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
                     style: TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 13,
-                      color: incoming ? AppColors.success : AppColors.accent,
+                      color: incoming ? AppColors.success : AppColors.danger,
                     ),
                   ),
                   Text(

@@ -455,7 +455,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 const SizedBox(height: 16),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.storefront_rounded,
                     color: AppColors.accent,
                   ),
@@ -467,7 +467,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.payments_outlined,
                     color: AppColors.accent,
                   ),
@@ -486,7 +486,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.receipt_long_outlined,
                     color: AppColors.accent,
                   ),
@@ -501,7 +501,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.badge_outlined,
                     color: AppColors.accent,
                   ),
@@ -591,7 +591,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
             child: Center(
               child: Text(
                 _error!,
-                style: const TextStyle(color: AppColors.accent),
+                style: const TextStyle(color: AppColors.danger),
                 textAlign: TextAlign.center,
               ),
             ),
@@ -672,7 +672,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                           ),
                           if (isDisabled) ...[
                             const SizedBox(height: 2),
-                            const Text(
+                            Text(
                               'العميل معطل / مجمد',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,

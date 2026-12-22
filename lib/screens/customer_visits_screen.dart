@@ -358,7 +358,7 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen>
           padding: const EdgeInsets.all(24),
           child: Text(
             _visitsError!,
-            style: const TextStyle(color: AppColors.accent),
+            style: const TextStyle(color: AppColors.danger),
             textAlign: TextAlign.center,
           ),
         ),
@@ -451,7 +451,7 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen>
                   ),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.storefront_rounded,
                         color: AppColors.accent,
                       ),
@@ -530,7 +530,7 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen>
           padding: const EdgeInsets.all(24),
           child: Text(
             _overdueError!,
-            style: const TextStyle(color: AppColors.accent),
+            style: const TextStyle(color: AppColors.danger),
             textAlign: TextAlign.center,
           ),
         ),
@@ -584,7 +584,7 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen>
                         days == null
                             ? 'لم تُسجَّل له زيارة من قبل'
                             : 'آخر زيارة من $days يوم',
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.accent,
                           fontSize: 12,
                         ),
@@ -893,7 +893,7 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
                   padding: const EdgeInsets.all(14),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.storefront_rounded,
                         color: AppColors.accent,
                       ),
@@ -930,7 +930,7 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
             else if (_visitTypes!.isEmpty)
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'تعذر تحميل أنواع الزيارة من السيرفر',
                       style: TextStyle(color: AppColors.accent, fontSize: 12.5),
@@ -998,7 +998,7 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
               const SizedBox(height: 8),
               Text(
                 _error!,
-                style: const TextStyle(color: AppColors.accent, fontSize: 12.5),
+                style: const TextStyle(color: AppColors.danger, fontSize: 12.5),
               ),
             ],
             const SizedBox(height: 16),

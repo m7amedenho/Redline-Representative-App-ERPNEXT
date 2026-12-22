@@ -148,7 +148,7 @@ class _AccountScreenState extends State<AccountScreen> {
             child: const Text(
               'تسجيل الخروج',
               style: TextStyle(
-                color: AppColors.accent,
+                color: AppColors.danger,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -256,7 +256,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     fontSize: 12,
                   ),
                 ),
-                secondary: const Icon(
+                secondary: Icon(
                   Icons.fingerprint_rounded,
                   color: AppColors.accent,
                 ),
@@ -292,7 +292,7 @@ class _AccountScreenState extends State<AccountScreen> {
                       'رقم من 4 أرقام يعمل حتى لو السيرفر أو الإنترنت غير متاح',
                       style: TextStyle(color: AppColors.midGray, fontSize: 12),
                     ),
-                    secondary: const Icon(
+                    secondary: Icon(
                       Icons.pin_rounded,
                       color: AppColors.accent,
                     ),
@@ -329,7 +329,7 @@ class _AccountScreenState extends State<AccountScreen> {
                             height: 24,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(
+                        : Icon(
                             Icons.event_available_rounded,
                             color: AppColors.accent,
                           ),

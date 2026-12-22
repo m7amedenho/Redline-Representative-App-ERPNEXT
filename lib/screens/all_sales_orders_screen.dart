@@ -201,7 +201,7 @@ class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen> {
                 child: Center(
                   child: Text(
                     _error!,
-                    style: const TextStyle(color: AppColors.accent),
+                    style: const TextStyle(color: AppColors.danger),
                     textAlign: TextAlign.center,
                   ),
                 ),

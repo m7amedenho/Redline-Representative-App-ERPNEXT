@@ -2,6 +2,7 @@ import 'auth_service.dart';
 import 'cache_service.dart';
 import 'calendar_service.dart';
 import 'erp_service.dart';
+import 'site_settings.dart';
 import 'sync_status_service.dart';
 
 class PrefetchService {
@@ -19,6 +20,8 @@ class PrefetchService {
         _warmMasterCaches(),
         _warmDueInvoices(),
         _warmVehicles(),
+        // Company identity and print designs, for printing offline.
+        SiteSettings.instance.refresh(),
         // Saves ERPNext's visit types for offline visit logging.
         ErpService.visitTypes(),
       ]);

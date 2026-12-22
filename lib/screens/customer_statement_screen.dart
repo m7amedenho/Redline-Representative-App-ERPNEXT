@@ -3,7 +3,7 @@ import 'package:printing/printing.dart';
 
 import '../widgets/ledger_period.dart';
 import '../services/erp_service.dart';
-import '../services/pdf_builder_service.dart';
+import '../services/print_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../widgets/cached_at_banner.dart';
@@ -144,27 +144,34 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
     if (_exportingPdf) return;
     setState(() => _exportingPdf = true);
     try {
-      if (period.more) await _load(next: true, all: true);
-      if (!mounted || _error != null || period.more) return;
-      final bytes = await PdfBuilderService.buildCustomerStatementPdf(
-        periodLabel: period.label,
-        opening: period.opening,
-        debit: period.debit,
-        credit: period.credit,
+      final bytes = await PrintService.customerStatement(
+        customer: widget.customer,
         customerLabel: widget.customerLabel,
-        currentBalance: period.closing,
-        rows: _rows
-            .map(
-              (r) => {
-                'date': r.date,
-                'voucherType': r.voucherType,
-                'voucherNo': r.voucherNo,
-                'debit': r.debit,
-                'credit': r.credit,
-                'balance': r.balance,
-              },
-            )
-            .toList(),
+        start: dayKey(period.start),
+        end: dayKey(period.end),
+        loadRows: () async {
+          if (period.more) await _load(next: true, all: true);
+          if (_error != null || period.more) {
+            throw ErpException(_error ?? 'لم يكتمل تحميل الكشف، حاول مرة أخرى.');
+          }
+          return StatementData(
+            opening: period.opening,
+            debit: period.debit,
+            credit: period.credit,
+            closing: period.closing,
+            rows: [
+              for (final r in _rows)
+                {
+                  'date': r.date,
+                  'voucherType': r.voucherType,
+                  'voucherNo': r.voucherNo,
+                  'debit': r.debit,
+                  'credit': r.credit,
+                  'balance': r.balance,
+                },
+            ],
+          );
+        },
       );
       if (!mounted) return;
       await Printing.sharePdf(
@@ -173,9 +180,11 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
       );
     } catch (e) {
       if (!mounted) return;
+      final message = handleErpError(context, e);
+      if (message == null) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('تعذر إنشاء ملف PDF: $e')));
+      ).showSnackBar(SnackBar(content: Text(message)));
     } finally {
       if (mounted) setState(() => _exportingPdf = false);
     }
@@ -219,7 +228,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
             onPressed: _load,
             child: Text(
               _error!,
-              style: const TextStyle(color: AppColors.accent),
+              style: const TextStyle(color: AppColors.danger),
               textAlign: TextAlign.center,
             ),
           ),
@@ -316,7 +325,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
               Text(
                 '+${row.debit.toStringAsFixed(2)}',
                 style: const TextStyle(
-                  color: AppColors.accent,
+                  color: AppColors.danger,
                   fontWeight: FontWeight.w700,
                   fontSize: 13,
                 ),

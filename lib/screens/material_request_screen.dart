@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/print_draft.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
@@ -257,7 +258,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
       final message = handleErpError(context, e);
       if (message != null && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(message), backgroundColor: AppColors.accent),
+          SnackBar(content: Text(message), backgroundColor: AppColors.danger),
         );
       }
       setState(() => _receivingName = null);
@@ -316,6 +317,12 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
     if (picked != null) setState(() => _requiredByDate = picked);
   }
 
+  Map<String, dynamic> _printDraft() => printDraft(
+    lines: _lines.map(
+      (l) => (code: l.itemCode, name: l.itemName, qty: l.qty, price: null),
+    ),
+  );
+
   Future<bool> _submitRequest() async {
     if (_lines.isEmpty) return false;
 
@@ -337,7 +344,10 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
       if (!SyncStatusService().isOnline) {
         await SyncEngine().enqueue(
           type: SyncJobType.materialRequestCreate,
-          payload: fields,
+          payload: {
+            ...fields,
+            ErpService.localPrintKey: _printDraft(),
+          },
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -365,7 +375,10 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
       if (e is ErpException && e.isConnectivityFailure) {
         await SyncEngine().enqueue(
           type: SyncJobType.materialRequestCreate,
-          payload: fields,
+          payload: {
+            ...fields,
+            ErpService.localPrintKey: _printDraft(),
+          },
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -437,7 +450,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
                     padding: const EdgeInsets.all(16),
                     child: Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.event_rounded,
                           color: AppColors.accent,
                         ),
@@ -548,7 +561,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
           padding: const EdgeInsets.all(24),
           child: Text(
             _pendingError!,
-            style: const TextStyle(color: AppColors.accent),
+            style: const TextStyle(color: AppColors.danger),
             textAlign: TextAlign.center,
           ),
         ),
@@ -723,7 +736,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
                                               ),
                                             ),
                                             IconButton(
-                                              icon: const Icon(
+                                              icon: Icon(
                                                 Icons.add,
                                                 size: 18,
                                                 color: AppColors.accent,
@@ -795,7 +808,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
           padding: const EdgeInsets.all(24),
           child: Text(
             _completedError!,
-            style: const TextStyle(color: AppColors.accent),
+            style: const TextStyle(color: AppColors.danger),
             textAlign: TextAlign.center,
           ),
         ),
@@ -925,14 +938,14 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
       children: [
         const Icon(
           Icons.error_outline_rounded,
-          color: AppColors.accent,
+          color: AppColors.danger,
           size: 16,
         ),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
             _error!,
-            style: const TextStyle(color: AppColors.accent, fontSize: 13),
+            style: const TextStyle(color: AppColors.danger, fontSize: 13),
           ),
         ),
       ],

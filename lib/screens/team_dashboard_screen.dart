@@ -147,7 +147,7 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
                   padding: const EdgeInsets.all(24),
                   child: Text(
                     _error!,
-                    style: const TextStyle(color: AppColors.accent),
+                    style: const TextStyle(color: AppColors.danger),
                     textAlign: TextAlign.center,
                   ),
                 ),
@@ -298,7 +298,7 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
                 const SizedBox(height: 4),
                 Text(
                   '${_regionExpenses.toStringAsFixed(0)} $_currency',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 16,
                     color: AppColors.accent,

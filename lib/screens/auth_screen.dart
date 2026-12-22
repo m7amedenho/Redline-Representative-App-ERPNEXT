@@ -6,6 +6,7 @@ import 'dart:async';
 
 import '../services/auth_service.dart';
 import '../services/push_notification_service.dart';
+import '../services/site_settings.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/pin_pad.dart';
@@ -224,6 +225,8 @@ class _AuthScreenState extends State<AuthScreen> {
         return;
       }
       unawaited(PushNotificationService.registerForCurrentUser());
+      // Identity and print designs, kept on the phone from the first login.
+      unawaited(SiteSettings.instance.refresh());
       await _offerPinSetup();
       if (!mounted) return;
       context.go('/welcome');
@@ -348,7 +351,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     onFieldSubmitted: (_) => _usernameFocus.requestFocus(),
                     decoration: const InputDecoration(
                       labelText: 'دومين الشركة',
-                      hintText: 'مثال: company.redtch.com',
+                      hintText: 'مثال: erp.example.com',
                       prefixIcon: Icon(
                         Icons.dns_rounded,
                         color: AppColors.midGray,
@@ -420,7 +423,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         children: [
                           const Icon(
                             Icons.error_outline_rounded,
-                            color: AppColors.accent,
+                            color: AppColors.danger,
                             size: 16,
                           ),
                           const SizedBox(width: 6),
@@ -428,7 +431,7 @@ class _AuthScreenState extends State<AuthScreen> {
                             child: Text(
                               _errorText!,
                               style: const TextStyle(
-                                color: AppColors.accent,
+                                color: AppColors.danger,
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                               ),

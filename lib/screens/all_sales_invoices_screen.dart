@@ -198,7 +198,7 @@ class _AllSalesInvoicesScreenState extends State<AllSalesInvoicesScreen> {
                 child: Center(
                   child: Text(
                     _error!,
-                    style: const TextStyle(color: AppColors.accent),
+                    style: const TextStyle(color: AppColors.danger),
                     textAlign: TextAlign.center,
                   ),
                 ),

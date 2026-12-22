@@ -5,31 +5,18 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../utils/expense_export.dart';
+import 'site_settings.dart';
 
 const _docTypeTitles = {
   'Sales Invoice': 'فاتورة مبيعات',
-  'Sales Order': 'أمر بيع',
+  'Sales Order': 'طلبية مبيعات',
   'Customer': 'بيانات عميل',
   'Payment Entry': 'إيصال استلام',
 };
 
-/// Builds the shareable PDF **on the device itself**, from the same
-/// document data already fetched and shown on screen — not a round trip to
-/// the server's print-format renderer. This is the direct fix for reps
-/// reporting the PDF button as slow/unreliable on the real cellular
-/// connections they work with in the field: there's no second network call
-/// left to fail or drag.
-///
-/// Uses IBM Plex Sans Arabic — the exact same typeface already used across
-/// the app's own UI in `app_theme.dart` — bundled as a local asset
-/// (`assets/fonts/`) rather than fetched from Google's font CDN at
-/// runtime: this whole feature exists so a rep can generate a PDF with NO
-/// network dependency at all, so leaning on `printing`'s `PdfGoogleFonts`
-/// (which downloads from fonts.gstatic.com on first use, and silently
-/// falls back to a Latin-only Helvetica — confirmed live, every Arabic
-/// glyph missing — if that download fails) would have quietly reintroduced
-/// the exact kind of unreliable network dependency this was meant to
-/// remove.
+/// The neutral layout: used only on a site that never sent its own print
+/// designs (see `PrintService`), so it holds no company's look. Needs no
+/// network at all; the font is bundled with the app.
 ///
 /// IMPORTANT: `pw.Document(theme: ...)` only supplies the font for text
 /// that carries NO explicit [pw.TextStyle] at all — any `pw.TextStyle(...)`
@@ -42,11 +29,10 @@ class PdfBuilderService {
     required String doctype,
     required String name,
     required Map<String, dynamic> doc,
+    String? stamp,
   }) async {
-    final regularFont = await _loadFont(
-      'assets/fonts/IBMPlexSansArabic-Regular.ttf',
-    );
-    final boldFont = await _loadFont('assets/fonts/IBMPlexSansArabic-Bold.ttf');
+    final regularFont = await _loadFont('assets/fonts/Cairo-Regular.ttf');
+    final boldFont = await _loadFont('assets/fonts/Cairo-Bold.ttf');
 
     final pdfDoc = pw.Document(
       theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
@@ -61,6 +47,7 @@ class PdfBuilderService {
                 doc['party'] ??
                 doc['customer_group'])
             ?.toString();
+    final partyCode = (doc['customer'] ?? doc['party'])?.toString();
     final date =
         (doc['posting_date'] ?? doc['transaction_date'] ?? doc['creation'])
             ?.toString()
@@ -83,6 +70,7 @@ class PdfBuilderService {
         header: (context) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.end,
           children: [
+            ..._identityHeader(regularFont, boldFont),
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
@@ -124,6 +112,23 @@ class PdfBuilderService {
           ],
         ),
         build: (context) => [
+          if (stamp != null)
+            pw.Container(
+              margin: const pw.EdgeInsets.only(top: 6),
+              padding: const pw.EdgeInsets.all(6),
+              alignment: pw.Alignment.center,
+              decoration: pw.BoxDecoration(
+                border: pw.Border.all(color: PdfColors.orange800, width: 1.5),
+              ),
+              child: pw.Text(
+                stamp,
+                style: pw.TextStyle(
+                  font: boldFont,
+                  fontSize: 13,
+                  color: PdfColors.orange800,
+                ),
+              ),
+            ),
           pw.SizedBox(height: 8),
           pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -132,6 +137,8 @@ class PdfBuilderService {
                 _labelValue(regularFont, boldFont, 'التاريخ', date),
               if (partyName != null)
                 _labelValue(regularFont, boldFont, 'العميل', partyName),
+              if (partyCode != null && partyCode != partyName)
+                _labelValue(regularFont, boldFont, 'كود العميل', partyCode),
             ],
           ),
           pw.SizedBox(height: 18),
@@ -176,10 +183,8 @@ class PdfBuilderService {
     num debit = 0,
     num credit = 0,
   }) async {
-    final regularFont = await _loadFont(
-      'assets/fonts/IBMPlexSansArabic-Regular.ttf',
-    );
-    final boldFont = await _loadFont('assets/fonts/IBMPlexSansArabic-Bold.ttf');
+    final regularFont = await _loadFont('assets/fonts/Cairo-Regular.ttf');
+    final boldFont = await _loadFont('assets/fonts/Cairo-Bold.ttf');
 
     final pdfDoc = pw.Document(
       theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
@@ -201,6 +206,7 @@ class PdfBuilderService {
         header: (context) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.end,
           children: [
+            ..._identityHeader(regularFont, boldFont),
             pw.Text(
               'كشف حساب — $customerLabel',
               style: pw.TextStyle(font: boldFont, fontSize: 16),
@@ -260,7 +266,7 @@ class PdfBuilderService {
             },
             children: [
               pw.TableRow(
-                decoration: const pw.BoxDecoration(color: PdfColors.grey800),
+                decoration: pw.BoxDecoration(color: _headColor),
                 children: [
                   _cell('الرصيد', headerStyle, pad: 6),
                   _cell('دائن', headerStyle, pad: 6),
@@ -305,10 +311,8 @@ class PdfBuilderService {
     required String periodLabel,
     required List<ExpenseRow> rows,
   }) async {
-    final regularFont = await _loadFont(
-      'assets/fonts/IBMPlexSansArabic-Regular.ttf',
-    );
-    final boldFont = await _loadFont('assets/fonts/IBMPlexSansArabic-Bold.ttf');
+    final regularFont = await _loadFont('assets/fonts/Cairo-Regular.ttf');
+    final boldFont = await _loadFont('assets/fonts/Cairo-Bold.ttf');
     final pdfDoc = pw.Document(
       theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
     );
@@ -329,6 +333,7 @@ class PdfBuilderService {
         header: (context) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.end,
           children: [
+            ..._identityHeader(regularFont, boldFont),
             pw.Text(title, style: pw.TextStyle(font: boldFont, fontSize: 16)),
             pw.Text(
               periodLabel,
@@ -379,7 +384,7 @@ class PdfBuilderService {
             },
             children: [
               pw.TableRow(
-                decoration: const pw.BoxDecoration(color: PdfColors.grey800),
+                decoration: pw.BoxDecoration(color: _headColor),
                 children: [
                   _cell('ملاحظات', headerStyle, pad: 6),
                   _cell('الحالة', headerStyle, pad: 6),
@@ -419,10 +424,8 @@ class PdfBuilderService {
     required String warehouseLabel,
     required List<Map<String, dynamic>> rows,
   }) async {
-    final regularFont = await _loadFont(
-      'assets/fonts/IBMPlexSansArabic-Regular.ttf',
-    );
-    final boldFont = await _loadFont('assets/fonts/IBMPlexSansArabic-Bold.ttf');
+    final regularFont = await _loadFont('assets/fonts/Cairo-Regular.ttf');
+    final boldFont = await _loadFont('assets/fonts/Cairo-Bold.ttf');
     final pdfDoc = pw.Document(
       theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
     );
@@ -440,6 +443,7 @@ class PdfBuilderService {
         header: (_) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.end,
           children: [
+            ..._identityHeader(regularFont, boldFont),
             pw.Text(
               'كشف حركة المخزن — $warehouseLabel',
               style: pw.TextStyle(font: boldFont, fontSize: 16),
@@ -458,7 +462,7 @@ class PdfBuilderService {
             border: pw.TableBorder.all(color: PdfColors.grey300, width: .5),
             children: [
               pw.TableRow(
-                decoration: const pw.BoxDecoration(color: PdfColors.grey800),
+                decoration: pw.BoxDecoration(color: _headColor),
                 children: [
                   for (final label in const [
                     'الرصيد',
@@ -501,6 +505,56 @@ class PdfBuilderService {
       ),
     );
     return pdfDoc.save();
+  }
+
+  static PdfColor get _headColor {
+    final color = SiteSettings.instance.identity.primaryColor;
+    return color == null
+        ? PdfColors.grey800
+        : PdfColor.fromInt(color.toARGB32());
+  }
+
+  /// The stored company identity, or nothing at all when the site has none.
+  static List<pw.Widget> _identityHeader(pw.Font regular, pw.Font bold) {
+    final identity = SiteSettings.instance.identity;
+    final logo = identity.logo;
+    if (logo == null && identity.companyName.isEmpty) return const [];
+    pw.Widget? image;
+    if (logo != null) {
+      try {
+        image = pw.Image(pw.MemoryImage(logo), height: 46);
+      } catch (_) {
+        // An image format the PDF writer cannot read: print without it.
+      }
+    }
+    return [
+      pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          ?image,
+          pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.end,
+            children: [
+              pw.Text(
+                identity.companyName,
+                style: pw.TextStyle(font: bold, fontSize: 13),
+              ),
+              if (identity.tagline.isNotEmpty)
+                pw.Text(
+                  identity.tagline,
+                  style: pw.TextStyle(font: regular, fontSize: 9),
+                ),
+              if (identity.phone.isNotEmpty)
+                pw.Text(
+                  identity.phone,
+                  style: pw.TextStyle(font: regular, fontSize: 9),
+                ),
+            ],
+          ),
+        ],
+      ),
+      pw.SizedBox(height: 8),
+    ];
   }
 
   static pw.Widget _labelValue(
@@ -548,7 +602,7 @@ class PdfBuilderService {
       },
       children: [
         pw.TableRow(
-          decoration: const pw.BoxDecoration(color: PdfColors.grey800),
+          decoration: pw.BoxDecoration(color: _headColor),
           children: [
             _cell('الإجمالي', headerStyle, pad: 6),
             _cell('السعر', headerStyle, pad: 6),

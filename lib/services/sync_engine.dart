@@ -71,7 +71,7 @@ class SyncEngine {
           'customerVisitCreate',
           'customerRegistrationCreate',
         }.contains(type.name) &&
-        await ErpService.isFieldSite) {
+        await ErpService.mayBeFieldSite) {
       payload = {
         ...payload,
         '_mobileKey': payload['_mobileKey'] ?? ErpService.newRequestKey(),

@@ -198,9 +198,9 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.error_outline_rounded, color: AppColors.accent, size: 24),
+              const Icon(Icons.error_outline_rounded, color: AppColors.danger, size: 24),
               const SizedBox(height: 8),
-              Text(_error!, style: const TextStyle(color: AppColors.accent), textAlign: TextAlign.center),
+              Text(_error!, style: const TextStyle(color: AppColors.danger), textAlign: TextAlign.center),
               const SizedBox(height: 12),
               TextButton(onPressed: _load, child: const Text('حاول مرة أخرى')),
             ],

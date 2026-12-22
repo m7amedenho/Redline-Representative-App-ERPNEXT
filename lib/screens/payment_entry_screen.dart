@@ -497,7 +497,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
           .toList();
 
       payload = Map<String, dynamic>.from(_draftDoc!);
-      if (await ErpService.isFieldSite) {
+      if (await ErpService.mayBeFieldSite) {
         payload['custom_mobile_receipt_key'] = ErpService.newRequestKey();
       }
       payload['paid_amount'] = _enteredAmount;
@@ -683,7 +683,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                         padding: const EdgeInsets.all(16),
                         child: Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.storefront_rounded,
                               color: AppColors.accent,
                             ),
@@ -771,7 +771,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                           padding: const EdgeInsets.all(16),
                           child: Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.account_balance_wallet_rounded,
                                 color: AppColors.accent,
                               ),
@@ -817,14 +817,14 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: AppColors.accent.withValues(alpha: 0.08),
+                          color: AppColors.danger.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(AppRadius.card),
                         ),
                         child: Row(
                           children: [
                             const Icon(
                               Icons.error_outline_rounded,
-                              color: AppColors.accent,
+                              color: AppColors.danger,
                               size: 18,
                             ),
                             const SizedBox(width: 8),
@@ -832,7 +832,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                               child: Text(
                                 _outstandingError!,
                                 style: const TextStyle(
-                                  color: AppColors.accent,
+                                  color: AppColors.danger,
                                   fontSize: 12.5,
                                 ),
                               ),
@@ -863,7 +863,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                           margin: const EdgeInsets.only(bottom: 8),
                           decoration: BoxDecoration(
                             color: overdue
-                                ? AppColors.accent.withValues(alpha: 0.06)
+                                ? AppColors.danger.withValues(alpha: 0.06)
                                 : AppColors.white,
                             borderRadius: BorderRadius.circular(AppRadius.card),
                             border: selected
@@ -873,7 +873,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                                   )
                                 : (overdue
                                       ? Border.all(
-                                          color: AppColors.accent.withValues(
+                                          color: AppColors.danger.withValues(
                                             alpha: 0.4,
                                           ),
                                         )
@@ -945,7 +945,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                       children: [
                         const Icon(
                           Icons.error_outline_rounded,
-                          color: AppColors.accent,
+                          color: AppColors.danger,
                           size: 16,
                         ),
                         const SizedBox(width: 6),
@@ -953,7 +953,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                           child: Text(
                             _error!,
                             style: const TextStyle(
-                              color: AppColors.accent,
+                              color: AppColors.danger,
                               fontSize: 13,
                             ),
                           ),

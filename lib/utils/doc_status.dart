@@ -25,7 +25,7 @@ import '../theme/app_theme.dart';
     case 1:
       return (label: 'مُرسل', color: AppColors.success);
     case 2:
-      return (label: 'ملغي', color: AppColors.accent);
+      return (label: 'ملغي', color: AppColors.danger);
     default:
       return (label: 'مسودة', color: AppColors.midGray);
   }
@@ -52,7 +52,7 @@ import '../theme/app_theme.dart';
   final status = (doc['status'] as String?) ?? '';
   final lower = status.toLowerCase();
   if (lower.contains('overdue')) {
-    return (label: 'متأخرة السداد', color: AppColors.accent);
+    return (label: 'متأخرة السداد', color: AppColors.danger);
   }
   if (lower == 'paid') {
     return (label: 'مسددة بالكامل', color: AppColors.success);
@@ -73,7 +73,7 @@ import '../theme/app_theme.dart';
 Color _colorForStatusText(String status) {
   final lower = status.toLowerCase();
   if (lower.contains('cancel') || lower.contains('overdue')) {
-    return AppColors.accent;
+    return AppColors.danger;
   }
   if (lower.contains('paid') ||
       lower.contains('completed') ||

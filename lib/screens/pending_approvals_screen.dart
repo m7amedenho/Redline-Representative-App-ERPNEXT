@@ -9,16 +9,6 @@ import '../theme/app_theme.dart';
 import '../widgets/row_sync_icon.dart';
 import 'document_detail_screen.dart';
 
-/// Transition action names this app never wants to auto-pick for bulk
-/// approval — a "reject"/"request edit" action always contains one of
-/// these Arabic substrings across every workflow built this session
-/// (Customer/Sales Order/Sales Invoice/Material Request all use "رفض" and
-/// "تعديل" consistently). Bulk approve only ever fires the one remaining
-/// "forward" action for each document — never guesses between multiple
-/// forward options, and never touches a document whose only options are
-/// reject/request-edit.
-const _bulkSkipActionSubstrings = ['رفض', 'تعديل'];
-
 class _DoctypeConfig {
   const _DoctypeConfig(this.label, this.subtitleFields, this.amountField);
 
@@ -180,54 +170,17 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
     }
   }
 
-  /// Applies the one real "forward" action for each selected document, in
-  /// sequence — same underlying `get_transitions`/`apply_workflow` RPCs
-  /// [DocumentDetailScreen] already uses for a single document, just
-  /// looped. A document whose only available actions are reject/request-
-  /// edit (see [_bulkSkipActionSubstrings]) is deliberately left alone —
-  /// bulk approve only ever approves, never guesses at rejecting on the
-  /// manager's behalf. Reports exactly how many succeeded/were skipped/
-  /// failed rather than a generic "done", since a silent partial failure
-  /// on real approval documents would be a real problem to miss.
-  Future<void> _bulkApprove() async {
+  /// Asks the server which actions the user has on each selected document
+  /// (`get_transitions`), lets them choose one by its own name, and applies
+  /// it to the documents offering it. No action name is known to the app, so
+  /// any action added to a workflow — approve, reject, … — shows up here.
+  Future<void> _bulkAct() async {
     final doctype = _doctype;
     if (doctype == null || _selectedNames.isEmpty) return;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.card),
-        ),
-        title: const Text('موافقة جماعية'),
-        content: Text(
-          'هل أنت متأكد من الموافقة على ${_selectedNames.length} مستند؟',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('إلغاء'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text(
-              'تأكيد',
-              style: TextStyle(
-                color: AppColors.accent,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-
     setState(() => _bulkApproving = true);
-    var succeeded = 0;
-    var skipped = 0;
+    final byAction = <String, List<Map<String, dynamic>>>{};
     var failed = 0;
-
     for (final name in List<String>.from(_selectedNames)) {
       try {
         final doc = await ErpService.getDoc(doctype, name);
@@ -239,20 +192,43 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
             .whereType<Map>()
             .map((t) => t['action']?.toString())
             .whereType<String>()
-            .toList();
-        final forwardAction = actions
-            .where((a) => !_bulkSkipActionSubstrings.any(a.contains))
-            .cast<String?>()
-            .firstWhere((a) => a != null, orElse: () => null);
-
-        if (forwardAction == null) {
-          skipped++;
-          continue;
+            .toSet();
+        for (final action in actions) {
+          (byAction[action] ??= []).add(doc);
         }
+      } catch (_) {
+        failed++;
+      }
+    }
+    if (!mounted) return;
+    if (byAction.isEmpty) {
+      setState(() => _bulkApproving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            failed > 0
+                ? 'تعذر جلب الإجراءات المتاحة، حاول مرة أخرى.'
+                : 'لا توجد إجراءات متاحة لك على المستندات المحددة.',
+          ),
+        ),
+      );
+      return;
+    }
 
+    final action = await _chooseAction(byAction);
+    if (action == null) {
+      if (mounted) setState(() => _bulkApproving = false);
+      return;
+    }
+
+    final docs = byAction[action]!;
+    final skipped = _selectedNames.length - docs.length - failed;
+    var succeeded = 0;
+    for (final doc in docs) {
+      try {
         await ErpService.callMethodPost(
           '/api/method/frappe.model.workflow.apply_workflow',
-          params: {'doc': jsonEncode(doc), 'action': forwardAction},
+          params: {'doc': jsonEncode(doc), 'action': action},
         );
         succeeded++;
       } catch (_) {
@@ -272,6 +248,67 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
     );
     final state = _selectedState;
     if (state != null) await _pickState(state);
+  }
+
+  /// The action to apply, after the user picks and confirms it.
+  Future<String?> _chooseAction(
+    Map<String, List<Map<String, dynamic>>> byAction,
+  ) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.white,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          children: [
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              child: Text(
+                'اختر الإجراء',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              ),
+            ),
+            for (final entry in byAction.entries)
+              ListTile(
+                title: Text(entry.key),
+                trailing: Text('${entry.value.length} مستند'),
+                onTap: () => Navigator.of(context).pop(entry.key),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (action == null || !mounted) return null;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.card),
+        ),
+        title: Text(action),
+        content: Text(
+          'هل أنت متأكد من تنفيذ "$action" على ${byAction[action]!.length} مستند؟',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(
+              'تأكيد',
+              style: TextStyle(
+                color: AppColors.accent,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true ? action : null;
   }
 
   @override
@@ -315,7 +352,7 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
               ),
               if (_loadingStates) ...[
                 const SizedBox(height: 20),
-                const Center(
+                Center(
                   child: CircularProgressIndicator(color: AppColors.accent),
                 ),
               ] else if (_states.isNotEmpty) ...[
@@ -346,7 +383,7 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
               ],
               const SizedBox(height: 24),
               if (_loadingResults)
-                const Center(
+                Center(
                   child: CircularProgressIndicator(color: AppColors.accent),
                 )
               else if (_error != null)
@@ -393,7 +430,7 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
                         const Spacer(),
                         if (_selectedNames.isNotEmpty)
                           FilledButton.icon(
-                            onPressed: _bulkApproving ? null : _bulkApprove,
+                            onPressed: _bulkApproving ? null : _bulkAct,
                             icon: _bulkApproving
                                 ? const SizedBox(
                                     width: 14,
@@ -407,7 +444,7 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
                             label: Text(
                               _bulkApproving
                                   ? 'جاري التنفيذ...'
-                                  : 'موافقة على المحدد (${_selectedNames.length})',
+                                  : 'إجراء على المحدد (${_selectedNames.length})',
                             ),
                           ),
                       ],

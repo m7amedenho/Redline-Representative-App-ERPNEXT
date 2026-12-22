@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../services/auth_service.dart';
+import '../services/site_settings.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_logo.dart';
 
@@ -100,16 +101,16 @@ class _SplashScreenState extends State<SplashScreen>
                     scale: logoScale,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
-                      children: const [
-                        AppLogo(size: 96, color: AppColors.white),
-                        SizedBox(height: 16),
+                      children: [
+                        const AppLogo(size: 96, color: AppColors.white),
+                        const SizedBox(height: 16),
                         Text(
-                          'REDLINE',
-                          style: TextStyle(
+                          SiteSettings.instance.identity.companyName,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
                             color: AppColors.white,
                             fontSize: 22,
                             fontWeight: FontWeight.w800,
-                            letterSpacing: 6,
                           ),
                         ),
                       ],

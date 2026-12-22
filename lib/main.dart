@@ -35,12 +35,20 @@ import 'screens/treasury_screen.dart';
 import 'screens/treasury_statement_screen.dart';
 import 'screens/welcome_screen.dart';
 import 'services/auth_service.dart';
+import 'services/site_settings.dart';
 import 'services/sync_engine.dart';
 import 'services/notification_route_resolver.dart';
 import 'theme/app_theme.dart';
 import 'widgets/search_picker.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // The stored company identity, so the very first frame already has it.
+  try {
+    await SiteSettings.instance.loadStored().timeout(
+      const Duration(seconds: 3),
+    );
+  } catch (_) {}
   // Touches the singleton so it starts listening for connectivity and
   // attempts to drain any jobs left over from a previous session — before
   // `runApp`, not from inside a widget, so `flutter_test`'s `pumpWidget`
@@ -204,6 +212,20 @@ class _RedErpAppState extends State<RedErpApp> {
   void initState() {
     super.initState();
     _initDeepLinks();
+    SiteSettings.instance.addListener(_onSiteChanged);
+  }
+
+  /// Company colours are read directly by the screens, not through the theme,
+  /// so every mounted one is asked to repaint; nothing loses its state.
+  void _onSiteChanged() {
+    if (!mounted) return;
+    void repaint(Element element) {
+      element.markNeedsBuild();
+      element.visitChildren(repaint);
+    }
+
+    setState(() {});
+    (context as Element).visitChildren(repaint);
   }
 
   void _initDeepLinks() {
@@ -232,13 +254,17 @@ class _RedErpAppState extends State<RedErpApp> {
   @override
   void dispose() {
     _linkSubscription?.cancel();
+    SiteSettings.instance.removeListener(_onSiteChanged);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
-      title: 'Red ERP',
+      onGenerateTitle: (_) {
+        final company = SiteSettings.instance.identity.companyName;
+        return company.isEmpty ? 'REDLINE' : company;
+      },
       debugShowCheckedModeBanner: false,
       theme: AppTheme.theme,
       routerConfig: _router,

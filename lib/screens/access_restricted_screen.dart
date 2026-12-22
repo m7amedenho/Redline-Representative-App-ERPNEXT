@@ -55,7 +55,7 @@ class _AccessRestrictedScreenState extends State<AccessRestrictedScreen> {
                       color: AppColors.accent.withValues(alpha: 0.12),
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.lock_outline_rounded,
                       color: AppColors.accent,
                       size: 40,

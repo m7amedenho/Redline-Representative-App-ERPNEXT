@@ -153,7 +153,7 @@ class _PinSheetState extends State<_PinSheet> {
                 color: AppColors.accent.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.pin_rounded,
                 color: AppColors.accent,
                 size: 28,
@@ -199,7 +199,7 @@ class _PinSheetState extends State<_PinSheet> {
                           _error!,
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                            color: AppColors.accent,
+                            color: AppColors.danger,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),

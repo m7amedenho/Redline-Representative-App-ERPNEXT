@@ -1,12 +1,19 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart'
     show Value, OrderingTerm, BooleanExpressionOperators;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:printing/printing.dart';
 
 import '../local_db/app_database.dart';
 import '../local_db/sync_job_type.dart';
+import '../services/cache_service.dart';
+import '../services/erp_service.dart';
+import '../services/print_service.dart';
 import '../services/sync_engine.dart';
 import '../theme/app_theme.dart';
+import '../utils/erp_error_handling.dart';
 import '../widgets/loading_indicator.dart';
 import 'document_detail_screen.dart';
 
@@ -14,6 +21,8 @@ const _jobTypeLabels = <String, String>{
   'salesOrderCreate': 'طلبية مبيعات',
   'customerVisitCreate': 'زيارة عميل',
   'materialRequestCreate': 'طلب مواد',
+  'salesInvoiceCreate': 'فاتورة مبيعات',
+  'paymentEntryCreate': 'تحصيل',
   'materialRequestReceiptCreate': 'استلام نقل مواد',
   'expenseClaimPersonalCreate': 'مصروف شخصي',
   'expenseClaimVehicleLogChain': 'سجل مركبة + مصروف',
@@ -27,6 +36,14 @@ const _statusLabels = <String, String>{
   'success': 'تم الإرسال',
   'failed': 'فشل',
   'needsReview': 'يحتاج مراجعة',
+};
+
+/// Queued documents that have a print design; the rest are not paper.
+const _printableJobs = <String, String>{
+  'salesOrderCreate': 'Sales Order',
+  'salesInvoiceCreate': 'Sales Invoice',
+  'materialRequestCreate': 'Material Request',
+  'paymentEntryCreate': 'Payment Entry',
 };
 
 /// "قائمة الانتظار" — كل عملية اتحفظت أوفلاين وهتترسل أول ما النت يرجع.
@@ -89,6 +106,46 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
     }
   }
 
+  bool _printing = false;
+
+  /// A draft of a document still on the phone, always stamped "مسودة".
+  Future<void> _printDraft(SyncJob job) async {
+    if (_printing) return;
+    setState(() => _printing = true);
+    try {
+      final payload = Map<String, dynamic>.from(
+        jsonDecode(job.payload) as Map,
+      );
+      final shown = payload.remove(ErpService.localPrintKey);
+      final doc = <String, dynamic>{...payload, if (shown is Map) ...shown};
+      final customer = (doc['customer'] ?? doc['party'])?.toString();
+      if (customer != null && doc['customer_name'] == null) {
+        final master = await CacheService.read('Customer_master', 'master');
+        final row = master?.rows
+            .where((r) => r['name'] == customer)
+            .firstOrNull;
+        final label = row?['customer_name'] ?? customer;
+        doc['customer_name'] = label;
+        if (doc['party'] != null) doc['party_name'] ??= label;
+      }
+      final bytes = await PrintService.document(
+        doctype: _printableJobs[job.jobType]!,
+        name: null,
+        doc: doc,
+      );
+      await Printing.sharePdf(bytes: bytes, filename: 'مسودة-${job.id}.pdf');
+    } catch (e) {
+      if (!mounted) return;
+      final message = handleErpError(context, e);
+      if (message == null) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => _printing = false);
+    }
+  }
+
   Future<void> _discard(SyncJob job) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -107,7 +164,7 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text(
+            child: Text(
               'حذف',
               style: TextStyle(
                 color: AppColors.accent,
@@ -133,7 +190,7 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
 
   Color _statusColor(String status) {
     if (status == SyncJobStatus.success.name) return AppColors.success;
-    if (status == SyncJobStatus.failed.name) return AppColors.accent;
+    if (status == SyncJobStatus.failed.name) return AppColors.danger;
     if (status == SyncJobStatus.needsReview.name) return Colors.orange;
     return AppColors.midGray;
   }
@@ -313,7 +370,7 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
                                   Text(
                                     job.lastError!,
                                     style: const TextStyle(
-                                      color: AppColors.accent,
+                                      color: AppColors.danger,
                                       fontSize: 12,
                                     ),
                                   ),
@@ -328,6 +385,17 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
                                         TextButton(
                                           onPressed: () => _retry(job),
                                           child: const Text('إعادة المحاولة'),
+                                        ),
+                                      if (job.status !=
+                                              SyncJobStatus.success.name &&
+                                          _printableJobs.containsKey(
+                                            job.jobType,
+                                          ))
+                                        TextButton(
+                                          onPressed: _printing
+                                              ? null
+                                              : () => _printDraft(job),
+                                          child: const Text('طباعة مسودة'),
                                         ),
                                       const Spacer(),
                                       if (job.status !=

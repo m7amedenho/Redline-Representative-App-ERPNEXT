@@ -846,14 +846,14 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       children: [
         const Icon(
           Icons.error_outline_rounded,
-          color: AppColors.accent,
+          color: AppColors.danger,
           size: 16,
         ),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
             _error!,
-            style: const TextStyle(color: AppColors.accent, fontSize: 13),
+            style: const TextStyle(color: AppColors.danger, fontSize: 13),
           ),
         ),
       ],

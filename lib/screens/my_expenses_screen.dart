@@ -13,7 +13,7 @@ import '../local_db/sync_job_type.dart';
 import '../services/auth_service.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
-import '../services/pdf_builder_service.dart';
+import '../services/print_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../utils/expense_export.dart';
@@ -203,9 +203,10 @@ class _MyExpensesScreenState extends State<MyExpensesScreen> {
     final fileBase = 'مصروفاتي ${_day(_range.start)} - ${_day(_range.end)}';
     try {
       if (format == 'pdf') {
-        final bytes = await PdfBuilderService.buildExpensesPdf(
+        final bytes = await PrintService.expenses(
           title: _kindTitle,
-          periodLabel: _periodLabel,
+          start: _day(_range.start),
+          end: _day(_range.end),
           rows: rows,
         );
         await Printing.sharePdf(bytes: bytes, filename: '$fileBase.pdf');
@@ -396,12 +397,12 @@ class _MyExpensesScreenState extends State<MyExpensesScreen> {
     margin: const EdgeInsets.only(bottom: 8),
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
-      color: AppColors.accent.withValues(alpha: 0.08),
+      color: AppColors.danger.withValues(alpha: 0.08),
       borderRadius: BorderRadius.circular(14),
     ),
     child: Row(
       children: [
-        const Icon(Icons.cloud_off_rounded, color: AppColors.accent, size: 20),
+        const Icon(Icons.cloud_off_rounded, color: AppColors.danger, size: 20),
         const SizedBox(width: 8),
         Expanded(child: Text(message, style: const TextStyle(fontSize: 13))),
       ],
@@ -417,7 +418,7 @@ class _ExpenseTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final statusColor = row.pending
-        ? (row.status == 'مرفوض' ? AppColors.accent : const Color(0xFFB7791F))
+        ? (row.status == 'مرفوض' ? AppColors.danger : const Color(0xFFB7791F))
         : AppColors.success;
     return Container(
       margin: const EdgeInsets.only(top: 8),

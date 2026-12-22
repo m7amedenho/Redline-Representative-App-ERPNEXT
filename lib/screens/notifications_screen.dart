@@ -251,13 +251,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             children: [
               const Icon(
                 Icons.error_outline_rounded,
-                color: AppColors.accent,
+                color: AppColors.danger,
                 size: 24,
               ),
               const SizedBox(height: 8),
               Text(
                 _error!,
-                style: const TextStyle(color: AppColors.accent),
+                style: const TextStyle(color: AppColors.danger),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 12),
@@ -363,7 +363,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             top: 2,
                             start: 4,
                           ),
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             color: AppColors.accent,
                             shape: BoxShape.circle,
                           ),

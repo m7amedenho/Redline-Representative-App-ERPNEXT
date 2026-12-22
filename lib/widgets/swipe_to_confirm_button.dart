@@ -221,7 +221,7 @@ class _SwipeToConfirmButtonState extends State<SwipeToConfirmButton>
   }
 
   Color get _trackColor {
-    if (_failed) return AppColors.accent;
+    if (_failed) return AppColors.danger;
     if (_confirmed) {
       return _confirmedWasQueued ? AppColors.midGray : AppColors.success;
     }
@@ -354,7 +354,7 @@ class _SwipeToConfirmButtonState extends State<SwipeToConfirmButton>
                   ],
                 ),
                 child: _confirming
-                    ? const Padding(
+                    ? Padding(
                         padding: EdgeInsets.all(14),
                         child: CircularProgressIndicator(
                           strokeWidth: 2.4,
@@ -371,7 +371,7 @@ class _SwipeToConfirmButtonState extends State<SwipeToConfirmButton>
                             ? (_confirmedWasQueued
                                   ? AppColors.midGray
                                   : AppColors.success)
-                            : (_failed ? AppColors.accent : AppColors.white),
+                            : (_failed ? AppColors.danger : AppColors.white),
                         size: 28,
                       ),
               ),

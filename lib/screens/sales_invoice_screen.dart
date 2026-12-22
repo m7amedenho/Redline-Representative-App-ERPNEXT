@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/print_draft.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
@@ -731,7 +732,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
               ...batches.map((b) {
                 final expiry = b['expiry_date'] as String?;
                 return ListTile(
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.inventory_2_outlined,
                     color: AppColors.accent,
                   ),
@@ -1251,6 +1252,18 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     return base.add(Duration(days: creditDays));
   }
 
+  Map<String, dynamic> _printDraft() => printDraft(
+    customerName: _customer?.label,
+    lines: _lines.map(
+      (l) => (
+        code: l.itemCode,
+        name: l.itemName,
+        qty: _isReturn ? -l.qty : l.qty,
+        price: l.unitPrice,
+      ),
+    ),
+  );
+
   num? get _grandTotal {
     if (_lines.isEmpty) return null;
     num total = 0;
@@ -1689,7 +1702,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       if (!SyncStatusService().isOnline) {
         await SyncEngine().enqueue(
           type: SyncJobType.salesInvoiceCreate,
-          payload: fields,
+          payload: {
+            ...fields,
+            ErpService.localPrintKey: _printDraft(),
+          },
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -1763,7 +1779,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         }
         await SyncEngine().enqueue(
           type: SyncJobType.salesInvoiceCreate,
-          payload: capturedFields,
+          payload: {
+            ...capturedFields,
+            ErpService.localPrintKey: _printDraft(),
+          },
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -1951,7 +1970,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
               color: AppColors.accent.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(AppRadius.card),
             ),
-            child: const Text(
+            child: Text(
               'وضع المرتجع مفعّل — الكميات هتترد فعليًا للمخزن، والفاتورة هتتسجل كإشعار دائن.',
               style: TextStyle(color: AppColors.accent, fontSize: 12),
             ),
@@ -2110,7 +2129,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                               Icons.remove_circle_outline_rounded,
                               size: 20,
                             ),
-                            color: AppColors.accent,
+                            color: AppColors.danger,
                             visualDensity: VisualDensity.compact,
                             onPressed: !line.hasSerialNo && line.qty > 1
                                 ? () => setState(() => line.qty -= 1)
@@ -2174,7 +2193,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.warehouse_rounded,
                           size: 13,
                           color: AppColors.accent,
@@ -2182,7 +2201,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                         const SizedBox(width: 4),
                         Text(
                           line.warehouse ?? 'المخزن: افتراضي (تلقائي)',
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: AppColors.accent,
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
@@ -2229,7 +2248,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                       },
                       child: Text(
                         'السيريال: ${line.serialNos.join('، ')}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.accent,
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
@@ -2389,14 +2408,14 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         children: [
           const Icon(
             Icons.error_outline_rounded,
-            color: AppColors.accent,
+            color: AppColors.danger,
             size: 16,
           ),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               _error!,
-              style: const TextStyle(color: AppColors.accent, fontSize: 13),
+              style: const TextStyle(color: AppColors.danger, fontSize: 13),
             ),
           ),
         ],

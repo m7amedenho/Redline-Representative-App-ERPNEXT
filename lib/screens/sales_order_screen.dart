@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/print_draft.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
@@ -40,7 +41,7 @@ class _OrderLine {
 
   /// Explicit override only — left null means "let the server decide"
   /// (confirmed live: the server already auto-defaults each item to the
-  /// rep's own vehicle warehouse, e.g. "سيارة م. رشاد سعيد - ALEX", when no
+  /// rep's own vehicle warehouse, when no
   /// `warehouse` key is sent at all). Only set when the rep deliberately
   /// picks a different warehouse via [SearchPicker] on the `Warehouse`
   /// DocType.
@@ -824,6 +825,18 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
     return base.add(Duration(days: creditDays));
   }
 
+  Map<String, dynamic> _printDraft() => printDraft(
+    customerName: _customer?.label,
+    lines: _lines.map(
+      (l) => (
+        code: l.itemCode,
+        name: l.itemName,
+        qty: l.qty,
+        price: l.unitPrice,
+      ),
+    ),
+  );
+
   num? get _grandTotal {
     if (_lines.isEmpty) return null;
     num total = 0;
@@ -1123,7 +1136,10 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
       if (!SyncStatusService().isOnline) {
         await SyncEngine().enqueue(
           type: SyncJobType.salesOrderCreate,
-          payload: fields,
+          payload: {
+            ...fields,
+            ErpService.localPrintKey: _printDraft(),
+          },
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -1191,7 +1207,10 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
         }
         await SyncEngine().enqueue(
           type: SyncJobType.salesOrderCreate,
-          payload: capturedFields,
+          payload: {
+            ...capturedFields,
+            ErpService.localPrintKey: _printDraft(),
+          },
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -1400,7 +1419,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
                                             Icons.remove_circle_outline_rounded,
                                             size: 20,
                                           ),
-                                          color: AppColors.accent,
+                                          color: AppColors.danger,
                                           visualDensity: VisualDensity.compact,
                                           onPressed: line.qty > 1
                                               ? () => setState(
@@ -1451,7 +1470,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
                                   onTap: () => _pickWarehouseForLine(line),
                                   child: Text(
                                     'المخزن: ${line.warehouse ?? 'افتراضي (تلقائي)'}',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       color: AppColors.accent,
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w600,
@@ -1612,7 +1631,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
                           children: [
                             const Icon(
                               Icons.error_outline_rounded,
-                              color: AppColors.accent,
+                              color: AppColors.danger,
                               size: 16,
                             ),
                             const SizedBox(width: 6),
@@ -1620,7 +1639,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
                               child: Text(
                                 _error!,
                                 style: const TextStyle(
-                                  color: AppColors.accent,
+                                  color: AppColors.danger,
                                   fontSize: 13,
                                 ),
                               ),

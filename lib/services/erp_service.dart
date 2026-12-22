@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import 'auth_service.dart';
 import 'cache_service.dart';
+import 'site_settings.dart';
 
 /// Same rationale as `AuthService._hardNetworkTimeout` â€” a Dart-level
 /// backstop in case the underlying socket hangs longer than Dio's own
@@ -19,7 +20,11 @@ class ErpException implements Exception {
     this.message, {
     this.serverRejected = false,
     this.sessionExpired = false,
+    this.statusCode,
   });
+
+  /// HTTP status of a server rejection, when there was one.
+  final int? statusCode;
 
   final String message;
   final bool serverRejected;
@@ -104,6 +109,8 @@ class ErpService {
     dynamic data,
     Map<String, dynamic>? formParams,
     bool isRetry = false,
+    ResponseType? responseType,
+    Duration timeout = _hardNetworkTimeout,
   }) async {
     final domain = await AuthService.currentDomain();
     final token = await AuthService.currentAccessToken();
@@ -144,9 +151,11 @@ class ErpService {
               contentType: formParams != null
                   ? Headers.formUrlEncodedContentType
                   : null,
+              responseType: responseType,
+              receiveTimeout: timeout,
             ),
           )
-          .timeout(_hardNetworkTimeout);
+          .timeout(timeout);
     } on DioException catch (e) {
       if (e.response == null) {
         throw _mapDioException(e);
@@ -176,6 +185,8 @@ class ErpService {
         data: data,
         formParams: formParams,
         isRetry: true,
+        responseType: responseType,
+        timeout: timeout,
       );
     }
 
@@ -228,9 +239,21 @@ class ErpService {
     ).join();
   }
 
-  static Future<bool> get isFieldSite async =>
-      Uri.tryParse(await AuthService.currentDomain() ?? '')?.host ==
-      'nahda.alexasfor.com';
+  /// Whether this site has red_app's field operations — the site says so,
+  /// the app knows no address. Throws when it was never asked and cannot be
+  /// reached now: guessing could send a document without its request key.
+  static Future<bool> get isFieldSite =>
+      SiteSettings.instance.hasFieldOperations();
+
+  /// For saving work offline before the site was ever asked: keeps the
+  /// request key, which [createDoc] drops again where it is not needed.
+  static Future<bool> get mayBeFieldSite async {
+    try {
+      return await isFieldSite;
+    } catch (_) {
+      return true;
+    }
+  }
   static const operations = '/api/method/red_app.field_operations.';
   static Future<Map<String, dynamic>> collect(Map<String, dynamic> data) async {
     final result = await callMethodPost(
@@ -257,15 +280,27 @@ class ErpService {
         }.contains(doctype) &&
         await isFieldSite) {
       final key = data.putIfAbsent('_mobileKey', newRequestKey);
-      final clean = Map<String, dynamic>.from(data)..remove('_mobileKey');
+      final clean = Map<String, dynamic>.from(data)
+        ..remove('_mobileKey')
+        ..remove(localPrintKey);
       return callMethodPost(
         '${operations}create',
         params: {'doctype': doctype, 'key': key, 'payload': jsonEncode(clean)},
       );
     }
-    final response = await _send('POST', '/api/resource/$doctype', data: data);
+    final response = await _send(
+      'POST',
+      '/api/resource/$doctype',
+      data: Map<String, dynamic>.from(data)
+        ..remove('_mobileKey')
+        ..remove(localPrintKey),
+    );
     return _unwrapDoc(response.data);
   }
+
+  /// Part of a queued document meant for printing its draft on the phone
+  /// (item names, prices shown to the rep). Never sent to the server.
+  static const localPrintKey = '_print';
 
   static Future<Map<String, dynamic>> updateDoc(
     String doctype,
@@ -616,6 +651,28 @@ class ErpService {
   }) async {
     final response = await _send('GET', path, query: params);
     return _unwrapDoc(response.data);
+  }
+
+  /// A finished PDF made by the server. Rendering one takes it a while, so
+  /// this waits longer than ordinary calls.
+  static Future<Uint8List> callPdf(
+    String method, {
+    required Map<String, dynamic> params,
+  }) async {
+    final response = await _send(
+      'GET',
+      '/api/method/$method',
+      query: params,
+      responseType: ResponseType.bytes,
+      timeout: const Duration(seconds: 60),
+    );
+    final data = response.data;
+    if (data is List<int> &&
+        data.length > 4 &&
+        String.fromCharCodes(data.take(4)) == '%PDF') {
+      return Uint8List.fromList(data);
+    }
+    throw const ErpException('لم يُرجع السيرفر ملف PDF صالحًا.');
   }
 
   /// Same as [callMethod] but for RPCs whose payload is a bare JSON array
@@ -1545,7 +1602,7 @@ class ErpService {
   static Future<Map<String, dynamic>?> getCustomerAdvance(
     String customer,
   ) async {
-    if (!await isFieldSite) return null;
+    if (!await mayBeFieldSite) return null;
     try {
       final live = await callMethod(
         '${operations}customer_advance',
@@ -1613,7 +1670,25 @@ class ErpService {
   }
 
   static ErpException _mapErrorResponse(Response response) {
-    final data = response.data;
+    final error = _describeError(response);
+    return ErpException(
+      error.message,
+      serverRejected: error.serverRejected,
+      sessionExpired: error.sessionExpired,
+      statusCode: response.statusCode,
+    );
+  }
+
+  static ErpException _describeError(Response response) {
+    var data = response.data;
+    if (data is List<int>) {
+      // A file was asked for, but errors still arrive as JSON.
+      try {
+        data = jsonDecode(utf8.decode(data));
+      } on FormatException {
+        data = null;
+      }
+    }
     if (data is Map) {
       final messages = <String>[];
       void collect(dynamic value, [int depth = 0]) {
