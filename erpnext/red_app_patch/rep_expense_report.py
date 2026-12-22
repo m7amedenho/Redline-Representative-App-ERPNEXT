@@ -10,7 +10,7 @@ import frappe
 from frappe.utils import flt, getdate, today
 
 from red_app.vehicle_report import TYPES as VEHICLE_TYPES
-from red_app.vehicle_report import SCRIPT, _column, _many
+from red_app.vehicle_report import _column, _many
 
 REPORT = "تقرير مصروفات المندوبين"
 VIEWS = {"إجمالي لكل مندوب": "employee_name", "إجمالي لكل منطقة": "region",
@@ -184,6 +184,9 @@ def run(filters=None):
 
 
 def install():
+    # Imported here only: a running worker may still hold an older vehicle_report.
+    from red_app.vehicle_report import SCRIPT
+
     doc = frappe.get_doc("Report", REPORT)
     doc.update({
         "report_type": "Script Report", "query": None, "filters": [], "columns": [], "add_total_row": 0,
