@@ -64,6 +64,7 @@ const _quickActions = [
 /// wants managers able to do everything a rep can do, not just review it.
 const _managerQuickActions = [
   _QuickAction('team', 'لوحة فريقي', route: '/team-dashboard'),
+  _QuickAction('money', 'خزائن فريقي', route: '/team-treasuries'),
   ..._quickActions,
 ];
 

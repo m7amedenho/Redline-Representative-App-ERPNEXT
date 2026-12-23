@@ -31,6 +31,7 @@ import 'screens/stock_movement_screen.dart';
 import 'screens/stock_balance_screen.dart';
 import 'screens/sync_queue_screen.dart';
 import 'screens/team_dashboard_screen.dart';
+import 'screens/team_treasuries_screen.dart';
 import 'screens/treasury_screen.dart';
 import 'screens/treasury_statement_screen.dart';
 import 'screens/welcome_screen.dart';
@@ -149,6 +150,7 @@ final _router = GoRouter(
         return TreasuryStatementScreen(
           treasuryName: extra['name'] as String,
           account: extra['account'] as String,
+          team: extra['team'] == true,
         );
       },
     ),
@@ -173,6 +175,10 @@ final _router = GoRouter(
     GoRoute(
       path: '/team-dashboard',
       builder: (context, state) => const TeamDashboardScreen(),
+    ),
+    GoRoute(
+      path: '/team-treasuries',
+      builder: (context, state) => const TeamTreasuriesScreen(),
     ),
     GoRoute(
       path: '/customer-statement/:customer',

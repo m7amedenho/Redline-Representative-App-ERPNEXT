@@ -4,8 +4,11 @@ import '../services/erp_service.dart';
 String dayKey(DateTime d) => d.toIso8601String().substring(0, 10);
 
 class LedgerPeriod {
-  LedgerPeriod({this.customer, this.account});
+  LedgerPeriod({this.customer, this.account, this.team = false});
   final String? customer, account;
+
+  /// A treasury of one of the manager's reps, not the user's own.
+  final bool team;
   DateTime end = DateUtils.dateOnly(DateTime.now());
   late DateTime start = DateTime(end.year, end.month);
   num opening = 0, debit = 0, credit = 0, closing = 0;
@@ -31,7 +34,9 @@ class LedgerPeriod {
       final Map<String, dynamic> page;
       try {
         page = await ErpService.callMethod(
-          '/api/method/red_app.field_operations.ledger',
+          team
+              ? '/api/method/red_app.mobile_team_treasury.ledger'
+              : '/api/method/red_app.field_operations.ledger',
           params: {
             'start': dayKey(start),
             'end': dayKey(end),

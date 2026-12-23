@@ -40,10 +40,15 @@ class TreasuryStatementScreen extends StatefulWidget {
     super.key,
     required this.treasuryName,
     required this.account,
+    this.team = false,
   });
 
   final String treasuryName;
   final String account;
+
+  /// Statement of a rep's treasury opened by their manager. Its documents
+  /// belong to the rep, so the rows do not open them.
+  final bool team;
 
   @override
   State<TreasuryStatementScreen> createState() =>
@@ -61,7 +66,10 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
     _load();
   }
 
-  late final period = LedgerPeriod(account: widget.account);
+  late final period = LedgerPeriod(
+    account: widget.account,
+    team: widget.team,
+  );
   Future<void> _load({bool next = false, bool all = false}) async {
     if (period.busy || !mounted) return;
     setState(() {
@@ -203,7 +211,7 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                               borderRadius: BorderRadius.circular(
                                 AppRadius.card,
                               ),
-                              onTap: row.voucherType == '—'
+                              onTap: widget.team || row.voucherType == '—'
                                   ? null
                                   : () => context.push(
                                       documentDetailRoute(
