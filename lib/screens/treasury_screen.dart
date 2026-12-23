@@ -137,6 +137,28 @@ Future<Map<String, num>> fetchTreasuryBalances(List<String> names) async {
   }
 }
 
+/// Treasuries holding money first, the largest balance leading. The rest
+/// (zero, negative or unknown balance) keep the server's order after them.
+List<TreasuryInfo> fundedTreasuriesFirst(
+  List<TreasuryInfo> treasuries,
+  Map<String, num> balances,
+) {
+  num balanceOf(TreasuryInfo t) => balances[t.name] ?? 0;
+  // Compared as shown (two decimals), so a rounding leftover is not money.
+  bool funded(TreasuryInfo t) => balanceOf(t) >= 0.005;
+  final order = {
+    for (var i = 0; i < treasuries.length; i++) treasuries[i].name: i,
+  };
+  int byOrder(TreasuryInfo a, TreasuryInfo b) =>
+      order[a.name]!.compareTo(order[b.name]!);
+  final withMoney = treasuries.where(funded).toList()
+    ..sort((a, b) {
+      final byBalance = balanceOf(b).compareTo(balanceOf(a));
+      return byBalance != 0 ? byBalance : byOrder(a, b);
+    });
+  return [...withMoney, ...treasuries.where((t) => !funded(t))];
+}
+
 class TreasuryScreen extends StatefulWidget {
   const TreasuryScreen({super.key});
 
@@ -168,7 +190,12 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
       final balances = await fetchTreasuryBalances(
         list.map((t) => t.name).toList(),
       );
-      if (mounted) setState(() => _balances = balances);
+      if (mounted) {
+        setState(() {
+          _balances = balances;
+          _treasuries = fundedTreasuriesFirst(list, balances);
+        });
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = 'تعذر جلب الخزائن: $e');
