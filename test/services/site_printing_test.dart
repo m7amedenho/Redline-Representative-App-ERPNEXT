@@ -272,7 +272,7 @@ void main() {
       down();
       await settings.refresh();
       expect(settings.identity.companyName, isEmpty);
-      expect(AppColors.accent, AppColors.neutralAccent);
+      expect(AppColors.accent, AppColors.redline);
       await store.write('red_erp_domain', 'https://one.example.com');
       await settings.refresh();
       expect(settings.identity.version, 'v1');

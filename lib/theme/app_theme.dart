@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 /// The app's palette. [accent] belongs to the site, not to the app: it is the
-/// company colour from the stored identity (`SiteSettings`), neutral until
-/// one is known.
+/// company colour from the stored identity (`SiteSettings`), REDLINE's red
+/// until one is known.
 class AppColors {
   AppColors._();
 
@@ -11,8 +11,8 @@ class AppColors {
   static const Color white = Color(0xFFFFFFFF);
   static const Color lightGray = Color(0xFFF5F5F5);
   static const Color midGray = Color(0xFF7A7A7A);
-  static const Color neutralAccent = Color(0xFF37474F);
-  static Color accent = neutralAccent;
+  static const Color redline = Color(0xFFD62828);
+  static Color accent = redline;
 
   /// Errors, refusals and money going out. Never the company colour.
   static const Color danger = Color(0xFFC62828);

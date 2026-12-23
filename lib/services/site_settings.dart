@@ -14,7 +14,7 @@ import 'erp_service.dart';
 import 'print_bundle.dart';
 
 /// Who this site belongs to, as its administrators filled it in. Every field
-/// may be empty: the app then stays neutral.
+/// may be empty: the app then shows REDLINE's own, and prints stay neutral.
 class CompanyIdentity {
   CompanyIdentity(this._json);
 
@@ -100,6 +100,10 @@ class SiteSettings extends ChangeNotifier {
     _refreshing = null;
   }
 
+  @visibleForTesting
+  void debugIdentity(Map<String, dynamic> json) =>
+      _apply(CompanyIdentity(json));
+
   Future<File> _file(String site, String name) async {
     final root = debugRoot ?? await getApplicationSupportDirectory();
     final host = Uri.tryParse(site)?.host ?? site;
@@ -134,7 +138,7 @@ class SiteSettings extends ChangeNotifier {
 
   void _apply(CompanyIdentity identity) {
     _identity = identity;
-    AppColors.accent = identity.primaryColor ?? AppColors.neutralAccent;
+    AppColors.accent = identity.primaryColor ?? AppColors.redline;
     notifyListeners();
   }
 

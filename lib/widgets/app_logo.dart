@@ -1,47 +1,37 @@
 import 'package:flutter/material.dart';
 
 import '../services/site_settings.dart';
-import '../theme/app_theme.dart';
 
 /// The logo of the company this site belongs to, from the copy stored on the
-/// phone. A plain icon until the site sends one: the app carries no logo.
+/// phone; REDLINE's own mark until the site sends one. Drawn as it is, with
+/// no frame or background, so a company logo belongs on a white surface.
 class AppLogo extends StatelessWidget {
-  const AppLogo({super.key, this.size = 40, this.color});
+  const AppLogo({super.key, this.size = 40});
 
+  /// The height. A wide company logo may take up to twice that in width.
   final double size;
-
-  /// Colour of the plain icon only; a company's logo keeps its own colours.
-  final Color? color;
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: SiteSettings.instance,
       builder: (context, _) {
-        final icon = Icon(
-          Icons.business_center_rounded,
-          size: size,
-          color: color ?? Theme.of(context).colorScheme.primary,
-        );
-        final logo = SiteSettings.instance.identity.logo;
-        if (logo == null) return icon;
-        final image = Image.memory(
-          logo,
+        final redline = Image.asset(
+          'assets/Icons/web/icon-512.png',
           width: size,
           height: size,
-          fit: BoxFit.contain,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => icon,
         );
-        if (color == null) return image;
-        // On a dark surface: company logos are made for white paper.
-        return Container(
-          padding: EdgeInsets.all(size * 0.12),
-          decoration: BoxDecoration(
-            color: AppColors.white,
-            borderRadius: BorderRadius.circular(size * 0.25),
+        final logo = SiteSettings.instance.identity.logo;
+        if (logo == null) return redline;
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: size * 2),
+          child: Image.memory(
+            logo,
+            height: size,
+            fit: BoxFit.contain,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => redline,
           ),
-          child: image,
         );
       },
     );

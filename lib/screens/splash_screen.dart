@@ -58,8 +58,14 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
+    final identity = SiteSettings.instance.identity;
+    // Company logos are made for white paper and are shown without a frame,
+    // so the whole screen is white for them; REDLINE's own stays on black.
+    final onWhite = identity.logo != null;
+    final textColor = onWhite ? AppColors.black : AppColors.white;
+    final company = identity.companyName;
     return Scaffold(
-      backgroundColor: AppColors.black,
+      backgroundColor: onWhite ? AppColors.white : AppColors.black,
       body: Center(
         child: AnimatedBuilder(
           animation: _controller,
@@ -102,15 +108,19 @@ class _SplashScreenState extends State<SplashScreen>
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const AppLogo(size: 96, color: AppColors.white),
+                        const AppLogo(size: 120),
                         const SizedBox(height: 16),
-                        Text(
-                          SiteSettings.instance.identity.companyName,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: AppColors.white,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Text(
+                            company.isEmpty ? 'REDLINE' : company,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: textColor,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: company.isEmpty ? 6 : null,
+                            ),
                           ),
                         ),
                       ],
@@ -121,10 +131,10 @@ class _SplashScreenState extends State<SplashScreen>
                   opacity: textOpacity,
                   child: Transform.scale(
                     scale: 0.9 + 0.1 * textOpacity,
-                    child: const Text(
+                    child: Text(
                       'مرحباً',
                       style: TextStyle(
-                        color: AppColors.white,
+                        color: textColor,
                         fontSize: 40,
                         fontWeight: FontWeight.w800,
                       ),

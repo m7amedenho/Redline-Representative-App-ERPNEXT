@@ -275,23 +275,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const SizedBox(height: 16),
-                  Center(
-                    child: Container(
-                      width: 72,
-                      height: 72,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [AppColors.black, Color(0xFF2A2A2A)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: const Center(
-                        child: AppLogo(size: 38, color: AppColors.white),
-                      ),
-                    ),
-                  ),
+                  const Center(child: AppLogo(size: 96)),
                   const SizedBox(height: 24),
                   const Text(
                     'تسجيل الدخول',
