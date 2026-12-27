@@ -11,61 +11,16 @@ import '../services/sync_engine.dart';
 import '../services/sync_status_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
-import '../widgets/loading_indicator.dart';
+import '../utils/activity_report.dart';
+import '../widgets/activity_report.dart';
+import '../widgets/due_visits_list.dart';
 import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
 
-class _VisitRow {
-  const _VisitRow({
-    required this.name,
-    required this.customer,
-    required this.customerLabel,
-    required this.visitDatetime,
-    required this.visitType,
-    this.salesPerson,
-    this.referenceDoctype,
-    this.referenceName,
-    this.notes,
-  });
-
-  final String name;
-  final String customer;
-  final String customerLabel;
-  final String visitDatetime;
-  final String visitType;
-  final String? salesPerson;
-  final String? referenceDoctype;
-  final String? referenceName;
-  final String? notes;
-}
-
-class _OverdueCustomer {
-  const _OverdueCustomer({
-    required this.name,
-    required this.label,
-    this.lastVisitDate,
-  });
-
-  final String name;
-  final String label;
-  final String? lastVisitDate;
-
-  int? daysSinceLastVisit() {
-    if (lastVisitDate == null) return null;
-    final parsed = DateTime.tryParse(lastVisitDate!);
-    if (parsed == null) return null;
-    return DateTime.now().difference(parsed).inDays;
-  }
-}
-
-/// زيارات العملاء الحقيقية — `Customer Visit` (custom DocType، اتعمل خصيصًا
-/// لده) بدل الـ`ComingSoonView` القديم. تابين:
-/// - "زياراتي": قائمة الزيارات المسجلة (السيرفر بيقيّدها لمنطقة المندوب
-///   عبر Permission Query Script "Filter Customer Visits By Rep Territory").
-/// - "عملاء متأخرين": عملاء منطقة المندوب (نفس فلتر `Territory` المستخدم
-///   في كل بيكر عميل بالتطبيق) اللي آخر زيارة ليهم أقدم من
-///   `Territory.custom_visit_frequency_days` (افتراضي 30 يوم لو الحقل
-///   فاضي) — أو ملهمش زيارة خالص.
+/// زيارات العملاء. تابين، والسيرفر هو اللي بيحدد كل واحد يشوف إيه:
+/// - "زياراتي": تقرير شغل المستخدم نفسه بخط السير على الخريطة.
+/// - "عملاء متأخرين": العملاء اللي لم تتم زيارتهم أو اتأخرت، كل عميل تحت
+///   المندوب المسؤول عنه.
 class CustomerVisitsScreen extends StatefulWidget {
   const CustomerVisitsScreen({super.key});
 
@@ -73,224 +28,9 @@ class CustomerVisitsScreen extends StatefulWidget {
   State<CustomerVisitsScreen> createState() => _CustomerVisitsScreenState();
 }
 
-class _CustomerVisitsScreenState extends State<CustomerVisitsScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
-
-  bool _loadingVisits = true;
-  String? _visitsError;
-  List<_VisitRow> _visits = [];
-  String? _visitTypeFilter;
-
-  /// From ERPNext — see [ErpService.visitTypes].
-  List<String> _visitFilterTypes = const [];
-  String? _salesPersonFilter;
-
-  bool _loadingOverdue = false;
-  String? _overdueError;
-  List<_OverdueCustomer> _overdue = [];
-  bool _overdueLoaded = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 2, vsync: this)
-      ..addListener(() {
-        if (_tabController.index == 1 && !_overdueLoaded && !_loadingOverdue) {
-          _loadOverdue();
-        }
-      });
-    _loadVisits();
-    ErpService.visitTypes().then((types) {
-      if (mounted) setState(() => _visitFilterTypes = types);
-    });
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _loadVisits() async {
-    setState(() {
-      _loadingVisits = true;
-      _visitsError = null;
-    });
-    try {
-      final rows = await ErpService.callMethodList(
-        '/api/method/red_app.mobile_visits.list_visits',
-        params: {
-          if (_visitTypeFilter != null) 'visit_type': _visitTypeFilter,
-          if (_salesPersonFilter != null) 'sales_person': _salesPersonFilter,
-        },
-      );
-      final customerIds = rows
-          .map((r) => r['customer'] as String?)
-          .whereType<String>()
-          .toSet()
-          .toList();
-      final labels = <String, String>{};
-      if (customerIds.isNotEmpty) {
-        final customers = await ErpService.getList(
-          'Customer',
-          filters: [
-            ['name', 'in', customerIds],
-          ],
-          fields: const ['name', 'customer_name'],
-          limit: customerIds.length,
-        );
-        for (final c in customers) {
-          labels[c['name'] as String] =
-              (c['customer_name'] as String?) ?? c['name'] as String;
-        }
-      }
-
-      if (!mounted) return;
-      setState(() {
-        _visits = rows
-            .map((r) {
-              final customer = r['customer'] as String?;
-              if (customer == null) return null;
-              return _VisitRow(
-                name: r['name'] as String,
-                customer: customer,
-                customerLabel: labels[customer] ?? customer,
-                visitDatetime: (r['visit_datetime'] as String?) ?? '',
-                visitType: (r['visit_type'] as String?) ?? 'متابعة',
-                salesPerson: r['sales_person'] as String?,
-                referenceDoctype: r['reference_doctype'] as String?,
-                referenceName: r['reference_name'] as String?,
-                notes: r['notes'] as String?,
-              );
-            })
-            .whereType<_VisitRow>()
-            .toList();
-        _loadingVisits = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      final message = handleErpError(context, e);
-      setState(() {
-        _loadingVisits = false;
-        _visitsError = message ?? 'تعذر تحميل الزيارات';
-      });
-    }
-  }
-
-  Future<void> _loadOverdue() async {
-    setState(() {
-      _loadingOverdue = true;
-      _overdueError = null;
-    });
-    try {
-      final territories = await ErpService.getExpandedUserTerritories();
-      if (territories.isEmpty) {
-        setState(() {
-          _loadingOverdue = false;
-          _overdueLoaded = true;
-          _overdueError = 'لا توجد مناطق مرتبطة بحسابك';
-        });
-        return;
-      }
-
-      final customers = await ErpService.getList(
-        'Customer',
-        filters: [
-          ['disabled', '=', 0],
-          ['is_frozen', '=', 0],
-          ['territory', 'in', territories],
-        ],
-        fields: const ['name', 'customer_name', 'territory'],
-        limit: 0,
-      );
-      if (customers.isEmpty) {
-        if (!mounted) return;
-        setState(() {
-          _loadingOverdue = false;
-          _overdueLoaded = true;
-          _overdue = [];
-        });
-        return;
-      }
-
-      final visitRows = await ErpService.callMethodList(
-        '${ErpService.operations}last_visits',
-      );
-      final lastVisit = <String, String>{};
-      for (final v in visitRows) {
-        final customer = v['customer'] as String?;
-        final date = v['visit_datetime'] as String?;
-        if (customer == null || date == null) continue;
-        lastVisit.putIfAbsent(customer, () => date);
-      }
-
-      final territoryFrequency = <String, int>{};
-      final territoryNames = customers
-          .map((c) => c['territory'] as String?)
-          .whereType<String>()
-          .toSet()
-          .toList();
-      if (territoryNames.isNotEmpty) {
-        final territoryRows = await ErpService.getList(
-          'Territory',
-          filters: [
-            ['name', 'in', territoryNames],
-          ],
-          fields: const ['name', 'custom_visit_frequency_days'],
-          limit: territoryNames.length,
-        );
-        for (final t in territoryRows) {
-          final freq = t['custom_visit_frequency_days'] as num?;
-          if (freq != null && freq > 0) {
-            territoryFrequency[t['name'] as String] = freq.toInt();
-          }
-        }
-      }
-
-      final overdue = <_OverdueCustomer>[];
-      final now = DateTime.now();
-      for (final c in customers) {
-        final name = c['name'] as String;
-        final territory = c['territory'] as String?;
-        final frequencyDays =
-            (territory != null ? territoryFrequency[territory] : null) ?? 30;
-        final lastDate = lastVisit[name];
-        final daysSince = lastDate != null
-            ? now.difference(DateTime.tryParse(lastDate) ?? now).inDays
-            : null;
-        if (lastDate == null || (daysSince ?? 0) >= frequencyDays) {
-          overdue.add(
-            _OverdueCustomer(
-              name: name,
-              label: (c['customer_name'] as String?) ?? name,
-              lastVisitDate: lastDate,
-            ),
-          );
-        }
-      }
-      overdue.sort((a, b) {
-        final aDays = a.daysSinceLastVisit() ?? 1 << 30;
-        final bDays = b.daysSinceLastVisit() ?? 1 << 30;
-        return bDays.compareTo(aDays);
-      });
-
-      if (!mounted) return;
-      setState(() {
-        _overdue = overdue;
-        _loadingOverdue = false;
-        _overdueLoaded = true;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      final message = handleErpError(context, e);
-      setState(() {
-        _loadingOverdue = false;
-        _overdueLoaded = true;
-        _overdueError = message ?? 'تعذر تحميل العملاء المتأخرين';
-      });
-    }
-  }
+class _CustomerVisitsScreenState extends State<CustomerVisitsScreen> {
+  final _report = GlobalKey<ActivityReportState>();
+  final _due = GlobalKey<DueVisitsTabState>();
 
   /// نتيجة الشيت: `true` = اتسجلت زيارة، [PickedRecord] = "روح لتحصيل" —
   /// التنقّل الفعلي بيحصل هنا بعد ما الشيت يقفل تمامًا (`context` بتاع
@@ -310,8 +50,8 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen>
       builder: (context) => _LogVisitSheet(presetCustomer: presetCustomer),
     );
     if (result == true) {
-      _loadVisits();
-      if (_overdueLoaded) _loadOverdue();
+      _report.currentState?.reload();
+      _due.currentState?.reload();
     } else if (result is PickedRecord) {
       if (!mounted) return;
       context.push('/payment-entry', extra: result);
@@ -320,292 +60,41 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.lightGray,
-      appBar: AppBar(
-        title: const Text('زيارات العملاء'),
-        bottom: TabBar(
-          controller: _tabController,
-          labelColor: AppColors.black,
-          indicatorColor: AppColors.accent,
-          tabs: const [
-            Tab(text: 'زياراتي'),
-            Tab(text: 'عملاء متأخرين'),
-          ],
-        ),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _logVisit(),
-        backgroundColor: AppColors.white,
-        foregroundColor: AppColors.accent,
-        icon: const Icon(Icons.add_location_alt_rounded),
-        label: const Text('تسجيل زيارة'),
-      ),
-      body: SafeArea(
-        child: TabBarView(
-          controller: _tabController,
-          children: [_buildVisitsTab(), _buildOverdueTab()],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildVisitsTab() {
-    if (_loadingVisits) return const LoadingIndicator();
-    if (_visitsError != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            _visitsError!,
-            style: const TextStyle(color: AppColors.danger),
-            textAlign: TextAlign.center,
-          ),
-        ),
-      );
-    }
-    if (_visits.isEmpty) {
-      return const Center(
-        child: Text(
-          'لا توجد زيارات مسجلة بعد',
-          style: TextStyle(color: AppColors.midGray),
-        ),
-      );
-    }
-    final salesPeople =
-        _visits
-            .map((visit) => visit.salesPerson)
-            .whereType<String>()
-            .toSet()
-            .toList()
-          ..sort();
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<String?>(
-                  initialValue: _visitTypeFilter,
-                  decoration: const InputDecoration(labelText: 'نوع الزيارة'),
-                  items: [
-                    const DropdownMenuItem(
-                      value: null,
-                      child: Text('كل الأنواع'),
-                    ),
-                    ..._visitFilterTypes.map(
-                      (type) =>
-                          DropdownMenuItem(value: type, child: Text(type)),
-                    ),
-                  ],
-                  onChanged: (value) {
-                    setState(() => _visitTypeFilter = value);
-                    _loadVisits();
-                  },
-                ),
-              ),
-              if (salesPeople.length > 1) ...[
-                const SizedBox(width: 8),
-                Expanded(
-                  child: DropdownButtonFormField<String?>(
-                    initialValue: _salesPersonFilter,
-                    decoration: const InputDecoration(labelText: 'المندوب'),
-                    items: [
-                      const DropdownMenuItem(
-                        value: null,
-                        child: Text('كل المندوبين'),
-                      ),
-                      ...salesPeople.map(
-                        (name) => DropdownMenuItem(
-                          value: name,
-                          child: Text(name, overflow: TextOverflow.ellipsis),
-                        ),
-                      ),
-                    ],
-                    onChanged: (value) {
-                      setState(() => _salesPersonFilter = value);
-                      _loadVisits();
-                    },
-                  ),
-                ),
-              ],
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        backgroundColor: AppColors.lightGray,
+        appBar: AppBar(
+          title: const Text('زيارات العملاء'),
+          bottom: TabBar(
+            labelColor: AppColors.black,
+            indicatorColor: AppColors.accent,
+            tabs: const [
+              Tab(text: 'زياراتي'),
+              Tab(text: 'عملاء متأخرين'),
             ],
           ),
         ),
-        Expanded(
-          child: RefreshIndicator(
-            color: AppColors.accent,
-            onRefresh: _loadVisits,
-            child: ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: _visits.length,
-              itemBuilder: (context, i) {
-                final visit = _visits[i];
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.white,
-                    borderRadius: BorderRadius.circular(AppRadius.card),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.storefront_rounded,
-                        color: AppColors.accent,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              visit.customerLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13.5,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              visit.visitDatetime,
-                              style: const TextStyle(
-                                color: AppColors.midGray,
-                                fontSize: 11.5,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              children: [
-                                Chip(
-                                  visualDensity: VisualDensity.compact,
-                                  label: Text(visit.visitType),
-                                ),
-                                if (visit.salesPerson != null)
-                                  Chip(
-                                    visualDensity: VisualDensity.compact,
-                                    label: Text(visit.salesPerson!),
-                                  ),
-                                if (visit.referenceName != null)
-                                  Chip(
-                                    visualDensity: VisualDensity.compact,
-                                    label: Text(visit.referenceName!),
-                                  ),
-                              ],
-                            ),
-                            if (visit.notes != null &&
-                                visit.notes!.trim().isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                visit.notes!,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: () => _logVisit(),
+          backgroundColor: AppColors.white,
+          foregroundColor: AppColors.accent,
+          icon: const Icon(Icons.add_location_alt_rounded),
+          label: const Text('تسجيل زيارة'),
+        ),
+        body: SafeArea(
+          child: TabBarView(
+            children: [
+              ActivityReport(key: _report, mine: true),
+              DueVisitsTab(
+                key: _due,
+                onLogVisit: (customer, label) => _logVisit(
+                  presetCustomer: PickedRecord(name: customer, label: label),
+                ),
+              ),
+            ],
           ),
         ),
-      ],
-    );
-  }
-
-  Widget _buildOverdueTab() {
-    if (_loadingOverdue) return const LoadingIndicator();
-    if (_overdueError != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            _overdueError!,
-            style: const TextStyle(color: AppColors.danger),
-            textAlign: TextAlign.center,
-          ),
-        ),
-      );
-    }
-    if (!_overdueLoaded) {
-      return const LoadingIndicator();
-    }
-    if (_overdue.isEmpty) {
-      return const Center(
-        child: Text(
-          'كل عملاء خط سيرك متابَعين — مفيش حد متأخر عليه زيارة',
-          style: TextStyle(color: AppColors.midGray),
-          textAlign: TextAlign.center,
-        ),
-      );
-    }
-    return RefreshIndicator(
-      color: AppColors.accent,
-      onRefresh: _loadOverdue,
-      child: ListView.builder(
-        padding: const EdgeInsets.all(16),
-        itemCount: _overdue.length,
-        itemBuilder: (context, i) {
-          final customer = _overdue[i];
-          final days = customer.daysSinceLastVisit();
-          return Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(AppRadius.card),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        customer.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13.5,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        days == null
-                            ? 'لم تُسجَّل له زيارة من قبل'
-                            : 'آخر زيارة من $days يوم',
-                        style: TextStyle(
-                          color: AppColors.accent,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                FilledButton.icon(
-                  onPressed: () => _logVisit(
-                    presetCustomer: PickedRecord(
-                      name: customer.name,
-                      label: customer.label,
-                    ),
-                  ),
-                  icon: const Icon(Icons.add_location_alt_rounded, size: 16),
-                  label: const Text('تسجيل زيارة'),
-                ),
-              ],
-            ),
-          );
-        },
       ),
     );
   }
@@ -797,7 +286,7 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
       if (!SyncStatusService().isOnline) {
         await SyncEngine().enqueue(
           type: SyncJobType.customerVisitCreate,
-          payload: body,
+          payload: {...body, 'visit_datetime': visitTimeNow()},
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -829,7 +318,7 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
           capturedBody != null) {
         await SyncEngine().enqueue(
           type: SyncJobType.customerVisitCreate,
-          payload: capturedBody,
+          payload: {...capturedBody, 'visit_datetime': visitTimeNow()},
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -893,10 +382,7 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
                   padding: const EdgeInsets.all(14),
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.storefront_rounded,
-                        color: AppColors.accent,
-                      ),
+                      Icon(Icons.storefront_rounded, color: AppColors.accent),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(

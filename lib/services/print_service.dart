@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 
 import '../utils/doc_status.dart';
+import '../utils/activity_report.dart';
 import '../utils/expense_export.dart';
 import 'erp_service.dart';
 import 'pdf_builder_service.dart';
@@ -261,6 +262,31 @@ class PrintService {
       rows: rows,
     ),
   );
+
+  /// Visits, receipts and sales of a period; made in the app only.
+  static Future<Uint8List> activity({
+    required String title,
+    required String start,
+    required String end,
+    required ActivityData data,
+  }) {
+    final rows = activityTable(data);
+    return _table(
+      reportName: title,
+      columns: [
+        for (final c in activityColumns.entries) _column(c.key, c.value),
+      ],
+      rows: rows,
+      filters: {'from_date': start, 'to_date': end},
+      neutral: () => PdfBuilderService.buildTablePdf(
+        title: title,
+        periodLabel: '$start — $end',
+        columns: activityColumns,
+        widths: const [2, 1.6, 1, 2.2, 2.6, 4, 1.6],
+        rows: rows,
+      ),
+    );
+  }
 
   static Map<String, dynamic> _column(
     String field,

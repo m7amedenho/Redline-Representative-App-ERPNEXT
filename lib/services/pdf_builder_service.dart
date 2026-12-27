@@ -305,6 +305,71 @@ class PdfBuilderService {
     return pdfDoc.save();
   }
 
+  /// Any plain table, landscape, in the reading order of [columns].
+  static Future<Uint8List> buildTablePdf({
+    required String title,
+    required String periodLabel,
+    required Map<String, String> columns,
+    required List<double> widths,
+    required List<Map<String, String>> rows,
+  }) async {
+    final regular = await _loadFont('assets/fonts/Cairo-Regular.ttf');
+    final bold = await _loadFont('assets/fonts/Cairo-Bold.ttf');
+    final pdfDoc = pw.Document(
+      theme: pw.ThemeData.withFont(base: regular, bold: bold),
+    );
+    final head = pw.TextStyle(
+      font: bold,
+      fontSize: 9.5,
+      color: PdfColors.white,
+    );
+    final cell = pw.TextStyle(font: regular, fontSize: 9);
+    // The first column belongs on the right.
+    final keys = columns.keys.toList().reversed.toList();
+    pdfDoc.addPage(
+      pw.MultiPage(
+        maxPages: 500,
+        pageFormat: PdfPageFormat.a4.landscape,
+        textDirection: pw.TextDirection.rtl,
+        margin: const pw.EdgeInsets.all(24),
+        header: (context) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.end,
+          children: [
+            ..._identityHeader(regular, bold),
+            pw.Text(title, style: pw.TextStyle(font: bold, fontSize: 15)),
+            pw.Text(periodLabel, style: cell),
+            pw.Divider(thickness: 1),
+          ],
+        ),
+        footer: (context) => pw.Text(
+          'صفحة ${context.pageNumber} من ${context.pagesCount}',
+          style: cell,
+        ),
+        build: (context) => [
+          pw.Table(
+            border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+            columnWidths: {
+              for (final (i, w) in widths.reversed.indexed)
+                i: pw.FlexColumnWidth(w),
+            },
+            children: [
+              pw.TableRow(
+                repeat: true,
+                decoration: pw.BoxDecoration(color: _headColor),
+                children: [for (final k in keys) _cell(columns[k]!, head)],
+              ),
+              for (final row in rows)
+                pw.TableRow(
+                  children: [for (final k in keys) _cell(row[k] ?? '', cell)],
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+    return pdfDoc.save();
+  }
+
   /// "My expenses" report for a date range.
   static Future<Uint8List> buildExpensesPdf({
     required String title,

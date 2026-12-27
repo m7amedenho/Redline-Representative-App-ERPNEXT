@@ -9,6 +9,7 @@ import '../services/location_capture_service.dart';
 import '../services/sync_engine.dart';
 import '../services/sync_status_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/activity_report.dart';
 
 /// بعد إرسال طلبية/فاتورة بنجاح — يسأل المندوب هل يسجل زيارة لنفس العميل،
 /// ولو "نعم" ياخد ملاحظة اختيارية، يلتقط GPS best-effort (زي
@@ -102,7 +103,7 @@ Future<void> promptLogVisit(
     if (queued) {
       await SyncEngine().enqueue(
         type: SyncJobType.customerVisitCreate,
-        payload: visitBody,
+        payload: {...visitBody, 'visit_datetime': visitTimeNow()},
       );
     } else {
       await ErpService.createDoc('Customer Visit', visitBody);
@@ -122,7 +123,7 @@ Future<void> promptLogVisit(
     if (e.isConnectivityFailure && visitBody != null) {
       await SyncEngine().enqueue(
         type: SyncJobType.customerVisitCreate,
-        payload: visitBody,
+        payload: {...visitBody, 'visit_datetime': visitTimeNow()},
       );
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

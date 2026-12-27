@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
+import '../widgets/activity_report.dart';
 import '../widgets/loading_indicator.dart';
 
 class _RepSummary {
@@ -135,94 +136,113 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.lightGray,
-      appBar: AppBar(title: const Text('لوحة فريقي')),
-      body: SafeArea(
-        child: _loading
-            ? const LoadingIndicator()
-            : _error != null
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    _error!,
-                    style: const TextStyle(color: AppColors.danger),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              )
-            : RefreshIndicator(
-                color: AppColors.accent,
-                onRefresh: _load,
-                child: ListView(
-                  padding: const EdgeInsets.all(20),
-                  children: [
-                    Row(
-                      children: [
-                        IconButton(
-                          tooltip: 'الشهر السابق',
-                          icon: const Icon(Icons.chevron_right),
-                          onPressed: () {
-                            _month = DateTime(_month.year, _month.month - 1);
-                            _load();
-                          },
-                        ),
-                        Expanded(
-                          child: Text(
-                            'شهر ${_month.month} / ${_month.year}',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'الشهر التالي',
-                          icon: const Icon(Icons.chevron_left),
-                          onPressed: () {
-                            _month = DateTime(_month.year, _month.month + 1);
-                            _load();
-                          },
-                        ),
-                      ],
-                    ),
-                    const Text(
-                      'المبيعات والمصروفات والتحصيل والزيارات للشهر المحدد؛ المديونية الحالية لكل عملاء المندوب.',
-                      style: TextStyle(fontSize: 12, color: AppColors.midGray),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildRegionSummaryCard(),
-                    const SizedBox(height: 20),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'المندوبين',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 15,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    _buildSortSelector(),
-                    const SizedBox(height: 12),
-                    TextField(
-                      onChanged: (v) =>
-                          setState(() => _query = v.trim().toLowerCase()),
-                      decoration: const InputDecoration(
-                        prefixIcon: Icon(Icons.search),
-                        hintText: 'ابحث باسم المندوب',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    ..._reps
-                        .where((r) => r.label.toLowerCase().contains(_query))
-                        .map(_buildRepCard),
-                  ],
-                ),
-              ),
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        backgroundColor: AppColors.lightGray,
+        appBar: AppBar(
+          title: const Text('لوحة فريقي'),
+          bottom: TabBar(
+            labelColor: AppColors.black,
+            indicatorColor: AppColors.accent,
+            tabs: const [
+              Tab(text: 'أداء الفريق'),
+              Tab(text: 'الزيارات وخط السير'),
+            ],
+          ),
+        ),
+        body: SafeArea(
+          child: TabBarView(
+            children: [_buildPerformance(), const ActivityReport(mine: false)],
+          ),
+        ),
       ),
     );
+  }
+
+  Widget _buildPerformance() {
+    return _loading
+        ? const LoadingIndicator()
+        : _error != null
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                _error!,
+                style: const TextStyle(color: AppColors.danger),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          )
+        : RefreshIndicator(
+            color: AppColors.accent,
+            onRefresh: _load,
+            child: ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'الشهر السابق',
+                      icon: const Icon(Icons.chevron_right),
+                      onPressed: () {
+                        _month = DateTime(_month.year, _month.month - 1);
+                        _load();
+                      },
+                    ),
+                    Expanded(
+                      child: Text(
+                        'شهر ${_month.month} / ${_month.year}',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'الشهر التالي',
+                      icon: const Icon(Icons.chevron_left),
+                      onPressed: () {
+                        _month = DateTime(_month.year, _month.month + 1);
+                        _load();
+                      },
+                    ),
+                  ],
+                ),
+                const Text(
+                  'المبيعات والمصروفات والتحصيل والزيارات للشهر المحدد؛ المديونية الحالية لكل عملاء المندوب.',
+                  style: TextStyle(fontSize: 12, color: AppColors.midGray),
+                ),
+                const SizedBox(height: 12),
+                _buildRegionSummaryCard(),
+                const SizedBox(height: 20),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'المندوبين',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                _buildSortSelector(),
+                const SizedBox(height: 12),
+                TextField(
+                  onChanged: (v) =>
+                      setState(() => _query = v.trim().toLowerCase()),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'ابحث باسم المندوب',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ..._reps
+                    .where((r) => r.label.toLowerCase().contains(_query))
+                    .map(_buildRepCard),
+              ],
+            ),
+          );
   }
 
   Widget _buildSortSelector() {
