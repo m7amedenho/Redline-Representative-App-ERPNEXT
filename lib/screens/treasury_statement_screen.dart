@@ -1,32 +1,15 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../services/erp_service.dart';
 import '../widgets/ledger_period.dart';
+import '../widgets/ledger_tile.dart';
 import '../theme/app_theme.dart';
 import '../widgets/loading_indicator.dart';
 import 'document_detail_screen.dart';
-
-class _LedgerRow {
-  const _LedgerRow({
-    required this.postingDate,
-    required this.voucherType,
-    required this.voucherNo,
-    required this.debit,
-    required this.credit,
-    required this.runningBalance,
-    this.against,
-    this.remarks,
-  });
-
-  final String postingDate;
-  final String voucherType;
-  final String voucherNo;
-  final num debit;
-  final num credit;
-  final num runningBalance;
-  final String? against;
-  final String? remarks;
-}
 
 /// Full statement (كشف حساب) for one Treasury — every real GL Entry
 /// posted against its linked `account`, oldest first, with a running
@@ -56,7 +39,11 @@ class TreasuryStatementScreen extends StatefulWidget {
 }
 
 class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
-  List<_LedgerRow> _rows = [];
+  /// Newest first, each with the balance after it.
+  List<(Map<String, dynamic>, num)> _rows = [];
+
+  /// Who and what is behind each voucher, by its number.
+  final Map<String, Map<String, dynamic>> _info = {};
   bool _loading = true;
   String? _error;
 
@@ -66,10 +53,7 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
     _load();
   }
 
-  late final period = LedgerPeriod(
-    account: widget.account,
-    team: widget.team,
-  );
+  late final period = LedgerPeriod(account: widget.account, team: widget.team);
   Future<void> _load({bool next = false, bool all = false}) async {
     if (period.busy || !mounted) return;
     setState(() {
@@ -81,36 +65,49 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
       while (all && period.more) {
         await period.load(next: true);
       }
-      final entries = period.entries;
       num running = period.opening;
-      final rows = <_LedgerRow>[];
-      for (final entry in entries) {
-        final debit = (entry['debit'] as num?) ?? 0;
-        final credit = (entry['credit'] as num?) ?? 0;
-        running += debit - credit;
-        rows.add(
-          _LedgerRow(
-            postingDate: (entry['posting_date'] as String?) ?? '—',
-            voucherType: (entry['voucher_type'] as String?) ?? '—',
-            voucherNo: (entry['voucher_no'] as String?) ?? '—',
-            debit: debit,
-            credit: credit,
-            runningBalance: running,
-            against: entry['against'] as String?,
-            remarks: entry['remarks'] as String?,
-          ),
-        );
+      final rows = <(Map<String, dynamic>, num)>[];
+      for (final entry in period.entries) {
+        running +=
+            ((entry['debit'] as num?) ?? 0) - ((entry['credit'] as num?) ?? 0);
+        rows.add((entry, running));
       }
 
       if (!mounted) return;
       // Newest first for display — computed the running balance oldest-
       // first above (so each row's balance is correct), then flip once.
       setState(() => _rows = rows.reversed.toList());
+      unawaited(_describe());
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = 'تعذر جلب كشف الحساب: $e');
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// The names behind the codes. The statement stands without them, so a
+  /// failure is left for the next refresh.
+  Future<void> _describe() async {
+    final missing = {
+      for (final (entry, _) in _rows) '${entry['voucher_no']}',
+    }.where((v) => !_info.containsKey(v)).toList();
+    try {
+      // In parts, to keep each request's address short.
+      for (var i = 0; i < missing.length; i += 40) {
+        final found = await ErpService.callMethod(
+          '/api/method/red_app.mobile_ledger.describe',
+          params: {
+            'account': widget.account,
+            'vouchers': jsonEncode(missing.skip(i).take(40).toList()),
+            'team': widget.team ? 1 : 0,
+          },
+        );
+        if (!mounted) return;
+        setState(() => _info.addAll(found.cast()));
+      }
+    } catch (_) {
+      // See above.
     }
   }
 
@@ -200,120 +197,21 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                         ),
                       )
                     else
-                      ..._rows.map((row) {
-                        final isIn = row.debit > 0;
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          child: Material(
-                            color: AppColors.white,
-                            borderRadius: BorderRadius.circular(AppRadius.card),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(
-                                AppRadius.card,
-                              ),
-                              onTap: widget.team || row.voucherType == '—'
-                                  ? null
-                                  : () => context.push(
-                                      documentDetailRoute(
-                                        row.voucherType,
-                                        row.voucherNo,
-                                      ),
-                                    ),
-                              child: Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 34,
-                                      height: 34,
-                                      decoration: BoxDecoration(
-                                        color:
-                                            (isIn
-                                                    ? AppColors.success
-                                                    : AppColors.danger)
-                                                .withValues(alpha: 0.12),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Icon(
-                                        isIn
-                                            ? Icons.arrow_downward_rounded
-                                            : Icons.arrow_upward_rounded,
-                                        size: 18,
-                                        color: isIn
-                                            ? AppColors.success
-                                            : AppColors.danger,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            '${row.voucherType} — ${row.voucherNo}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                              fontSize: 13,
-                                            ),
-                                          ),
-                                          if ((row.against ?? row.remarks) !=
-                                              null) ...[
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              (row.against ?? row.remarks)!,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                color: AppColors.midGray,
-                                                fontSize: 11.5,
-                                              ),
-                                            ),
-                                          ],
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            row.postingDate,
-                                            style: const TextStyle(
-                                              color: AppColors.midGray,
-                                              fontSize: 11,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.end,
-                                      children: [
-                                        Text(
-                                          '${isIn ? '+' : '-'}${(isIn ? row.debit : row.credit).toStringAsFixed(2)}',
-                                          style: TextStyle(
-                                            color: isIn
-                                                ? AppColors.success
-                                                : AppColors.danger,
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 13.5,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          'الرصيد: ${row.runningBalance.toStringAsFixed(2)}',
-                                          style: const TextStyle(
-                                            color: AppColors.midGray,
-                                            fontSize: 10.5,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
+                      for (final (entry, balance) in _rows)
+                        LedgerTile(
+                          key: ValueKey(entry['name']),
+                          entry: entry,
+                          balance: balance,
+                          info: _info['${entry['voucher_no']}'],
+                          onOpen: widget.team || entry['voucher_no'] == null
+                              ? null
+                              : () => context.push(
+                                  documentDetailRoute(
+                                    '${entry['voucher_type']}',
+                                    '${entry['voucher_no']}',
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
+                        ),
                   ],
                 ),
               ),
