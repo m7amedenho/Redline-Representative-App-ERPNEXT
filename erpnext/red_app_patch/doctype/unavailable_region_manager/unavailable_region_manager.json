@@ -1,0 +1,47 @@
+{
+ "actions": [],
+ "creation": "2026-12-27 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "user",
+  "from_date",
+  "to_date"
+ ],
+ "fields": [
+  {
+   "fieldname": "user",
+   "label": "مدير المنطقة",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "from_date",
+   "label": "من يوم",
+   "fieldtype": "Date",
+   "reqd": 1,
+   "in_list_view": 1,
+   "default": "Today"
+  },
+  {
+   "fieldname": "to_date",
+   "label": "إلى يوم (فارغ = لحين الإلغاء)",
+   "fieldtype": "Date",
+   "in_list_view": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-27 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Red App",
+ "name": "Unavailable Region Manager",
+ "owner": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1,
+ "permissions": []
+}

@@ -1,0 +1,172 @@
+{
+ "actions": [],
+ "creation": "2026-12-27 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "late_section",
+  "enabled",
+  "days_after_delivery",
+  "repeat_every_days",
+  "send_hour",
+  "cb1",
+  "notify_rep",
+  "notify_region_manager",
+  "notify_accounts",
+  "notify_general_manager",
+  "text_section",
+  "title",
+  "message",
+  "manager_section",
+  "escalate_enabled",
+  "manager_wait_hours",
+  "unavailable_managers"
+ ],
+ "fields": [
+  {
+   "fieldname": "late_section",
+   "label": "تحذير الطلبيات المتأخرة",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "enabled",
+   "label": "تشغيل التحذير",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "days_after_delivery",
+   "label": "عدد الأيام بعد تاريخ الاستلام",
+   "fieldtype": "Int",
+   "default": "2",
+   "description": "يبدأ التحذير بعد هذا العدد من الأيام إذا لم تُسلَّم الطلبية بالكامل."
+  },
+  {
+   "fieldname": "repeat_every_days",
+   "label": "تكرار التحذير كل (يوم)",
+   "fieldtype": "Int",
+   "default": "1",
+   "description": "0 = تحذير مرة واحدة فقط."
+  },
+  {
+   "fieldname": "send_hour",
+   "label": "وقت الإرسال (الساعة من 0 إلى 23)",
+   "fieldtype": "Int",
+   "default": "9"
+  },
+  {
+   "fieldname": "cb1",
+   "label": null,
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "notify_rep",
+   "label": "المندوب صاحب الطلبية",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "notify_region_manager",
+   "label": "مدير المنطقة",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "notify_accounts",
+   "label": "مدير الحسابات",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "notify_general_manager",
+   "label": "مدير الشركة",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "text_section",
+   "label": "نص التحذير",
+   "fieldtype": "Section Break",
+   "description": "يمكن استخدام: {order} رقم الطلبية، {customer} العميل، {rep} المندوب، {date} تاريخ الاستلام، {days} عدد أيام التأخير."
+  },
+  {
+   "fieldname": "title",
+   "label": "العنوان",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "default": "⚠️ تحذير: الطلبية {order} متأخرة {days} يوم"
+  },
+  {
+   "fieldname": "message",
+   "label": "الرسالة",
+   "fieldtype": "Small Text",
+   "reqd": 1,
+   "default": "طلبية العميل {customer} مع المندوب {rep} كان تاريخ استلامها {date} ولم تُسلَّم حتى الآن. إذا لم تُسلَّم فسيتم إرجاع الطلبية."
+  },
+  {
+   "fieldname": "manager_section",
+   "label": "عند عدم وجود مدير المنطقة",
+   "fieldtype": "Section Break",
+   "description": "الطلبات المنتظرة لمدير المنطقة تنتقل إلى مدير الحسابات إذا كان المدير في الجدول التالي، أو في إجازة معتمدة، أو حسابه موقوف."
+  },
+  {
+   "fieldname": "escalate_enabled",
+   "label": "تحويل الموافقة إلى مدير الحسابات",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "manager_wait_hours",
+   "label": "تحويلها أيضًا إذا لم يرد خلال (ساعة)",
+   "fieldtype": "Int",
+   "default": "0",
+   "description": "0 = لا تُحوَّل بسبب التأخر في الرد."
+  },
+  {
+   "fieldname": "unavailable_managers",
+   "label": "مديرو المناطق غير المتاحين",
+   "fieldtype": "Table",
+   "options": "Unavailable Region Manager"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-27 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Red App",
+ "name": "Order Follow Up Settings",
+ "owner": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "issingle": 1,
+ "track_changes": 1,
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "WF - General Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "WF - Accounts Manager",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "print": 1,
+   "email": 1,
+   "share": 0
+  }
+ ]
+}
