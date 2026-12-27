@@ -136,6 +136,18 @@ class _CustomerCardState extends State<_CustomerCard> {
             ),
             _line('رقم الوصل', visit['receipt_number']),
             _line('ملاحظات', visit['notes']),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: () => _go(
+                  (page) => page.push(
+                    '/document/${Uri.encodeComponent('Customer Visit')}'
+                    '/${Uri.encodeComponent(visit['name'] as String)}',
+                  ),
+                ),
+                child: const Text('تفاصيل الزيارة والتحصيل'),
+              ),
+            ),
             const Divider(height: 24),
           ],
           if (_error != null)

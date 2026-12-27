@@ -26,6 +26,7 @@ import '../utils/display_name.dart';
 import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
 import '../widgets/attachment_preview_strip.dart';
+import '../widgets/visit_details.dart';
 import 'treasury_screen.dart';
 
 /// Route path for [DocumentDetailScreen] — doctype/name are URL-encoded
@@ -61,6 +62,8 @@ class DocumentDetailScreen extends StatefulWidget {
 }
 
 class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
+  bool get _isVisit => widget.doctype == 'Customer Visit';
+
   Map<String, dynamic>? _doc;
   Map<String, dynamic> _itemTracking = {};
   bool _loadingDoc = true;
@@ -1677,7 +1680,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.lightGray,
-      appBar: AppBar(title: Text(widget.doctype)),
+      appBar: AppBar(title: Text(_isVisit ? 'تفاصيل الزيارة' : widget.doctype)),
       body: SafeArea(
         child: _loadingDoc
             ? const LoadingIndicator()
@@ -1745,6 +1748,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         _workflowStates.isNotEmpty &&
         doc['workflow_state'] == _workflowStates.first;
     final isWaitingOnSomeoneElse =
+        !_isVisit &&
         docstatus == 0 &&
         _transitions.isEmpty &&
         !_loadingTransitions &&
@@ -1778,27 +1782,29 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                         ),
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: status.color.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        status.label,
-                        style: TextStyle(
-                          color: status.color,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
+                    // A visit is never submitted: "draft" would mislead.
+                    if (!_isVisit)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: status.color.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          status.label,
+                          style: TextStyle(
+                            color: status.color,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
-                if (subtitle != null) ...[
+                if (subtitle != null && !_isVisit) ...[
                   const SizedBox(height: 6),
                   Text(
                     'العميل: $subtitle',
@@ -1888,6 +1894,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
               ],
             ),
           ),
+          if (_isVisit) VisitDetails(doc: doc),
           ?_buildItemsSection(doc),
           ?_buildTotalsSection(doc),
           ?_buildIssueDetailsSection(doc),
@@ -2147,9 +2154,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           ),
           const SizedBox(height: 8),
           if (_loadingComments)
-            Center(
-              child: CircularProgressIndicator(color: AppColors.accent),
-            )
+            Center(child: CircularProgressIndicator(color: AppColors.accent))
           else if (_comments.isEmpty)
             Container(
               padding: const EdgeInsets.all(20),
