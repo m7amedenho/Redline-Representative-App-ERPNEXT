@@ -44,7 +44,7 @@ class _StaffOrderScreenState extends State<StaffOrderScreen> {
         _received = _find(data.received);
         _given = _find(data.given);
         if (_received == null && _given == null) {
-          _error = 'الأمر ده مش موجود أو مابقاش مبعوت لك.';
+          _error = 'هذا الأمر غير موجود أو لم يعد موجّهًا إليك.';
         }
       });
       if (_received case final Json order when !isSeen(order)) {
@@ -199,7 +199,7 @@ class StaffOrderView extends StatelessWidget {
         if (given) ...[
           _card([
             Text(
-              'شافها ${people.where(isSeen).length} من ${people.length}',
+              'شاهده ${people.where(isSeen).length} من ${people.length}',
               style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
             ),
             for (final p in ordered)
@@ -215,7 +215,7 @@ class StaffOrderView extends StatelessWidget {
                 title: Text('${p['label']}'),
                 subtitle: Text(
                   isSeen(p)
-                      ? 'شافها ${shortTime(p['last_seen'])}'
+                      ? 'شاهده في ${shortTime(p['last_seen'])}'
                       : '${p['status'] ?? ''}',
                 ),
               ),

@@ -4,7 +4,7 @@ frappe.ui.form.on("Staff Order", {
 	},
 	refresh(frm) {
 		const mine = (frm.doc.recipients || []).find((r) => r.user === frappe.session.user);
-		if (!frm.is_new() && mine && mine.last_sent && mine.status !== "شافها") {
+		if (!frm.is_new() && mine && mine.last_sent && mine.status !== "تمت المشاهدة") {
 			frappe.xcall("red_app.staff_orders.seen", { name: frm.doc.name }).then(() => frm.reload_doc());
 		}
 		if (!frm.perm[0]?.write) return;
@@ -30,8 +30,8 @@ frappe.ui.form.on("Staff Order", {
 			if (added.length) frm.dirty();
 			frappe.show_alert({
 				message: added.length
-					? `تمت إضافة ${added.length}، امسح اللي مش عاوزه يوصله الأمر`
-					: "كل المستخدمين موجودين بالفعل",
+					? `تمت إضافة ${added.length} من المستخدمين، ويمكنك حذف من لا ترغب في إرسال الأمر إليه`
+					: "جميع المستخدمين مضافون بالفعل",
 				indicator: added.length ? "green" : "blue",
 			});
 		});

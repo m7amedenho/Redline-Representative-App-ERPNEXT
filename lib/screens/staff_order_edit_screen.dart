@@ -103,7 +103,7 @@ class _StaffOrderEditScreenState extends State<StaffOrderEditScreen> {
     final picked = await showTimePicker(
       context: context,
       initialTime: const TimeOfDay(hour: 9, minute: 0),
-      helpText: 'الساعة اللي يتبعت فيها',
+      helpText: 'وقت الإرسال',
     );
     if (picked == null || !mounted) return;
     setState(
@@ -127,10 +127,11 @@ class _StaffOrderEditScreenState extends State<StaffOrderEditScreen> {
   }
 
   String? _problem() {
-    if (_title.text.trim().isEmpty) return 'اكتب عنوان الأمر';
-    if (_message.text.trim().isEmpty) return 'اكتب نص الأمر';
-    if (_chosen.isEmpty) return 'اختار مين هيوصله الأمر';
-    if (_repeat && _times.isEmpty) return 'حدد ساعة واحدة على الأقل للتكرار';
+    if (_title.text.trim().isEmpty) return 'يرجى كتابة عنوان الأمر';
+    if (_message.text.trim().isEmpty) return 'يرجى كتابة نص الأمر';
+    if (_chosen.isEmpty) return 'يرجى تحديد مستلمي الأمر';
+    if (_repeat && _times.isEmpty)
+      return 'يجب تحديد وقت واحد على الأقل للتكرار';
     return null;
   }
 
@@ -156,7 +157,7 @@ class _StaffOrderEditScreenState extends State<StaffOrderEditScreen> {
         'until_date': _until,
       });
       if (!mounted) return;
-      _say(widget.order == null ? 'اتبعت الأمر' : 'اتحفظ التعديل');
+      _say(widget.order == null ? 'تم إرسال الأمر' : 'تم حفظ التعديل');
       context.pop();
     } catch (e) {
       if (!mounted) return;
@@ -221,7 +222,7 @@ class _StaffOrderEditScreenState extends State<StaffOrderEditScreen> {
                   decoration: const InputDecoration(labelText: 'نص الأمر'),
                 ),
               ]),
-              _card('هيوصل لمين (${_chosen.length})', [
+              _card('المستلمون (${_chosen.length})', [
                 if (_peopleError != null) ...[
                   Text(
                     _peopleError!,
@@ -234,7 +235,7 @@ class _StaffOrderEditScreenState extends State<StaffOrderEditScreen> {
                 ] else if (people == null)
                   const Center(child: CircularProgressIndicator())
                 else if (people.isEmpty)
-                  const Text('مفيش حد تقدر تبعت له دلوقتي')
+                  const Text('لا يوجد مستخدمون يمكنك الإرسال إليهم حاليًا')
                 else
                   PeoplePicker(
                     people: people,
@@ -251,13 +252,13 @@ class _StaffOrderEditScreenState extends State<StaffOrderEditScreen> {
                   title: const Text('أمر متكرر'),
                   subtitle: Text(
                     editing
-                        ? 'لو غيّرت العنوان أو النص هيتبعت لهم كلهم من جديد'
-                        : 'في الحالتين بيتبعت لهم أول ما تحفظ',
+                        ? 'عند تغيير العنوان أو النص يُعاد إرسال الأمر إلى الجميع'
+                        : 'يُرسَل الأمر فور الحفظ في جميع الأحوال',
                   ),
                 ),
                 if (_repeat) ...[
                   const SizedBox(height: 8),
-                  const Text('الساعات في اليوم'),
+                  const Text('أوقات الإرسال اليومية'),
                   Wrap(
                     spacing: 8,
                     children: [
@@ -268,7 +269,7 @@ class _StaffOrderEditScreenState extends State<StaffOrderEditScreen> {
                         ),
                       ActionChip(
                         avatar: const Icon(Icons.add_rounded, size: 18),
-                        label: const Text('ساعة'),
+                        label: const Text('إضافة وقت'),
                         onPressed: _addTime,
                       ),
                     ],
@@ -289,13 +290,13 @@ class _StaffOrderEditScreenState extends State<StaffOrderEditScreen> {
                         icon: const Icon(Icons.remove_circle_outline_rounded),
                       ),
                       IconButton(
-                        tooltip: 'أكتر',
+                        tooltip: 'أكثر',
                         onPressed: () => setState(() => _every++),
                         icon: const Icon(Icons.add_circle_outline_rounded),
                       ),
                     ],
                   ),
-                  const Text('أيام معينة (سيبها فاضية لأي يوم)'),
+                  const Text('أيام محددة (اتركها دون تحديد لأي يوم)'),
                   Wrap(
                     spacing: 8,
                     children: [
@@ -314,13 +315,13 @@ class _StaffOrderEditScreenState extends State<StaffOrderEditScreen> {
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.event_rounded),
                     title: Text(
-                      _until == null ? 'مستمر لحد ما توقفه' : 'لحد $_until',
+                      _until == null ? 'مستمر حتى إيقافه' : 'حتى $_until',
                     ),
                     onTap: _pickUntil,
                     trailing: _until == null
                         ? null
                         : IconButton(
-                            tooltip: 'من غير نهاية',
+                            tooltip: 'بدون تاريخ نهاية',
                             onPressed: () => setState(() => _until = null),
                             icon: const Icon(Icons.close_rounded),
                           ),

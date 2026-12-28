@@ -85,7 +85,7 @@ class StaffOrderCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(
                   given
-                      ? 'شافها $seen من ${people.length}، ${order['schedule'] ?? ''}'
+                      ? 'شاهده $seen من ${people.length}، ${order['schedule'] ?? ''}'
                       : 'من ${order['sender_name'] ?? ''}، ${shortTime(order['last_sent'])}',
                   style: TextStyle(fontSize: 11.5, color: soft),
                 ),

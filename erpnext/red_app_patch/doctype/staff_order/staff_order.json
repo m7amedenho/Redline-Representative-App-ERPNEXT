@@ -60,11 +60,11 @@
    "fieldtype": "Check",
    "default": "1",
    "in_standard_filter": 1,
-   "description": "شيل العلامة عشان توقف الأمر وتكراره."
+   "description": "أزل العلامة لإيقاف الأمر وتكراره."
   },
   {
    "fieldname": "sender_name",
-   "label": "من",
+   "label": "المُرسِل",
    "fieldtype": "Data",
    "in_list_view": 1,
    "read_only": 1,
@@ -72,7 +72,7 @@
   },
   {
    "fieldname": "seen_summary",
-   "label": "شافها",
+   "label": "عدد المشاهدات",
    "fieldtype": "Data",
    "in_list_view": 1,
    "read_only": 1,
@@ -88,9 +88,9 @@
   },
   {
    "fieldname": "people_section",
-   "label": "هيوصل لمين",
+   "label": "المستلمون",
    "fieldtype": "Section Break",
-   "description": "بيتبعت لهم كلهم أول ما تحفظ. زرار «جلب المستخدمين» بينزّل كل المستخدمين المفعّلين اللي تقدر تبعت لهم، وامسح اللي مش عاوزه."
+   "description": "يُرسَل الأمر إلى جميع المستلمين فور الحفظ. يضيف زر «جلب المستخدمين» جميع المستخدمين المفعّلين ضمن نطاق صلاحيتك، ويمكنك حذف من لا ترغب في إرسال الأمر إليه."
   },
   {
    "fieldname": "recipients",
@@ -113,24 +113,24 @@
   },
   {
    "fieldname": "every_days",
-   "label": "يتكرر كل (يوم)",
+   "label": "التكرار كل (يوم)",
    "fieldtype": "Int",
    "default": "1",
-   "description": "1 = كل يوم، 2 = يوم ويوم.",
+   "description": "1 = يوميًا، 2 = يومًا بعد يوم.",
    "depends_on": "eval:doc.repeat"
   },
   {
    "fieldname": "start_date",
-   "label": "من يوم",
+   "label": "تاريخ البداية",
    "fieldtype": "Date",
    "default": "Today",
    "depends_on": "eval:doc.repeat"
   },
   {
    "fieldname": "until_date",
-   "label": "لحد يوم",
+   "label": "تاريخ النهاية",
    "fieldtype": "Date",
-   "description": "سيبه فاضي لو مستمر لحد ما توقفه.",
+   "description": "اتركه فارغًا ليستمر التكرار حتى إيقاف الأمر.",
    "depends_on": "eval:doc.repeat"
   },
   {
@@ -140,17 +140,17 @@
   },
   {
    "fieldname": "times",
-   "label": "الساعات في اليوم",
+   "label": "أوقات الإرسال اليومية",
    "fieldtype": "Table",
    "options": "Staff Order Time",
-   "description": "كل ساعة هنا بيتبعت فيها الأمر: مثلًا مرة الصبح ومرة بالليل.",
+   "description": "يُرسَل الأمر في كل وقت مضاف هنا، مثل مرة صباحًا ومرة مساءً.",
    "depends_on": "eval:doc.repeat"
   },
   {
    "fieldname": "days_section",
    "label": "أيام محددة من الأسبوع",
    "fieldtype": "Section Break",
-   "description": "سيبها كلها فاضية لو عاوزه في أي يوم.",
+   "description": "اتركها جميعًا دون تحديد ليُرسَل الأمر في أي يوم.",
    "depends_on": "eval:doc.repeat"
   },
   {
@@ -230,7 +230,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-28 13:00:00.000000",
+ "modified": "2026-12-28 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Red App",
  "name": "Staff Order",

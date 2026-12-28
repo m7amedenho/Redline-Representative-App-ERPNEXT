@@ -59,23 +59,23 @@ void main() {
     final send = find.byType(ElevatedButton);
     await tester.tap(send);
     await tester.pumpAndSettle();
-    expect(find.text('اكتب عنوان الأمر'), findsOneWidget);
+    expect(find.text('يرجى كتابة عنوان الأمر'), findsOneWidget);
     expect(sent, isEmpty);
 
     await tester.enterText(find.byType(TextField).at(0), 'جرد');
     await tester.enterText(find.byType(TextField).at(1), 'ابعت الجرد');
     await tester.tap(find.text('الكل (3)'));
     await tester.pump();
-    expect(find.text('هيوصل لمين (3)'), findsOneWidget);
+    expect(find.text('المستلمون (3)'), findsOneWidget);
     await tester.tap(find.text('المكتب'));
     await tester.pump();
-    expect(find.text('هيوصل لمين (2)'), findsOneWidget);
+    expect(find.text('المستلمون (2)'), findsOneWidget);
 
     await tester.tap(find.text('أمر متكرر'));
     await tester.pumpAndSettle();
     await tester.tap(send);
     await tester.pumpAndSettle();
-    expect(find.text('حدد ساعة واحدة على الأقل للتكرار'), findsOneWidget);
+    expect(find.text('يجب تحديد وقت واحد على الأقل للتكرار'), findsOneWidget);
     await tester.tap(find.text('أمر متكرر'));
     await tester.pumpAndSettle();
     await tester.tap(send);
@@ -99,16 +99,16 @@ void main() {
       'schedule': 'كل يوم الساعة 9:00 ص',
       'people': [
         {'label': 'أحمد', 'seen': true, 'last_seen': '2026-12-28 10:15:00.123'},
-        {'label': 'هاني', 'seen': false, 'status': 'لسه ماشافهاش'},
+        {'label': 'هاني', 'seen': false, 'status': 'لم يُشاهَد بعد'},
       ],
     };
     await _pump(
       tester,
       Scaffold(body: StaffOrderView(order: order, given: true)),
     );
-    expect(find.text('شافها 1 من 2'), findsOneWidget);
-    expect(find.text('شافها 2026-12-28 10:15'), findsOneWidget);
-    expect(find.text('لسه ماشافهاش'), findsOneWidget);
+    expect(find.text('شاهده 1 من 2'), findsOneWidget);
+    expect(find.text('شاهده في 2026-12-28 10:15'), findsOneWidget);
+    expect(find.text('لم يُشاهَد بعد'), findsOneWidget);
 
     await _pump(
       tester,

@@ -15,7 +15,7 @@ from frappe.utils import cint, get_datetime, getdate, now_datetime
 DOCTYPE, ROW = "Staff Order", "Staff Order Recipient"
 EVERYBODY = {"WF - General Manager", "WF - Accounts Manager", "System Manager"}
 REGION = {"WF - Region Manager", "Region Manager"}
-WAITING, UNSEEN, SEEN = "لم يُرسل بعد", "لسه ماشافهاش", "شافها"
+WAITING, UNSEEN, SEEN = "لم يُرسل بعد", "لم يُشاهَد بعد", "تمت المشاهدة"
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")  # as date.weekday()
 DAY_LABELS = {"sat": "السبت", "sun": "الأحد", "mon": "الاثنين", "tue": "الثلاثاء", "wed": "الأربعاء",
               "thu": "الخميس", "fri": "الجمعة"}
@@ -127,9 +127,9 @@ def validate(doc):
     old = doc.get_doc_before_save()
     doc.title, doc.message = (doc.title or "").strip(), (doc.message or "").strip()
     if not doc.title or not doc.message:
-        frappe.throw("اكتب عنوان الأمر ونصه")
+        frappe.throw("يرجى كتابة عنوان الأمر ونصه")
     if not doc.recipients:
-        frappe.throw("اختار مين هيوصله الأمر")
+        frappe.throw("يرجى تحديد مستلمي الأمر")
     before = {row.user: row for row in old.recipients} if old else {}
     choices, seen_users = None, set()
     for row in doc.recipients:
@@ -141,7 +141,7 @@ def validate(doc):
             if choices is None:
                 choices = {p["user"]: p["label"] for p in allowed()}
             if row.user not in choices:
-                frappe.throw(f"{row.full_name or row.user}: الحساب موقوف أو خارج الناس اللي تقدر تبعت لهم",
+                frappe.throw(f"{row.full_name or row.user}: الحساب موقوف أو خارج نطاق صلاحيتك",
                              frappe.PermissionError)
             row.full_name = choices[row.user]
         # What happened to the order is only ever written by send() and seen(), so a form opened
@@ -153,15 +153,15 @@ def validate(doc):
                 row.set(field, WAITING if field == "status" else 0 if field == "sent_count" else None)
     if doc.repeat:
         if not doc.times:
-            frappe.throw("حدد ساعة واحدة على الأقل للأمر المتكرر")
+            frappe.throw("يجب تحديد ساعة واحدة على الأقل للأمر المتكرر")
         try:
             minutes = _minutes(doc)
         except ValueError:
-            frappe.throw("راجع الساعات، في ساعة مكتوبة غلط")
+            frappe.throw("إحدى الساعات المدخلة غير صحيحة")
         if len(minutes) != len(doc.times):
-            frappe.throw("في ساعة مكررة")
+            frappe.throw("توجد ساعة مكررة")
         if cint(doc.every_days) < 1:
-            frappe.throw("«يتكرر كل كام يوم» لازم يكون 1 أو أكتر")
+            frappe.throw("يجب أن تكون قيمة «التكرار كل (يوم)» 1 أو أكثر")
         doc.start_date = doc.start_date or now_datetime().date()
         if doc.until_date and getdate(doc.until_date) < getdate(doc.start_date):
             frappe.throw("تاريخ النهاية قبل تاريخ البداية")
@@ -278,7 +278,7 @@ def seen(name):
     row = frappe.db.get_value(ROW, {"parent": name, "parenttype": DOCTYPE, "user": user},
                               ["name", "status", "first_seen", "last_sent"], as_dict=True)
     if not row or not row.last_sent:
-        frappe.throw("الأمر ده مش مبعوت لك", frappe.PermissionError)
+        frappe.throw("هذا الأمر غير موجّه إليك", frappe.PermissionError)
     if row.status != SEEN:
         now = now_datetime()
         frappe.db.set_value(ROW, row.name, {"status": SEEN, "first_seen": row.first_seen or now, "last_seen": now},

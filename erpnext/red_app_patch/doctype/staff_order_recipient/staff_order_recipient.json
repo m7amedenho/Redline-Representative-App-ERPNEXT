@@ -35,7 +35,7 @@
    "fieldname": "status",
    "label": "الحالة",
    "fieldtype": "Select",
-   "options": "\nلم يُرسل بعد\nلسه ماشافهاش\nشافها",
+   "options": "\nلم يُرسل بعد\nلم يُشاهَد بعد\nتمت المشاهدة",
    "in_list_view": 1,
    "columns": 2,
    "read_only": 1,
@@ -43,7 +43,7 @@
   },
   {
    "fieldname": "last_seen",
-   "label": "شافها امتى",
+   "label": "وقت المشاهدة",
    "fieldtype": "Datetime",
    "in_list_view": 1,
    "columns": 2,
@@ -61,7 +61,7 @@
   },
   {
    "fieldname": "first_seen",
-   "label": "أول مرة شافها",
+   "label": "أول مشاهدة",
    "fieldtype": "Datetime",
    "read_only": 1,
    "no_copy": 1
@@ -75,7 +75,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-28 12:00:00.000000",
+ "modified": "2026-12-28 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Red App",
  "name": "Staff Order Recipient",

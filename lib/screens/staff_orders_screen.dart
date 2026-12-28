@@ -97,8 +97,8 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
           title: const Text('الأوامر'),
           bottom: const TabBar(
             tabs: [
-              Tab(text: 'اللي بعتها'),
-              Tab(text: 'اللي وصلتني'),
+              Tab(text: 'المُرسَلة'),
+              Tab(text: 'الواردة'),
             ],
           ),
         ),
@@ -128,7 +128,7 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
               Padding(
                 padding: const EdgeInsets.all(24),
                 child: Text(
-                  given ? 'لسه مابعتش أوامر' : 'مفيش أوامر وصلتك',
+                  given ? 'لم ترسل أي أوامر بعد' : 'لا توجد أوامر واردة',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: AppColors.midGray),
                 ),
