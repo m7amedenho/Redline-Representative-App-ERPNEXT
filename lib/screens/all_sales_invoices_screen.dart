@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/arabic_search.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
@@ -20,8 +21,7 @@ class AllSalesInvoicesScreen extends StatefulWidget {
   const AllSalesInvoicesScreen({super.key});
 
   @override
-  State<AllSalesInvoicesScreen> createState() =>
-      _AllSalesInvoicesScreenState();
+  State<AllSalesInvoicesScreen> createState() => _AllSalesInvoicesScreenState();
 }
 
 class _AllSalesInvoicesScreenState extends State<AllSalesInvoicesScreen> {
@@ -127,7 +127,7 @@ class _AllSalesInvoicesScreenState extends State<AllSalesInvoicesScreen> {
         doc['customer'],
         doc['name'],
       ].whereType<String>().join(' ').toLowerCase();
-      return haystack.contains(_query.toLowerCase());
+      return arabicMatches(haystack, _query);
     }).toList();
   }
 

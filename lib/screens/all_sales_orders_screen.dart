@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/arabic_search.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
@@ -134,7 +135,7 @@ class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen> {
         doc['customer'],
         doc['name'],
       ].whereType<String>().join(' ').toLowerCase();
-      return haystack.contains(_query.toLowerCase());
+      return arabicMatches(haystack, _query);
     }).toList();
   }
 
@@ -176,7 +177,11 @@ class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen> {
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   children: [
-                    _filterChip(label: 'الكل', selected: _stateFilter == null, onTap: () => setState(() => _stateFilter = null)),
+                    _filterChip(
+                      label: 'الكل',
+                      selected: _stateFilter == null,
+                      onTap: () => setState(() => _stateFilter = null),
+                    ),
                     for (final state in _workflowStates) ...[
                       const SizedBox(width: 6),
                       _filterChip(
@@ -289,7 +294,9 @@ class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen> {
                                         vertical: 4,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: status.color.withValues(alpha: 0.12),
+                                        color: status.color.withValues(
+                                          alpha: 0.12,
+                                        ),
                                         borderRadius: BorderRadius.circular(20),
                                       ),
                                       child: Text(

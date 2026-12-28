@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/arabic_search.dart';
 import '../utils/print_draft.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/cache_service.dart';
@@ -278,15 +279,19 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
       title: 'اختر صنف',
       hintText: 'ابحث باسم الصنف...',
       search: (query) async {
-        final list = await ErpService.getList(
-          'Item',
-          filters: query.isEmpty
-              ? null
-              : [
-                  ['item_name', 'like', '%$query%'],
-                ],
-          fields: const ['name', 'item_name'],
-          limit: 20,
+        final list = await CacheService.getSearchListCached(
+          cacheDoctype: 'Item_master',
+          query: query,
+          fetch: () => ErpService.getList(
+            'Item',
+            filters: query.isEmpty
+                ? null
+                : [
+                    ['item_name', 'like', arabicLike(query)],
+                  ],
+            fields: const ['name', 'item_name'],
+            limit: 100,
+          ),
         );
         return list
             .map(
@@ -344,10 +349,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
       if (!SyncStatusService().isOnline) {
         await SyncEngine().enqueue(
           type: SyncJobType.materialRequestCreate,
-          payload: {
-            ...fields,
-            ErpService.localPrintKey: _printDraft(),
-          },
+          payload: {...fields, ErpService.localPrintKey: _printDraft()},
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -375,10 +377,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
       if (e is ErpException && e.isConnectivityFailure) {
         await SyncEngine().enqueue(
           type: SyncJobType.materialRequestCreate,
-          payload: {
-            ...fields,
-            ErpService.localPrintKey: _printDraft(),
-          },
+          payload: {...fields, ErpService.localPrintKey: _printDraft()},
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -450,10 +449,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
                     padding: const EdgeInsets.all(16),
                     child: Row(
                       children: [
-                        Icon(
-                          Icons.event_rounded,
-                          color: AppColors.accent,
-                        ),
+                        Icon(Icons.event_rounded, color: AppColors.accent),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(

@@ -28,9 +28,7 @@ class _StatementRow {
 }
 
 /// Customer account statement — `GET /api/resource/GL Entry` filtered by
-/// `party_type`/`party`, running balance computed client-side (debit
-/// increases what the customer owes, credit decreases it — standard
-/// receivable-account convention). Field names (`posting_date`, `debit`,
+/// `party_type`/`party`, newest first, each with the balance the server gives. Field names (`posting_date`, `debit`,
 /// `credit`, `voucher_type`, `voucher_no`, `is_cancelled`) are standard
 /// ERPNext accounting fields, NOT confirmed against this site's schema —
 /// see docs/API_INTEGRATION_NOTES.md "جولة عاشرة".
@@ -76,7 +74,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
   }
 
   late final period = LedgerPeriod(customer: widget.customer);
-  Future<void> _load({bool next = false, bool all = false}) async {
+  Future<void> _load({bool next = false}) async {
     if (period.busy || !mounted) return;
     setState(() {
       _loading = true;
@@ -84,27 +82,17 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
     });
     try {
       await period.load(next: next);
-      while (all && period.more) {
-        await period.load(next: true);
-      }
-      final list = period.entries;
-      num balance = period.opening;
-      final rows = <_StatementRow>[];
-      for (final entry in list) {
-        final debit = (entry['debit'] as num?) ?? 0;
-        final credit = (entry['credit'] as num?) ?? 0;
-        balance += debit - credit;
-        rows.add(
+      final rows = [
+        for (final entry in period.entries)
           _StatementRow(
             date: (entry['posting_date'] as String?) ?? '',
             voucherType: (entry['voucher_type'] as String?) ?? '',
             voucherNo: (entry['voucher_no'] as String?) ?? '',
-            debit: debit,
-            credit: credit,
-            balance: balance,
+            debit: (entry['debit'] as num?) ?? 0,
+            credit: (entry['credit'] as num?) ?? 0,
+            balance: entry['balance'] as num,
           ),
-        );
-      }
+      ];
 
       if (!mounted) return;
       setState(() {
@@ -140,6 +128,37 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
     }
   }
 
+  /// The printed statement reads oldest first, so it is loaded on its own.
+  Future<StatementData> _printRows(DateTime start, DateTime end) async {
+    final printed = LedgerPeriod(customer: widget.customer, newestFirst: false)
+      ..start = start
+      ..end = end;
+    await printed.load();
+    while (printed.more) {
+      await printed.load(next: true);
+    }
+    num balance = printed.opening;
+    return StatementData(
+      opening: printed.opening,
+      debit: printed.debit,
+      credit: printed.credit,
+      closing: printed.closing,
+      rows: [
+        for (final entry in printed.entries)
+          {
+            'date': entry['posting_date'] ?? '',
+            'voucherType': entry['voucher_type'] ?? '',
+            'voucherNo': entry['voucher_no'] ?? '',
+            'debit': entry['debit'] ?? 0,
+            'credit': entry['credit'] ?? 0,
+            'balance': balance +=
+                ((entry['debit'] as num?) ?? 0) -
+                ((entry['credit'] as num?) ?? 0),
+          },
+      ],
+    );
+  }
+
   Future<void> _exportPdf() async {
     if (_exportingPdf) return;
     setState(() => _exportingPdf = true);
@@ -149,29 +168,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
         customerLabel: widget.customerLabel,
         start: dayKey(period.start),
         end: dayKey(period.end),
-        loadRows: () async {
-          if (period.more) await _load(next: true, all: true);
-          if (_error != null || period.more) {
-            throw ErpException(_error ?? 'لم يكتمل تحميل الكشف، حاول مرة أخرى.');
-          }
-          return StatementData(
-            opening: period.opening,
-            debit: period.debit,
-            credit: period.credit,
-            closing: period.closing,
-            rows: [
-              for (final r in _rows)
-                {
-                  'date': r.date,
-                  'voucherType': r.voucherType,
-                  'voucherNo': r.voucherNo,
-                  'debit': r.debit,
-                  'credit': r.credit,
-                  'balance': r.balance,
-                },
-            ],
-          );
-        },
+        loadRows: () => _printRows(period.start, period.end),
       );
       if (!mounted) return;
       await Printing.sharePdf(

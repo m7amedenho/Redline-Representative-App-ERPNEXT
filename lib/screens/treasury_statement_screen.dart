@@ -12,12 +12,9 @@ import '../widgets/loading_indicator.dart';
 import 'document_detail_screen.dart';
 
 /// Full statement (كشف حساب) for one Treasury — every real GL Entry
-/// posted against its linked `account`, oldest first, with a running
-/// balance computed the standard way for an asset/cash account (balance
-/// increases with debit, decreases with credit — the same convention
-/// `erpnext.accounts.utils.get_balance_on` uses server-side, just derived
-/// here from the same real entries instead of a single opaque number, so
-/// the rep can see exactly what made up the balance).
+/// posted against its linked `account`, newest first, each with the balance
+/// after it as the server gives it, so the rep can see exactly what made up
+/// the balance.
 class TreasuryStatementScreen extends StatefulWidget {
   const TreasuryStatementScreen({
     super.key,
@@ -39,8 +36,7 @@ class TreasuryStatementScreen extends StatefulWidget {
 }
 
 class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
-  /// Newest first, each with the balance after it.
-  List<(Map<String, dynamic>, num)> _rows = [];
+  List<Map<String, dynamic>> _rows = [];
 
   /// Who and what is behind each voucher, by its number.
   final Map<String, Map<String, dynamic>> _info = {};
@@ -54,7 +50,7 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
   }
 
   late final period = LedgerPeriod(account: widget.account, team: widget.team);
-  Future<void> _load({bool next = false, bool all = false}) async {
+  Future<void> _load({bool next = false}) async {
     if (period.busy || !mounted) return;
     setState(() {
       _loading = true;
@@ -62,21 +58,8 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
     });
     try {
       await period.load(next: next);
-      while (all && period.more) {
-        await period.load(next: true);
-      }
-      num running = period.opening;
-      final rows = <(Map<String, dynamic>, num)>[];
-      for (final entry in period.entries) {
-        running +=
-            ((entry['debit'] as num?) ?? 0) - ((entry['credit'] as num?) ?? 0);
-        rows.add((entry, running));
-      }
-
       if (!mounted) return;
-      // Newest first for display — computed the running balance oldest-
-      // first above (so each row's balance is correct), then flip once.
-      setState(() => _rows = rows.reversed.toList());
+      setState(() => _rows = [...period.entries]);
       unawaited(_describe());
     } catch (e) {
       if (!mounted) return;
@@ -90,7 +73,7 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
   /// failure is left for the next refresh.
   Future<void> _describe() async {
     final missing = {
-      for (final (entry, _) in _rows) '${entry['voucher_no']}',
+      for (final entry in _rows) '${entry['voucher_no']}',
     }.where((v) => !_info.containsKey(v)).toList();
     try {
       // In parts, to keep each request's address short.
@@ -148,11 +131,6 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                   padding: const EdgeInsets.all(20),
                   children: [
                     LedgerFilters(period, _load),
-                    if (period.more)
-                      TextButton(
-                        onPressed: () => _load(next: true),
-                        child: const Text("تحميل المزيد من الحركات الأحدث"),
-                      ),
                     Container(
                       padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
@@ -197,11 +175,11 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                         ),
                       )
                     else
-                      for (final (entry, balance) in _rows)
+                      for (final entry in _rows)
                         LedgerTile(
                           key: ValueKey(entry['name']),
                           entry: entry,
-                          balance: balance,
+                          balance: entry['balance'] as num,
                           info: _info['${entry['voucher_no']}'],
                           onOpen: widget.team || entry['voucher_no'] == null
                               ? null
@@ -212,6 +190,11 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                                   ),
                                 ),
                         ),
+                    if (period.more)
+                      TextButton(
+                        onPressed: () => _load(next: true),
+                        child: const Text('تحميل المزيد من الحركات الأقدم'),
+                      ),
                   ],
                 ),
               ),

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../services/cache_service.dart';
+import '../utils/arabic_search.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/erp_service.dart';
 import '../services/location_capture_service.dart';
@@ -169,23 +171,29 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
       hintText: 'ابحث باسم العميل...',
       search: (query) async {
         final filters = <List<dynamic>>[
-          if (query.isNotEmpty) ['customer_name', 'like', '%$query%'],
+          if (query.isNotEmpty) ['customer_name', 'like', arabicLike(query)],
           if (territories.length == 1)
             ['territory', '=', territories.first]
           else if (territories.isNotEmpty)
             ['territory', 'in', territories],
         ];
-        final list = await ErpService.getList(
-          'Customer',
-          filters: filters.isEmpty ? null : filters,
-          fields: const [
-            'name',
-            'customer_name',
-            'territory',
-            'disabled',
-            'is_frozen',
-          ],
-          limit: 20,
+        final list = await CacheService.getSearchListCached(
+          cacheDoctype: 'Customer_master',
+          query: query,
+          searchFilter: (row) =>
+              territories.isEmpty || territories.contains(row['territory']),
+          fetch: () => ErpService.getList(
+            'Customer',
+            filters: filters.isEmpty ? null : filters,
+            fields: const [
+              'name',
+              'customer_name',
+              'territory',
+              'disabled',
+              'is_frozen',
+            ],
+            limit: 100,
+          ),
         );
         return list
             .map(

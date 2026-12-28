@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../services/cache_service.dart';
+import '../utils/arabic_search.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/erp_service.dart';
 import '../services/sync_engine.dart';
@@ -185,7 +187,7 @@ class _CreateIssueSheetState extends State<_CreateIssueSheet> {
           filters: query.isEmpty
               ? null
               : [
-                  ['name', 'like', '%$query%'],
+                  ['name', 'like', arabicLike(query)],
                 ],
           fields: const ['name'],
           limit: 30,
@@ -207,13 +209,18 @@ class _CreateIssueSheetState extends State<_CreateIssueSheet> {
       context: context,
       title: 'اختر العميل',
       search: (query) async {
-        final rows = await ErpService.getList(
-          'Customer',
-          filters: [
-            if (query.isNotEmpty) ['customer_name', 'like', '%$query%'],
-          ],
-          fields: const ['name', 'customer_name', 'disabled', 'is_frozen'],
-          limit: 30,
+        final rows = await CacheService.getSearchListCached(
+          cacheDoctype: 'Customer_master',
+          query: query,
+          fetch: () => ErpService.getList(
+            'Customer',
+            filters: [
+              if (query.isNotEmpty)
+                ['customer_name', 'like', arabicLike(query)],
+            ],
+            fields: const ['name', 'customer_name', 'disabled', 'is_frozen'],
+            limit: 100,
+          ),
         );
         return rows
             .map(

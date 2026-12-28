@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/arabic_search.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
@@ -256,15 +257,13 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       search: (query) async {
         final list = await CacheService.getSearchListCached(
           cacheDoctype: 'Vehicle Service Item_master',
-          searchFilter: (row) => row['name'].toString().toLowerCase().contains(
-            query.toLowerCase(),
-          ),
+          query: query,
           fetch: () => ErpService.getList(
             'Vehicle Service Item',
             filters: query.isEmpty
                 ? null
                 : [
-                    ['name', 'like', '%$query%'],
+                    ['name', 'like', arabicLike(query)],
                   ],
             fields: const ['name'],
             limit: 20,
@@ -394,9 +393,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       }
       if (job?.status == SyncJobStatus.failed.name) {
         // Rejected by the server: keep the form so the rep can fix it.
-        setState(
-          () => _error = job?.lastError ?? 'رفض السيرفر تسجيل المصروف.',
-        );
+        setState(() => _error = job?.lastError ?? 'رفض السيرفر تسجيل المصروف.');
         return false;
       }
       _lastSubmitWasQueued = true;

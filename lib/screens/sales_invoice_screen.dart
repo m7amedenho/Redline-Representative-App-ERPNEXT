@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/arabic_search.dart';
 import '../utils/print_draft.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/cache_service.dart';
@@ -279,7 +280,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       hintText: 'ابحث باسم العميل...',
       search: (query) async {
         final filters = <List<dynamic>>[
-          if (query.isNotEmpty) ['customer_name', 'like', '%$query%'],
+          if (query.isNotEmpty) ['customer_name', 'like', arabicLike(query)],
           if (territoryFilter != null)
             ['territory', '=', territoryFilter]
           else if (territories.length == 1)
@@ -290,6 +291,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
 
         final list = await CacheService.getSearchListCached(
           cacheDoctype: 'Customer_master',
+          query: query,
           fetch: () => ErpService.getList(
             'Customer',
             filters: filters.isEmpty ? null : filters,
@@ -300,20 +302,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
               'disabled',
               'is_frozen',
             ],
-            limit: 20,
+            limit: 100,
           ),
           searchFilter: (row) {
-            final name = (row['name'] ?? '').toString().toLowerCase();
-            final customerName = (row['customer_name'] ?? '')
-                .toString()
-                .toLowerCase();
             final terr = (row['territory'] ?? '').toString();
-            final q = query.toLowerCase();
-            if (q.isNotEmpty &&
-                !name.contains(q) &&
-                !customerName.contains(q)) {
-              return false;
-            }
             if (territoryFilter != null && terr != territoryFilter) {
               return false;
             }
@@ -592,25 +584,17 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       search: (query) async {
         final list = await CacheService.getSearchListCached(
           cacheDoctype: 'Item_master',
+          query: query,
           fetch: () => ErpService.getList(
             'Item',
             filters: query.isEmpty
                 ? null
                 : [
-                    ['item_name', 'like', '%$query%'],
+                    ['item_name', 'like', arabicLike(query)],
                   ],
             fields: const ['name', 'item_name'],
-            limit: 20,
+            limit: 100,
           ),
-          searchFilter: (row) {
-            final name = (row['name'] ?? '').toString().toLowerCase();
-            final itemName = (row['item_name'] ?? '').toString().toLowerCase();
-            final q = query.toLowerCase();
-            if (q.isNotEmpty && !name.contains(q) && !itemName.contains(q)) {
-              return false;
-            }
-            return true;
-          },
         );
         return list
             .map(
@@ -1006,29 +990,20 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       search: (query) async {
         final list = await CacheService.getSearchListCached(
           cacheDoctype: 'Warehouse_master',
+          query: query,
           fetch: () => ErpService.getList(
             'Warehouse',
             filters: [
               ['name', 'in', sellingWarehouses],
               ['disabled', '=', 0],
               ['is_group', '=', 0],
-              if (query.isNotEmpty) ['warehouse_name', 'like', '%$query%'],
+              if (query.isNotEmpty)
+                ['warehouse_name', 'like', arabicLike(query)],
             ],
             fields: const ['name', 'warehouse_name'],
             limit: 20,
           ),
-          searchFilter: (row) {
-            final name = (row['name'] ?? '').toString().toLowerCase();
-            if (!sellingWarehouses.contains(row['name'])) return false;
-            final wName = (row['warehouse_name'] ?? '')
-                .toString()
-                .toLowerCase();
-            final q = query.toLowerCase();
-            if (q.isNotEmpty && !name.contains(q) && !wName.contains(q)) {
-              return false;
-            }
-            return true;
-          },
+          searchFilter: (row) => sellingWarehouses.contains(row['name']),
         );
         return list
             .map(
@@ -1052,21 +1027,16 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       search: (query) async {
         final list = await CacheService.getSearchListCached(
           cacheDoctype: 'Price List_master',
+          query: query,
           fetch: () => ErpService.getList(
             'Price List',
             filters: [
               ['selling', '=', 1],
-              if (query.isNotEmpty) ['name', 'like', '%$query%'],
+              if (query.isNotEmpty) ['name', 'like', arabicLike(query)],
             ],
             fields: const ['name'],
             limit: 20,
           ),
-          searchFilter: (row) {
-            final name = (row['name'] ?? '').toString().toLowerCase();
-            final q = query.toLowerCase();
-            if (q.isNotEmpty && !name.contains(q)) return false;
-            return true;
-          },
         );
         return list
             .map(
@@ -1109,25 +1079,17 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       search: (query) async {
         final list = await CacheService.getSearchListCached(
           cacheDoctype: 'Payment Terms Template_master',
+          query: query,
           fetch: () => ErpService.getList(
             'Payment Terms Template',
             filters: query.isEmpty
                 ? null
                 : [
-                    ['template_name', 'like', '%$query%'],
+                    ['template_name', 'like', arabicLike(query)],
                   ],
             fields: const ['name', 'template_name'],
             limit: 20,
           ),
-          searchFilter: (row) {
-            final name = (row['name'] ?? '').toString().toLowerCase();
-            final tName = (row['template_name'] ?? '').toString().toLowerCase();
-            final q = query.toLowerCase();
-            if (q.isNotEmpty && !name.contains(q) && !tName.contains(q)) {
-              return false;
-            }
-            return true;
-          },
         );
         return list
             .map(
@@ -1187,24 +1149,16 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       search: (query) async {
         final list = await CacheService.getSearchListCached(
           cacheDoctype: 'Terms and Conditions_master',
+          query: query,
           fetch: () => ErpService.getList(
             'Terms and Conditions',
             filters: [
               ['selling', '=', 1],
-              if (query.isNotEmpty) ['title', 'like', '%$query%'],
+              if (query.isNotEmpty) ['title', 'like', arabicLike(query)],
             ],
             fields: const ['name', 'title'],
             limit: 20,
           ),
-          searchFilter: (row) {
-            final name = (row['name'] ?? '').toString().toLowerCase();
-            final title = (row['title'] ?? '').toString().toLowerCase();
-            final q = query.toLowerCase();
-            if (q.isNotEmpty && !name.contains(q) && !title.contains(q)) {
-              return false;
-            }
-            return true;
-          },
         );
         return list
             .map(
@@ -1444,7 +1398,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         final filters = <List<dynamic>>[
           ['docstatus', '=', 1],
           if (isOrder) ['billing_status', '!=', 'Fully Billed'],
-          if (query.isNotEmpty) ['customer_name', 'like', '%$query%'],
+          if (query.isNotEmpty) ['customer_name', 'like', arabicLike(query)],
         ];
         final list = await ErpService.getList(
           doctype,
@@ -1702,10 +1656,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       if (!SyncStatusService().isOnline) {
         await SyncEngine().enqueue(
           type: SyncJobType.salesInvoiceCreate,
-          payload: {
-            ...fields,
-            ErpService.localPrintKey: _printDraft(),
-          },
+          payload: {...fields, ErpService.localPrintKey: _printDraft()},
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -1779,10 +1730,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         }
         await SyncEngine().enqueue(
           type: SyncJobType.salesInvoiceCreate,
-          payload: {
-            ...capturedFields,
-            ErpService.localPrintKey: _printDraft(),
-          },
+          payload: {...capturedFields, ErpService.localPrintKey: _printDraft()},
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;

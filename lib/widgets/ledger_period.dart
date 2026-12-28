@@ -4,11 +4,20 @@ import '../services/erp_service.dart';
 String dayKey(DateTime d) => d.toIso8601String().substring(0, 10);
 
 class LedgerPeriod {
-  LedgerPeriod({this.customer, this.account, this.team = false});
+  LedgerPeriod({
+    this.customer,
+    this.account,
+    this.team = false,
+    this.newestFirst = true,
+  });
   final String? customer, account;
 
   /// A treasury of one of the manager's reps, not the user's own.
   final bool team;
+
+  /// Newest first for the screen, each row with the server's own `balance`.
+  /// Printing reads oldest first, and those rows carry no balance.
+  final bool newestFirst;
   DateTime end = DateUtils.dateOnly(DateTime.now());
   late DateTime start = DateTime(end.year, end.month);
   num opening = 0, debit = 0, credit = 0, closing = 0;
@@ -43,6 +52,7 @@ class LedgerPeriod {
             'customer': ?customer,
             'account': ?account,
             'offset': offset,
+            if (newestFirst) 'newest_first': 1,
           },
         );
       } on ErpException catch (e) {

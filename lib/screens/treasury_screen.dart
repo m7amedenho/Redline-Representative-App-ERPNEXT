@@ -1,3 +1,4 @@
+import '../utils/arabic_search.dart';
 import '../services/cache_service.dart';
 import 'dart:convert';
 
@@ -47,7 +48,6 @@ Future<List<TreasuryInfo>> fetchTreasuries({int limit = 50}) async {
   final list = await CacheService.getSearchListCached(
     cacheDoctype: 'Treasury_master',
     fetch: ErpService.fetchTreasuryList,
-    searchFilter: (_) => true,
   );
   return list
       .take(limit)
@@ -85,19 +85,19 @@ Future<TreasuryInfo?> pickTreasury(BuildContext context) async {
     context: context,
     title: 'اختر الخزنة',
     hintText: 'ابحث باسم الخزنة...',
-    search: (query) async => treasuries
-        .where((t) => query.isEmpty || t.treasuryName.contains(query))
-        .map(
-          (t) => PickedRecord(
-            name: t.name,
-            label: t.treasuryName,
-            subtitle: [
-              if (t.modeOfPayment != null) t.modeOfPayment!,
-              if (t.currency != null) t.currency!,
-            ].join(' · '),
-          ),
-        )
-        .toList(),
+    search: (query) async =>
+        arabicSearch(treasuries, query, (t) => t.treasuryName)
+            .map(
+              (t) => PickedRecord(
+                name: t.name,
+                label: t.treasuryName,
+                subtitle: [
+                  if (t.modeOfPayment != null) t.modeOfPayment!,
+                  if (t.currency != null) t.currency!,
+                ].join(' · '),
+              ),
+            )
+            .toList(),
   );
   if (result == null) return null;
   return byName[result.name];
@@ -225,9 +225,17 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.error_outline_rounded, color: AppColors.danger, size: 24),
+              const Icon(
+                Icons.error_outline_rounded,
+                color: AppColors.danger,
+                size: 24,
+              ),
               const SizedBox(height: 8),
-              Text(_error!, style: const TextStyle(color: AppColors.danger), textAlign: TextAlign.center),
+              Text(
+                _error!,
+                style: const TextStyle(color: AppColors.danger),
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: 12),
               TextButton(onPressed: _load, child: const Text('حاول مرة أخرى')),
             ],
@@ -291,84 +299,107 @@ class _TreasuryCard extends StatelessWidget {
                 extra: {'name': treasury.treasuryName, 'account': account},
               ),
         child: Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 10, offset: const Offset(0, 4)),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: AppColors.lightGray,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(Icons.account_balance_wallet_rounded, color: AppColors.black, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  treasury.treasuryName,
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  [
-                    if (treasury.treasuryType != null) treasury.treasuryType!,
-                    if (treasury.modeOfPayment != null) treasury.modeOfPayment!,
-                    if (treasury.currency != null) treasury.currency!,
-                  ].join(' · '),
-                  style: const TextStyle(color: AppColors.midGray, fontSize: 12),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  balance != null
-                      ? '${balance!.toStringAsFixed(2)} ${treasury.currency ?? ''}'
-                      : '—',
-                  style: const TextStyle(
-                    color: AppColors.black,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 15,
-                  ),
-                ),
-                if (treasury.account != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    treasury.account!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: AppColors.midGray, fontSize: 11.5),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: (active ? AppColors.success : AppColors.midGray).withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Text(
-              active ? 'نشطة' : 'غير نشطة',
-              style: TextStyle(
-                color: active ? AppColors.success : AppColors.midGray,
-                fontWeight: FontWeight.w700,
-                fontSize: 11,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(AppRadius.card),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: AppColors.lightGray,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(
+                  Icons.account_balance_wallet_rounded,
+                  color: AppColors.black,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      treasury.treasuryName,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      [
+                        if (treasury.treasuryType != null)
+                          treasury.treasuryType!,
+                        if (treasury.modeOfPayment != null)
+                          treasury.modeOfPayment!,
+                        if (treasury.currency != null) treasury.currency!,
+                      ].join(' · '),
+                      style: const TextStyle(
+                        color: AppColors.midGray,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      balance != null
+                          ? '${balance!.toStringAsFixed(2)} ${treasury.currency ?? ''}'
+                          : '—',
+                      style: const TextStyle(
+                        color: AppColors.black,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
+                    if (treasury.account != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        treasury.account!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.midGray,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: (active ? AppColors.success : AppColors.midGray)
+                      .withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  active ? 'نشطة' : 'غير نشطة',
+                  style: TextStyle(
+                    color: active ? AppColors.success : AppColors.midGray,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

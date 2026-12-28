@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/arabic_search.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
@@ -98,7 +99,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   void _onChanged(String query) {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 350), () => _search(query));
+    _debounce = Timer(const Duration(milliseconds: 150), () => _search(query));
   }
 
   /// المناطق المستخدمة فعليًا في الاستعلام: اختيار المستخدم اليدوي لو موجود،
@@ -134,31 +135,41 @@ class _CustomersScreenState extends State<CustomersScreen> {
   Future<void> _search(String query) async {
     final version = ++_searchVersion;
     setState(() {
-      _loading = true;
+      _loading = _results.isEmpty;
       _error = null;
     });
     try {
       final effectiveTerritories = _effectiveTerritories;
+      final everyone = query.trim().isEmpty && _selectedTerritories.isEmpty;
       final master = await CacheService.read('Customer_master', 'master');
       if (!mounted || version != _searchVersion) return;
       if (master != null) {
-        final q = query.trim().toLowerCase();
-        final rows = master.rows
-            .where(
-              (row) =>
-                  (effectiveTerritories.isEmpty ||
-                      effectiveTerritories.contains(row['territory'])) &&
-                  (row['customer_name'] ?? row['name'])
-                      .toString()
-                      .toLowerCase()
-                      .contains(q),
-            )
-            .toList();
-        _applyRows(rows, true);
+        final rows = arabicSearch(
+          master.rows.where(
+            (row) =>
+                effectiveTerritories.isEmpty ||
+                effectiveTerritories.contains(row['territory']),
+          ),
+          query,
+          (row) => '${row['customer_name'] ?? ''} ${row['name']}',
+        );
+        if (rows.isNotEmpty) {
+          _applyRows(rows, true);
+          // The whole list is refreshed once on opening; a search is then
+          // answered from it. The server is asked only for an unknown name.
+          if (!everyone) return;
+        } else {
+          setState(() {
+            _results = [];
+            _loading = true;
+          });
+        }
       }
       final result = await CacheService.getListStaleWhileRevalidate(
-        cacheDoctype: 'Customer_list',
-        cacheKey: '${effectiveTerritories.join(',')}|$query',
+        cacheDoctype: everyone ? 'Customer_master' : 'Customer_list',
+        cacheKey: everyone
+            ? 'master'
+            : '${effectiveTerritories.join(',')}|$query',
         // Paints instantly from the last cached copy — a weak connection
         // used to mean staring at a spinner for however long the live
         // call took to time out before anything showed up at all.
@@ -172,7 +183,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
           filters: [
             if (effectiveTerritories.isNotEmpty)
               ['territory', 'in', effectiveTerritories],
-            if (query.isNotEmpty) ['customer_name', 'like', '%$query%'],
+            if (query.trim().isNotEmpty)
+              ['customer_name', 'like', arabicLike(query)],
           ],
           fields: const [
             'name',
@@ -185,7 +197,14 @@ class _CustomersScreenState extends State<CustomersScreen> {
         ),
       );
       if (version == _searchVersion && (!result.fromCache || master == null)) {
-        _applyRows(result.rows, result.fromCache);
+        _applyRows(
+          arabicSearch(
+            result.rows,
+            query,
+            (row) => '${row['customer_name'] ?? ''} ${row['name']}',
+          ),
+          result.fromCache,
+        );
       }
     } catch (e) {
       if (!mounted || version != _searchVersion) return;
@@ -501,10 +520,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    Icons.badge_outlined,
-                    color: AppColors.accent,
-                  ),
+                  leading: Icon(Icons.badge_outlined, color: AppColors.accent),
                   title: const Text('تفاصيل / تعديل العميل'),
                   onTap: () {
                     Navigator.of(sheetContext).pop();

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../utils/arabic_search.dart';
 import '../services/erp_service.dart';
 
 class StockBalanceScreen extends StatefulWidget {
@@ -84,9 +85,10 @@ class _StockBalanceScreenState extends State<StockBalanceScreen> {
   Widget build(BuildContext context) {
     final rows = _rows
         .where(
-          (row) => '${row['item_name']} ${row['item_code']} ${row['warehouse']}'
-              .toLowerCase()
-              .contains(_query.toLowerCase()),
+          (row) => arabicMatches(
+            '${row['item_name']} ${row['item_code']} ${row['warehouse']}',
+            _query,
+          ),
         )
         .toList();
     return Scaffold(

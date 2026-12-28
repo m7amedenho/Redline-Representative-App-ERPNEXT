@@ -101,26 +101,30 @@ class _SearchPickerScreenState extends State<_SearchPickerScreen> {
   void _onChanged(String query) {
     _debounce?.cancel();
     _debounce = Timer(
-      const Duration(milliseconds: 350),
+      const Duration(milliseconds: 150),
       () => _runSearch(query),
     );
   }
 
+  /// A slow answer to an earlier text must not replace a newer one.
+  int _version = 0;
+
   Future<void> _runSearch(String query) async {
+    final version = ++_version;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final results = await widget.search(query);
-      if (!mounted) return;
+      if (!mounted || version != _version) return;
       setState(() {
         _results = results;
         _loading = false;
         _searchedOnce = true;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || version != _version) return;
       setState(() {
         _loading = false;
         _searchedOnce = true;

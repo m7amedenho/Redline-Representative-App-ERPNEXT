@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../local_db/app_database.dart';
+import '../utils/arabic_search.dart';
 import 'erp_service.dart';
 import 'auth_service.dart';
 
@@ -181,19 +182,41 @@ class CacheService {
     return defaults?.rows.firstOrNull?['price_list'] as String?;
   }
 
-  /// Search the last complete snapshot while prefetch updates it.
+  /// Search the last complete snapshot while prefetch updates it. [query] is
+  /// looked for in the row's name and title, whatever the Arabic spelling;
+  /// [searchFilter] holds any other condition. The server is asked only when
+  /// the snapshot has no match.
+  static const _titles = [
+    'customer_name',
+    'item_name',
+    'warehouse_name',
+    'template_name',
+    'title',
+    'name',
+  ];
+
   static Future<List<Map<String, dynamic>>> getSearchListCached({
     required String cacheDoctype,
     required Future<List<Map<String, dynamic>>> Function() fetch,
-    required bool Function(Map<String, dynamic> row) searchFilter,
+    String query = '',
+    bool Function(Map<String, dynamic> row)? searchFilter,
   }) async {
+    List<Map<String, dynamic>> search(Iterable<Map<String, dynamic>> rows) =>
+        arabicSearch(
+          rows,
+          query,
+          (row) => _titles.map((field) => row[field] ?? '').join(' '),
+        );
     final cached = await read(cacheDoctype, 'master');
     if (cached != null) {
-      final matches = cached.rows.where(searchFilter).toList();
+      final matches = search(
+        searchFilter == null ? cached.rows : cached.rows.where(searchFilter),
+      );
       if (matches.isNotEmpty) return matches;
     }
     try {
-      return await fetch();
+      // The server's own filter is looser, see [arabicLike].
+      return search(await fetch());
     } on ErpException catch (error) {
       if (!error.isConnectivityFailure || cached == null) rethrow;
       return [];

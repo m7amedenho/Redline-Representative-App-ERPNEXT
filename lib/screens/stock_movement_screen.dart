@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
+import '../services/cache_service.dart';
+import '../utils/arabic_search.dart';
 import '../services/auth_service.dart';
 import '../services/erp_service.dart';
 import '../services/print_service.dart';
@@ -407,15 +409,19 @@ class _StockMovementScreenState extends State<StockMovementScreen>
       context: context,
       title: 'اختر صنف',
       search: (query) async {
-        final list = await ErpService.getList(
-          'Item',
-          filters: query.isEmpty
-              ? null
-              : [
-                  ['item_name', 'like', '%$query%'],
-                ],
-          fields: const ['name', 'item_name'],
-          limit: 20,
+        final list = await CacheService.getSearchListCached(
+          cacheDoctype: 'Item_master',
+          query: query,
+          fetch: () => ErpService.getList(
+            'Item',
+            filters: query.isEmpty
+                ? null
+                : [
+                    ['item_name', 'like', arabicLike(query)],
+                  ],
+            fields: const ['name', 'item_name'],
+            limit: 100,
+          ),
         );
         return list
             .map(

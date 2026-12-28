@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../utils/arabic_search.dart';
 import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
@@ -229,8 +230,7 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
                 _buildSortSelector(),
                 const SizedBox(height: 12),
                 TextField(
-                  onChanged: (v) =>
-                      setState(() => _query = v.trim().toLowerCase()),
+                  onChanged: (v) => setState(() => _query = v),
                   decoration: const InputDecoration(
                     prefixIcon: Icon(Icons.search),
                     hintText: 'ابحث باسم المندوب',
@@ -238,7 +238,7 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
                 ),
                 const SizedBox(height: 12),
                 ..._reps
-                    .where((r) => r.label.toLowerCase().contains(_query))
+                    .where((r) => arabicMatches(r.label, _query))
                     .map(_buildRepCard),
               ],
             ),

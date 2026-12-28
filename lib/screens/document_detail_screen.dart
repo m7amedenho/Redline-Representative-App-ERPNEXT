@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 
+import '../utils/arabic_search.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/auth_service.dart';
 import '../services/calendar_service.dart';
@@ -1547,7 +1548,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           'User',
           filters: [
             ['enabled', '=', 1],
-            if (query.isNotEmpty) ['full_name', 'like', '%$query%'],
+            if (query.isNotEmpty) ['full_name', 'like', arabicLike(query)],
           ],
           fields: const ['name', 'full_name'],
           limit: 20,

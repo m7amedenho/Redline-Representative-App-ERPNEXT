@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../utils/arabic_search.dart';
 import 'auth_service.dart';
 import 'cache_service.dart';
 import 'site_settings.dart';
@@ -254,6 +255,7 @@ class ErpService {
       return true;
     }
   }
+
   static const operations = '/api/method/red_app.field_operations.';
   static Future<Map<String, dynamic>> collect(Map<String, dynamic> data) async {
     final result = await callMethodPost(
@@ -1020,17 +1022,11 @@ class ErpService {
       ),
     )).rows;
     if (epoch != AuthService.sessionEpoch) return [];
-    final q = query.trim().toLowerCase();
-    return rows
-        .where((row) => vehicleAssignedTo(row, employee))
-        .where(
-          (row) =>
-              q.isEmpty ||
-              '${row['license_plate'] ?? ''} ${row['name']}'
-                  .toLowerCase()
-                  .contains(q),
-        )
-        .toList();
+    return arabicSearch(
+      rows.where((row) => vehicleAssignedTo(row, employee)),
+      query,
+      (row) => '${row['license_plate'] ?? ''} ${row['name']}',
+    );
   }
 
   /// This month's target vs. actual for one `Sales Person` â€” reusable for
