@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../services/secure_store.dart';
 import '../theme/app_theme.dart';
 import '../utils/activity_report.dart';
 
@@ -31,21 +32,81 @@ LatLng? pointOf(Map<String, dynamic> visit) {
       : null;
 }
 
+/// Streets or satellite pictures: one choice for every map, kept on the phone.
+class MapStyle {
+  static const _store = RealSecureStore();
+  static const _key = 'map_satellite';
+  static final satellite = ValueNotifier<bool>(false);
+  static bool _read = false;
+
+  static Future<void> restore() async {
+    if (_read) return;
+    _read = true;
+    try {
+      satellite.value = await _store.read(_key) == '1';
+    } catch (_) {}
+  }
+
+  static Future<void> toggle() async {
+    _read = true;
+    satellite.value = !satellite.value;
+    try {
+      await _store.write(_key, satellite.value ? '1' : '0');
+    } catch (_) {}
+  }
+}
+
+class MapStyleButton extends StatelessWidget {
+  const MapStyleButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: MapStyle.satellite,
+    builder: (_, satellite, _) => ActionChip(
+      visualDensity: VisualDensity.compact,
+      backgroundColor: AppColors.white,
+      avatar: Icon(
+        satellite ? Icons.map_outlined : Icons.satellite_alt_rounded,
+        size: 16,
+      ),
+      label: Text(satellite ? 'خريطة عادية' : 'قمر صناعي'),
+      onPressed: MapStyle.toggle,
+    ),
+  );
+}
+
 /// Visits as pins, one colour per rep. For a single day they are numbered
 /// and joined in the order they were made, like the map in ERPNext.
-class VisitMap extends StatelessWidget {
+class VisitMap extends StatefulWidget {
   const VisitMap({
     super.key,
     required this.data,
     this.interactive = true,
     this.onVisit,
     this.showTiles = true,
+    this.styleButton = true,
   });
 
   final ActivityData data;
   final bool interactive;
   final void Function(Map<String, dynamic> visit)? onVisit;
   final bool showTiles;
+
+  /// Off where something covers the map and the button is put above it.
+  final bool styleButton;
+
+  @override
+  State<VisitMap> createState() => _VisitMapState();
+}
+
+class _VisitMapState extends State<VisitMap> {
+  ActivityData get data => widget.data;
+
+  @override
+  void initState() {
+    super.initState();
+    MapStyle.restore();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -69,7 +130,7 @@ class VisitMap extends StatelessWidget {
           height: size,
           alignment: Alignment(shift * 1.7, 0),
           child: GestureDetector(
-            onTap: onVisit == null ? null : () => onVisit!(visit),
+            onTap: widget.onVisit == null ? null : () => widget.onVisit!(visit),
             child: Container(
               alignment: Alignment.center,
               decoration: BoxDecoration(
@@ -112,17 +173,32 @@ class VisitMap extends StatelessWidget {
                   maxZoom: 15,
                 ),
           interactionOptions: InteractionOptions(
-            flags: interactive
+            flags: widget.interactive
                 ? InteractiveFlag.all & ~InteractiveFlag.rotate
                 : InteractiveFlag.none,
           ),
         ),
         children: [
-          if (showTiles)
-            TileLayer(
-              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              userAgentPackageName: 'com.redtech.redline',
+          ValueListenableBuilder<bool>(
+            valueListenable: MapStyle.satellite,
+            builder: (_, satellite, _) => Stack(
+              children: [
+                if (widget.showTiles)
+                  if (satellite) ...[
+                    // Beyond this zoom there are no pictures for much of the
+                    // countryside, so the last ones are enlarged.
+                    _tiles('World_Imagery', 17),
+                    _tiles('Reference/World_Boundaries_and_Places', 15),
+                  ] else
+                    TileLayer(
+                      key: const ValueKey('streets'),
+                      urlTemplate:
+                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                      userAgentPackageName: 'com.redtech.redline',
+                    ),
+              ],
             ),
+          ),
           if (data.oneDay)
             PolylineLayer(
               polylines: [
@@ -138,16 +214,35 @@ class VisitMap extends StatelessWidget {
             ),
           MarkerLayer(markers: markers),
           SimpleAttributionLayer(
-            builder: (_) => const Text(
-              '© OpenStreetMap',
-              style: TextStyle(fontSize: 10),
+            builder: (_) => ValueListenableBuilder<bool>(
+              valueListenable: MapStyle.satellite,
+              builder: (_, satellite, _) => Text(
+                satellite ? '© Esri, Maxar, Earthstar' : '© OpenStreetMap',
+                style: const TextStyle(fontSize: 10),
+              ),
             ),
           ),
+          if (widget.styleButton)
+            const Align(
+              alignment: Alignment.bottomLeft,
+              child: Padding(
+                padding: EdgeInsets.all(8),
+                child: MapStyleButton(),
+              ),
+            ),
         ],
       ),
     );
   }
 }
+
+TileLayer _tiles(String service, int maxNativeZoom) => TileLayer(
+  key: ValueKey(service),
+  urlTemplate:
+      'https://server.arcgisonline.com/ArcGIS/rest/services/$service/MapServer/tile/{z}/{y}/{x}',
+  maxNativeZoom: maxNativeZoom,
+  userAgentPackageName: 'com.redtech.redline',
+);
 
 class VisitMapScreen extends StatelessWidget {
   const VisitMapScreen({

@@ -422,6 +422,7 @@ class _ActivityViewState extends State<ActivityView> {
                     data: data,
                     interactive: false,
                     showTiles: widget.showTiles,
+                    styleButton: false,
                   ),
                   // The small map would fight the page over scrolling, so a
                   // tap anywhere on it opens the full one.
@@ -452,6 +453,7 @@ class _ActivityViewState extends State<ActivityView> {
                       ),
                     ),
                   ),
+                  const Positioned(bottom: 8, left: 8, child: MapStyleButton()),
                 ],
               ),
             ),
