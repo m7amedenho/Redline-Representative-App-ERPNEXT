@@ -1,0 +1,295 @@
+{
+ "actions": [],
+ "creation": "2026-12-28 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "message",
+  "cb1",
+  "enabled",
+  "sender_name",
+  "seen_summary",
+  "schedule",
+  "people_section",
+  "recipients",
+  "repeat_section",
+  "repeat",
+  "every_days",
+  "start_date",
+  "until_date",
+  "cb2",
+  "times",
+  "days_section",
+  "sat",
+  "sun",
+  "mon",
+  "cb_tue",
+  "tue",
+  "wed",
+  "cb_thu",
+  "thu",
+  "fri",
+  "hidden_section",
+  "last_slot",
+  "request_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "label": "عنوان الأمر",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_global_search": 1
+  },
+  {
+   "fieldname": "message",
+   "label": "نص الأمر",
+   "fieldtype": "Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "cb1",
+   "label": null,
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "enabled",
+   "label": "نشط",
+   "fieldtype": "Check",
+   "default": "1",
+   "in_standard_filter": 1,
+   "description": "شيل العلامة عشان توقف الأمر وتكراره."
+  },
+  {
+   "fieldname": "sender_name",
+   "label": "من",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "seen_summary",
+   "label": "شافها",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "schedule",
+   "label": "مواعيد الإرسال",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "people_section",
+   "label": "هيوصل لمين",
+   "fieldtype": "Section Break",
+   "description": "بيتبعت لهم كلهم أول ما تحفظ. زرار «جلب المستخدمين» بينزّل كل المستخدمين المفعّلين اللي تقدر تبعت لهم، وامسح اللي مش عاوزه."
+  },
+  {
+   "fieldname": "recipients",
+   "label": "الأشخاص",
+   "fieldtype": "Table",
+   "options": "Staff Order Recipient",
+   "reqd": 1
+  },
+  {
+   "fieldname": "repeat_section",
+   "label": "التكرار",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "repeat",
+   "label": "أمر متكرر",
+   "fieldtype": "Check",
+   "default": "0",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "every_days",
+   "label": "يتكرر كل (يوم)",
+   "fieldtype": "Int",
+   "default": "1",
+   "description": "1 = كل يوم، 2 = يوم ويوم.",
+   "depends_on": "eval:doc.repeat"
+  },
+  {
+   "fieldname": "start_date",
+   "label": "من يوم",
+   "fieldtype": "Date",
+   "default": "Today",
+   "depends_on": "eval:doc.repeat"
+  },
+  {
+   "fieldname": "until_date",
+   "label": "لحد يوم",
+   "fieldtype": "Date",
+   "description": "سيبه فاضي لو مستمر لحد ما توقفه.",
+   "depends_on": "eval:doc.repeat"
+  },
+  {
+   "fieldname": "cb2",
+   "label": null,
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "times",
+   "label": "الساعات في اليوم",
+   "fieldtype": "Table",
+   "options": "Staff Order Time",
+   "description": "كل ساعة هنا بيتبعت فيها الأمر: مثلًا مرة الصبح ومرة بالليل.",
+   "depends_on": "eval:doc.repeat"
+  },
+  {
+   "fieldname": "days_section",
+   "label": "أيام محددة من الأسبوع",
+   "fieldtype": "Section Break",
+   "description": "سيبها كلها فاضية لو عاوزه في أي يوم.",
+   "depends_on": "eval:doc.repeat"
+  },
+  {
+   "fieldname": "sat",
+   "label": "السبت",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "sun",
+   "label": "الأحد",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "mon",
+   "label": "الاثنين",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "cb_tue",
+   "label": null,
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "tue",
+   "label": "الثلاثاء",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "wed",
+   "label": "الأربعاء",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "cb_thu",
+   "label": null,
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "thu",
+   "label": "الخميس",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "fri",
+   "label": "الجمعة",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "hidden_section",
+   "label": null,
+   "fieldtype": "Section Break",
+   "hidden": 1
+  },
+  {
+   "fieldname": "last_slot",
+   "label": "Last Slot",
+   "fieldtype": "Datetime",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "Request Key",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "unique": 1,
+   "read_only": 1,
+   "no_copy": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-28 13:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Red App",
+ "name": "Staff Order",
+ "owner": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "ORD-.YYYY.-.#####",
+ "naming_rule": "Expression (old style)",
+ "title_field": "title",
+ "show_title_field_in_link": 1,
+ "search_fields": "title,sender_name",
+ "track_changes": 1,
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "email": 1,
+   "report": 1,
+   "export": 1,
+   "delete": 1
+  },
+  {
+   "role": "WF - General Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "email": 1,
+   "report": 1,
+   "export": 1,
+   "delete": 1
+  },
+  {
+   "role": "WF - Accounts Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "if_owner": 1
+  },
+  {
+   "role": "WF - Region Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "if_owner": 1
+  },
+  {
+   "role": "Region Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "print": 1,
+   "if_owner": 1
+  }
+ ]
+}

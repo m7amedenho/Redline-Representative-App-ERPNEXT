@@ -8,6 +8,8 @@ import '../services/auth_service.dart';
 import '../services/erp_service.dart';
 import '../services/prefetch_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/staff_orders.dart';
+import '../widgets/home_orders.dart';
 import '../widgets/server_status_icon.dart';
 import '../widgets/update_banner.dart';
 import 'document_detail_screen.dart';
@@ -34,6 +36,12 @@ const _quickActions = [
   _QuickAction('users', 'إدارة العملاء', route: '/customers'),
   _QuickAction('invoice-clip', 'فواتير المستحقات', route: '/due-invoices'),
   _QuickAction('pin', 'تسجيل زيارة', route: '/customer-visits'),
+  _QuickAction(
+    null,
+    'الأوامر',
+    route: '/orders',
+    icon: Icons.campaign_outlined,
+  ),
   _QuickAction('chat', 'المذكرات', route: '/issues'),
   _QuickAction(
     'user-settings',
@@ -133,10 +141,10 @@ class _HomeScreenState extends State<HomeScreen> {
     _online = SyncStatusService().isOnline;
     SyncStatusService().addListener(_onNetworkChange);
     PrefetchService.warmCachesOnce();
-    _refresh = Timer.periodic(
-      const Duration(minutes: 10),
-      (_) => PrefetchService.warmCachesOnce(),
-    );
+    _refresh = Timer.periodic(const Duration(minutes: 10), (_) {
+      PrefetchService.warmCachesOnce();
+      StaffOrders.changed.value++;
+    });
   }
 
   late final Timer _refresh;
@@ -144,7 +152,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _onNetworkChange() {
     final online = SyncStatusService().isOnline;
-    if (online && !_online) PrefetchService.warmCachesOnce();
+    if (online && !_online) {
+      PrefetchService.warmCachesOnce();
+      StaffOrders.changed.value++;
+    }
     _online = online;
   }
 
@@ -409,6 +420,7 @@ class _HomeScreenState extends State<HomeScreen> {
             _buildHeader(),
             const SizedBox(height: 20),
             const UpdateBanner(),
+            const HomeOrders(),
             _buildTreasurySection(),
             const SizedBox(height: 24),
             _buildSectionTitle('إجراءات سريعة'),

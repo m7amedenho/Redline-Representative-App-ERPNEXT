@@ -27,6 +27,9 @@ import 'screens/privacy_policy_screen.dart';
 import 'screens/sales_invoice_screen.dart';
 import 'screens/sales_order_screen.dart';
 import 'screens/splash_screen.dart';
+import 'screens/staff_order_edit_screen.dart';
+import 'screens/staff_order_screen.dart';
+import 'screens/staff_orders_screen.dart';
 import 'screens/stock_movement_screen.dart';
 import 'screens/stock_balance_screen.dart';
 import 'screens/sync_queue_screen.dart';
@@ -171,6 +174,17 @@ final _router = GoRouter(
     GoRoute(
       path: '/stock-balance',
       builder: (context, state) => const StockBalanceScreen(),
+    ),
+    GoRoute(path: '/orders', builder: (_, _) => const StaffOrdersScreen()),
+    GoRoute(
+      path: '/orders/edit',
+      builder: (context, state) =>
+          StaffOrderEditScreen(order: state.extra as Map<String, dynamic>?),
+    ),
+    GoRoute(
+      path: '/orders/:name',
+      builder: (context, state) =>
+          StaffOrderScreen(name: state.pathParameters['name']!),
     ),
     GoRoute(
       path: '/team-dashboard',

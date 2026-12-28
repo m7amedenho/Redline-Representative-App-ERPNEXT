@@ -1,0 +1,89 @@
+{
+ "actions": [],
+ "creation": "2026-12-28 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "user",
+  "full_name",
+  "status",
+  "last_seen",
+  "last_sent",
+  "first_seen",
+  "sent_count"
+ ],
+ "fields": [
+  {
+   "fieldname": "user",
+   "label": "المستخدم",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 3
+  },
+  {
+   "fieldname": "full_name",
+   "label": "الاسم",
+   "fieldtype": "Data",
+   "fetch_from": "user.full_name",
+   "in_list_view": 1,
+   "columns": 2,
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "الحالة",
+   "fieldtype": "Select",
+   "options": "\nلم يُرسل بعد\nلسه ماشافهاش\nشافها",
+   "in_list_view": 1,
+   "columns": 2,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "last_seen",
+   "label": "شافها امتى",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "columns": 2,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "last_sent",
+   "label": "آخر إرسال",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "columns": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "first_seen",
+   "label": "أول مرة شافها",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "sent_count",
+   "label": "عدد مرات الإرسال",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "no_copy": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Red App",
+ "name": "Staff Order Recipient",
+ "owner": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1,
+ "permissions": []
+}

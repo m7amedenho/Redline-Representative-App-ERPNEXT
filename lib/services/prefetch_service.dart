@@ -4,6 +4,7 @@ import 'calendar_service.dart';
 import 'erp_service.dart';
 import 'site_settings.dart';
 import 'sync_status_service.dart';
+import '../utils/staff_orders.dart';
 
 class PrefetchService {
   static bool _running = false;
@@ -124,6 +125,8 @@ class PrefetchService {
         case 'Payment Entry':
           await CacheService.invalidate('DueInvoices');
           await CacheService.invalidate('LedgerV2');
+        case StaffOrders.doctype:
+          StaffOrders.changed.value++;
         case 'Material Request':
           await CacheService.invalidate('Stock Entry_pending_transfers');
           await _warmPendingTransfers();
