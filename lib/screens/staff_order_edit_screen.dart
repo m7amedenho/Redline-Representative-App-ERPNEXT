@@ -127,11 +127,14 @@ class _StaffOrderEditScreenState extends State<StaffOrderEditScreen> {
   }
 
   String? _problem() {
-    if (_title.text.trim().isEmpty) return 'يرجى كتابة عنوان الأمر';
+    if (_title.text.trim().isEmpty) {
+      return 'يرجى كتابة عنوان الأمر';
+    }
     if (_message.text.trim().isEmpty) return 'يرجى كتابة نص الأمر';
     if (_chosen.isEmpty) return 'يرجى تحديد مستلمي الأمر';
-    if (_repeat && _times.isEmpty)
+    if (_repeat && _times.isEmpty) {
       return 'يجب تحديد وقت واحد على الأقل للتكرار';
+    }
     return null;
   }
 

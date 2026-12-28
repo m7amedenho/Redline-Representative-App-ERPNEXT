@@ -343,6 +343,9 @@ def install():
 
     for name in ("staff_order_time", "staff_order_recipient", "staff_order"):
         frappe.reload_doc("red_app", "doctype", name)
+    # The wording of the first orders, before it was made formal.
+    for old, new in (("لسه ماشافهاش", UNSEEN), ("شافها", SEEN)):
+        frappe.db.sql(f"update `tab{ROW}` set status=%s where status=%s", (new, old))
     # The reps' menu is kept in alex_app, which lists الأوامر in it.
     if "alex_app" in frappe.get_installed_apps():
         from alex_app.navigation import set_reps_menu
