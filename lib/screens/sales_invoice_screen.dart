@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/companies.dart';
 import '../utils/arabic_search.dart';
 import '../utils/print_draft.dart';
 import '../local_db/sync_job_type.dart';
@@ -147,6 +148,9 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
   /// path; clearing it just stops showing which document it came from,
   /// the already-populated form stays exactly as it is.
   PickedRecord? _sourceDoc;
+
+  /// An invoice made from a document stays in that document's company.
+  String? _sourceCompany;
   bool _loadingDraft = false;
 
   /// Return/credit-note mode — negates every line's quantity at submit
@@ -350,11 +354,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                     context: pickerContext,
                     title: 'اختر خط السير',
                     search: (q) async => territories
-                        .where(
-                          (t) =>
-                              q.isEmpty ||
-                              t.toLowerCase().contains(q.toLowerCase()),
-                        )
+                        .where((t) => arabicMatches(t, q))
                         .map((t) => PickedRecord(name: t, label: t))
                         .toList(),
                   );
@@ -1439,6 +1439,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
 
     setState(() {
       _sourceDoc = result;
+      _sourceCompany = null;
       _loadingDraft = true;
       _error = null;
     });
@@ -1450,6 +1451,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       if (!mounted) return;
       setState(() {
         if (!isOrder) _isReturn = true;
+        _sourceCompany = draft['company'] as String?;
         final customerName = draft['customer'] as String?;
         if (customerName != null) {
           _customer = PickedRecord(
@@ -1611,6 +1613,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         'custom_رقم_الفاتورة_الورقية': _paperInvoiceNumberController.text
             .trim(),
         'custom_location_url': locationUrl,
+        if (widget.editDoc == null)
+          'company': ?(_sourceDoc == null
+              ? Companies.instance.current
+              : _sourceCompany),
         // This business hands goods over on the spot — the invoice itself
         // deducts (or, for a return, credits back) stock directly, no
         // separate Delivery Note step.

@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../utils/companies.dart';
 import '../utils/arabic_search.dart';
 import 'auth_service.dart';
 import 'cache_service.dart';
@@ -103,6 +104,11 @@ class ErpService {
   @visibleForTesting
   static void debugOverrideDio(Dio dio) => _dio = dio;
 
+  static String? get _companyHeader {
+    final company = Companies.instance.current;
+    return company == null ? null : Uri.encodeComponent(company);
+  }
+
   static Future<Response> _send(
     String method,
     String path, {
@@ -148,7 +154,11 @@ class ErpService {
             data: formParams ?? data,
             options: Options(
               method: method,
-              headers: {'Authorization': 'Bearer $token'},
+              headers: {
+                'Authorization': 'Bearer $token',
+                // Encoded, for a header carries no Arabic.
+                Companies.header: ?_companyHeader,
+              },
               contentType: formParams != null
                   ? Headers.formUrlEncodedContentType
                   : null,
@@ -465,6 +475,8 @@ class ErpService {
   /// whichever `Company` record comes back first â€” correct for the common
   /// single-company setup, not guaranteed on a multi-company site.
   static Future<String?> resolveDefaultCompany() async {
+    final chosen = Companies.instance.current;
+    if (chosen != null) return chosen;
     try {
       final companies = await getList(
         'Company',
@@ -1449,7 +1461,11 @@ class ErpService {
             '/api/method/upload_file',
             data: formData,
             options: Options(
-              headers: {'Authorization': 'Bearer $token'},
+              headers: {
+                'Authorization': 'Bearer $token',
+                // Encoded, for a header carries no Arabic.
+                Companies.header: ?_companyHeader,
+              },
               validateStatus: (status) => status != null && status < 500,
             ),
           )
@@ -1545,7 +1561,7 @@ class ErpService {
     String customer, {
     String? company,
   }) async {
-    final key = '$customer|${company ?? ''}';
+    final key = '$customer|${company ?? Companies.instance.current ?? ''}';
     final live = await _liveCustomerCreditStatus(customer, company: company);
     if (live != null) {
       try {
@@ -1599,6 +1615,7 @@ class ErpService {
     String customer,
   ) async {
     if (!await mayBeFieldSite) return null;
+    final key = Companies.key(customer);
     try {
       final live = await callMethod(
         '${operations}customer_advance',
@@ -1606,13 +1623,13 @@ class ErpService {
       );
       if (live['amount'] is num) {
         try {
-          await CacheService.put('CustomerAdvance', customer, [live]);
+          await CacheService.put('CustomerAdvance', key, [live]);
         } catch (_) {}
         return live;
       }
     } catch (_) {}
     try {
-      final cached = await CacheService.read('CustomerAdvance', customer);
+      final cached = await CacheService.read('CustomerAdvance', key);
       if (cached != null && cached.rows.isNotEmpty) {
         return {
           ...cached.rows.first,

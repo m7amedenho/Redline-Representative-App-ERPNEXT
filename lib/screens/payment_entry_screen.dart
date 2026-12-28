@@ -188,11 +188,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                     context: pickerContext,
                     title: 'اختر خط السير',
                     search: (q) async => territories
-                        .where(
-                          (t) =>
-                              q.isEmpty ||
-                              t.toLowerCase().contains(q.toLowerCase()),
-                        )
+                        .where((t) => arabicMatches(t, q))
                         .map((t) => PickedRecord(name: t, label: t))
                         .toList(),
                   );

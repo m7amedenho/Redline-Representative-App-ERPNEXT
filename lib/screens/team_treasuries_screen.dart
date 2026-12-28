@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/companies.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
@@ -49,7 +50,7 @@ class _TeamTreasuriesScreenState extends State<TeamTreasuriesScreen> {
     try {
       final result = await CacheService.getListCached(
         cacheDoctype: 'TeamTreasuries',
-        cacheKey: 'team',
+        cacheKey: Companies.key('team'),
         fetch: () async => (await ErpService.callMethodList(
           '/api/method/red_app.mobile_team_treasury.treasuries',
         )).cast<Map<String, dynamic>>(),

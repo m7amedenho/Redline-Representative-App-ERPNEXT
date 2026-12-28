@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/companies.dart';
 import '../utils/arabic_search.dart';
 import '../utils/print_draft.dart';
 import '../local_db/sync_job_type.dart';
@@ -322,11 +323,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
                     context: pickerContext,
                     title: 'اختر خط السير',
                     search: (q) async => territories
-                        .where(
-                          (t) =>
-                              q.isEmpty ||
-                              t.toLowerCase().contains(q.toLowerCase()),
-                        )
+                        .where((t) => arabicMatches(t, q))
                         .map((t) => PickedRecord(name: t, label: t))
                         .toList(),
                   );
@@ -1048,6 +1045,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
         if (_termsController.text.trim().isNotEmpty)
           'terms': _termsController.text.trim(),
         'custom_location_url': locationUrl,
+        if (widget.editDoc == null) 'company': ?Companies.instance.current,
       };
 
       final editDoc = widget.editDoc;

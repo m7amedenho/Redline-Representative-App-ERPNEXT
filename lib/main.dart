@@ -43,6 +43,7 @@ import 'services/site_settings.dart';
 import 'services/sync_engine.dart';
 import 'services/notification_route_resolver.dart';
 import 'theme/app_theme.dart';
+import 'utils/companies.dart';
 import 'widgets/search_picker.dart';
 
 Future<void> main() async {
@@ -53,6 +54,10 @@ Future<void> main() async {
       const Duration(seconds: 3),
     );
   } catch (_) {}
+  await Companies.instance.load().timeout(
+    const Duration(seconds: 3),
+    onTimeout: () {},
+  );
   // Touches the singleton so it starts listening for connectivity and
   // attempts to drain any jobs left over from a previous session — before
   // `runApp`, not from inside a widget, so `flutter_test`'s `pumpWidget`

@@ -10,6 +10,7 @@ import 'package:red_erp/services/auth_service.dart';
 import 'package:red_erp/services/erp_service.dart';
 import 'package:red_erp/services/secure_store.dart';
 import 'package:red_erp/services/site_settings.dart';
+import 'package:red_erp/utils/companies.dart';
 import 'package:red_erp/utils/receipt_allocation.dart';
 import 'package:red_erp/widgets/ledger_period.dart';
 import 'package:red_erp/widgets/search_picker.dart';
@@ -167,6 +168,18 @@ void main() {
               return answer(o);
             }),
         );
+
+    test('the chosen company goes with each request, encoded', () async {
+      serve((_) => <String, dynamic>{});
+      await ErpService.callMethod('/x');
+      expect(asked.last.headers, isNot(contains(Companies.header)));
+      addTearDown(() => Companies.instance.debugSet(const []));
+      Companies.instance.debugSet(['بذور', 'مبيدات'], fallback: 'بذور');
+      await ErpService.callMethod('/x');
+      final sent = asked.last.headers[Companies.header] as String;
+      expect(sent, matches(r'^[\x21-\x7e]+$'));
+      expect(Uri.decodeComponent(sent), 'بذور');
+    });
 
     test('the screen asks newest first, printing does not', () async {
       serve(

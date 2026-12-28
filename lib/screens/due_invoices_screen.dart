@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../utils/arabic_search.dart';
+import '../utils/companies.dart';
 import '../services/erp_service.dart';
 import '../services/cache_service.dart';
 import '../services/auth_service.dart';
@@ -45,8 +47,9 @@ class _DueInvoicesScreenState extends State<DueInvoicesScreen> {
     try {
       final res = await CacheService.getListCached(
         cacheDoctype: 'DueInvoices',
-        cacheKey:
-            'v2|${await AuthService.currentDomain()}|${await AuthService.currentUserId()}',
+        cacheKey: Companies.key(
+          'v2|${await AuthService.currentDomain()}|${await AuthService.currentUserId()}',
+        ),
         fetch: () async => (await ErpService.callMethodList(
           '${ErpService.operations}due',
         )).map((x) => Map<String, dynamic>.from(x as Map)).toList(),
@@ -91,9 +94,10 @@ class _DueInvoicesScreenState extends State<DueInvoicesScreen> {
           (r) =>
               (area.isEmpty || area == r['territory']) &&
               (bucket == 'الكل' || dueBucket(r['dueDate'], now) == bucket) &&
-              "${r['customerLabel']} ${r['name']} ${r['territory']}"
-                  .toLowerCase()
-                  .contains(search),
+              arabicMatches(
+                "${r['customerLabel']} ${r['name']} ${r['territory']}",
+                search,
+              ),
         )
         .toList();
     final totals = <String, num>{};
@@ -123,8 +127,7 @@ class _DueInvoicesScreenState extends State<DueInvoicesScreen> {
             Padding(
               padding: const EdgeInsets.all(12),
               child: TextField(
-                onChanged: (v) =>
-                    setState(() => search = v.trim().toLowerCase()),
+                onChanged: (v) => setState(() => search = v),
                 decoration: const InputDecoration(
                   prefixIcon: Icon(Icons.search),
                   hintText: 'اسم العميل، الفاتورة أو المنطقة',

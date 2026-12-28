@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:jinja/jinja.dart';
 
+import '../utils/companies.dart';
 import 'print_bundle.dart';
 
 /// Runs the site's own ERPNext print formats (Jinja) on the phone.
@@ -168,8 +169,9 @@ html,body{margin:0!important;padding:0!important;background:#fff}
             for (final batch in _list(item[batchesKey])) {'batch_no': batch},
       ],
       'db': {
-        'get_default': (Object? key) =>
-            key == 'company' ? bundle.defaultCompany : null,
+        'get_default': (Object? key) => key == 'company'
+            ? Companies.instance.current ?? bundle.defaultCompany
+            : null,
         'get_value': _dbValue,
       },
       'utils': {

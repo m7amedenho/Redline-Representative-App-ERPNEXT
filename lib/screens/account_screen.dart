@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:local_auth/local_auth.dart';
 
+import '../widgets/company_setting.dart';
+import '../utils/companies.dart';
 import '../services/auth_service.dart';
 import '../services/calendar_service.dart';
 import '../services/erp_service.dart';
@@ -32,6 +34,7 @@ class _AccountScreenState extends State<AccountScreen> {
   @override
   void initState() {
     super.initState();
+    Companies.instance.refresh();
     _loadBiometricSetting();
     CalendarService.isDueSyncEnabled().then((on) {
       if (mounted) setState(() => _calendarSync = on);
@@ -217,6 +220,7 @@ class _AccountScreenState extends State<AccountScreen> {
               ),
             ),
             const SizedBox(height: 24),
+            const CompanySetting(),
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 4),
               child: Text(
@@ -292,10 +296,7 @@ class _AccountScreenState extends State<AccountScreen> {
                       'رقم من 4 أرقام يعمل حتى لو السيرفر أو الإنترنت غير متاح',
                       style: TextStyle(color: AppColors.midGray, fontSize: 12),
                     ),
-                    secondary: Icon(
-                      Icons.pin_rounded,
-                      color: AppColors.accent,
-                    ),
+                    secondary: Icon(Icons.pin_rounded, color: AppColors.accent),
                   ),
                   if (_pinEnabled)
                     ListTile(

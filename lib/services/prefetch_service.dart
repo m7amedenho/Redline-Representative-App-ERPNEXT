@@ -4,6 +4,7 @@ import 'calendar_service.dart';
 import 'erp_service.dart';
 import 'site_settings.dart';
 import 'sync_status_service.dart';
+import '../utils/companies.dart';
 import '../utils/staff_orders.dart';
 
 class PrefetchService {
@@ -13,6 +14,8 @@ class PrefetchService {
     if (_running || !SyncStatusService().isOnline) return;
     _running = true;
     try {
+      // First: the lists below are read and saved for this company.
+      await Companies.instance.refresh();
       await Future.wait([
         _warmCustomers(),
         _warmSalesOrders(),
@@ -74,7 +77,7 @@ class PrefetchService {
       final user = await AuthService.currentUserId();
       final due = await CacheService.getListCached(
         cacheDoctype: 'DueInvoices',
-        cacheKey: 'v2|$domain|$user',
+        cacheKey: Companies.key('v2|$domain|$user'),
         fetch: () async => (await ErpService.callMethodList(
           '${ErpService.operations}due',
         )).map((x) => Map<String, dynamic>.from(x as Map)).toList(),
@@ -169,9 +172,10 @@ class PrefetchService {
     try {
       await CacheService.getListCached(
         cacheDoctype: 'Sales Order_list',
-        cacheKey: 'recent',
+        cacheKey: Companies.key('recent'),
         fetch: () => ErpService.getList(
           'Sales Order',
+          filters: Companies.filter,
           fields: const [
             'name',
             'customer_name',
@@ -193,9 +197,10 @@ class PrefetchService {
     try {
       await CacheService.getListCached(
         cacheDoctype: 'Sales Invoice_list',
-        cacheKey: 'recent',
+        cacheKey: Companies.key('recent'),
         fetch: () => ErpService.getList(
           'Sales Invoice',
+          filters: Companies.filter,
           fields: const [
             'name',
             'customer_name',

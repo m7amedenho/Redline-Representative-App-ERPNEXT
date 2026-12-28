@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../utils/companies.dart';
 import '../services/sync_status_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -140,7 +141,9 @@ class _HomeScreenState extends State<HomeScreen> {
     // connection paints instantly instead of waiting on a live call.
     _online = SyncStatusService().isOnline;
     SyncStatusService().addListener(_onNetworkChange);
-    PrefetchService.warmCachesOnce();
+    unawaited(
+      Companies.instance.load().whenComplete(PrefetchService.warmCachesOnce),
+    );
     _refresh = Timer.periodic(const Duration(minutes: 10), (_) {
       PrefetchService.warmCachesOnce();
       StaffOrders.changed.value++;

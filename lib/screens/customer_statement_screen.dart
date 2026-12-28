@@ -166,6 +166,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
       final bytes = await PrintService.customerStatement(
         customer: widget.customer,
         customerLabel: widget.customerLabel,
+        company: period.company,
         start: dayKey(period.start),
         end: dayKey(period.end),
         loadRows: () => _printRows(period.start, period.end),

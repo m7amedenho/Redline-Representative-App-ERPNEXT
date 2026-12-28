@@ -452,6 +452,7 @@ void main() {
         PrintService.customerStatement(
           customer: 'C-1',
           customerLabel: 'عميل',
+          company: 'c',
           start: '2026-12-01',
           end: '2026-12-22',
           loadRows: () async {
@@ -483,6 +484,7 @@ void main() {
       expect(loaded, isFalse);
       expect(calls.last.queryParameters, {
         'customer': 'C-1',
+        'company': 'c',
         'start': '2026-12-01',
         'end': '2026-12-22',
       });

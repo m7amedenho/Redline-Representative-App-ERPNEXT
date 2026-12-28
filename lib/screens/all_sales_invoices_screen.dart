@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/companies.dart';
 import '../utils/arabic_search.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
@@ -76,7 +77,7 @@ class _AllSalesInvoicesScreenState extends State<AllSalesInvoicesScreen> {
     try {
       final result = await CacheService.getListStaleWhileRevalidate(
         cacheDoctype: 'Sales Invoice_list',
-        cacheKey: 'recent',
+        cacheKey: Companies.key('recent'),
         onCacheHit: (cached) {
           if (!mounted) return;
           setState(() {
@@ -87,6 +88,7 @@ class _AllSalesInvoicesScreenState extends State<AllSalesInvoicesScreen> {
         },
         fetch: () => ErpService.getList(
           'Sales Invoice',
+          filters: Companies.filter,
           fields: const [
             'name',
             'customer_name',

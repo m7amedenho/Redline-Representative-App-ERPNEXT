@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../utils/companies.dart';
 import '../local_db/app_database.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/auth_service.dart';
@@ -91,7 +92,7 @@ class ActivityReportState extends State<ActivityReport>
       final user = await AuthService.currentUserId();
       final result = await CacheService.getListCached(
         cacheDoctype: 'ActivityReport',
-        cacheKey: '$user|${widget.mine}|$rep|$from|$to',
+        cacheKey: Companies.key('$user|${widget.mine}|$rep|$from|$to'),
         fetch: () async => [
           await ActivityApi.report(
             from: from,

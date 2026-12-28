@@ -110,12 +110,14 @@ class PrintService {
   static Future<Uint8List> customerStatement({
     required String customer,
     required String customerLabel,
+    required String company,
     required String start,
     required String end,
     required Future<StatementData> Function() loadRows,
   }) async {
     final file = await _fromServer('statement', {
       'customer': customer,
+      if (company.isNotEmpty) 'company': company,
       'start': start,
       'end': end,
     });
