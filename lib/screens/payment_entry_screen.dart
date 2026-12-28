@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/attachment_field.dart';
+import '../utils/attachment_draft.dart';
 import '../utils/arabic_search.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/cache_service.dart';
@@ -83,10 +85,14 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
     }
   }
 
+  final _attachments = AttachmentDraft();
+
   @override
   void dispose() {
     _amountController.dispose();
     _receiptNumberController.dispose();
+    // Still being saved: the files are on their way to the queue.
+    if (!_submitting) _attachments.dispose();
     super.dispose();
   }
 
@@ -461,9 +467,12 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
       // وقت اختيار العميل) — مفيش أي resolve حي مطلوب وقت الإرسال، فالتحصيل
       // ده أبسط من الطلبية/الفاتورة في الطابور: مجرد createDoc واحد وبس.
       if (!SyncStatusService().isOnline) {
-        await SyncEngine().enqueue(
-          type: SyncJobType.paymentEntryCreate,
-          payload: receiptToQueue(payload, allTicked: allTicked),
+        await _attachments.handOver(
+          (files) => SyncEngine().enqueue(
+            type: SyncJobType.paymentEntryCreate,
+            payload: receiptToQueue(payload!, allTicked: allTicked),
+            attachments: files,
+          ),
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -502,6 +511,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
           serverRejected: true,
         );
       }
+      await _attachments.attachTo('Payment Entry', createdName);
       try {
         if (!atomic) await ErpService.submitDoc('Payment Entry', createdName);
       } catch (e) {
@@ -541,9 +551,12 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
       if (e is ErpException &&
           e.isConnectivityFailure &&
           capturedPayload != null) {
-        await SyncEngine().enqueue(
-          type: SyncJobType.paymentEntryCreate,
-          payload: receiptToQueue(capturedPayload, allTicked: allTicked),
+        await _attachments.handOver(
+          (files) => SyncEngine().enqueue(
+            type: SyncJobType.paymentEntryCreate,
+            payload: receiptToQueue(capturedPayload, allTicked: allTicked),
+            attachments: files,
+          ),
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -913,6 +926,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                       ),
                     ],
                   ],
+                  AttachmentField(draft: _attachments),
                   if (_error != null) ...[
                     const SizedBox(height: 12),
                     Row(

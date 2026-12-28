@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/attachment_field.dart';
+import '../utils/attachment_draft.dart';
 import '../utils/arabic_search.dart';
 import '../utils/print_draft.dart';
 import '../local_db/sync_job_type.dart';
@@ -267,9 +269,13 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
     }
   }
 
+  final _attachments = AttachmentDraft();
+
   @override
   void dispose() {
     _tabController.dispose();
+    // Still being saved: the files are on their way to the queue.
+    if (!_submitting) _attachments.dispose();
     super.dispose();
   }
 
@@ -347,9 +353,12 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
 
     try {
       if (!SyncStatusService().isOnline) {
-        await SyncEngine().enqueue(
-          type: SyncJobType.materialRequestCreate,
-          payload: {...fields, ErpService.localPrintKey: _printDraft()},
+        await _attachments.handOver(
+          (files) => SyncEngine().enqueue(
+            type: SyncJobType.materialRequestCreate,
+            payload: {...fields, ErpService.localPrintKey: _printDraft()},
+            attachments: files,
+          ),
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -362,6 +371,10 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
         return true;
       }
       final created = await ErpService.createDoc('Material Request', fields);
+      await _attachments.attachTo(
+        'Material Request',
+        created['name'] as String?,
+      );
       if (!mounted) return true;
       setState(() => _lines.clear());
       final createdName = created['name'] as String?;
@@ -375,9 +388,12 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
       return true;
     } catch (e) {
       if (e is ErpException && e.isConnectivityFailure) {
-        await SyncEngine().enqueue(
-          type: SyncJobType.materialRequestCreate,
-          payload: {...fields, ErpService.localPrintKey: _printDraft()},
+        await _attachments.handOver(
+          (files) => SyncEngine().enqueue(
+            type: SyncJobType.materialRequestCreate,
+            payload: {...fields, ErpService.localPrintKey: _printDraft()},
+            attachments: files,
+          ),
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -526,6 +542,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
                     ),
                   );
                 }),
+              AttachmentField(draft: _attachments),
               if (_error != null) ...[const SizedBox(height: 12), _errorRow()],
             ],
           ),

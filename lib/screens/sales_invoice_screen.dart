@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/attachment_field.dart';
+import '../utils/attachment_draft.dart';
 import '../utils/companies.dart';
 import '../utils/arabic_search.dart';
 import '../utils/print_draft.dart';
@@ -173,11 +175,15 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     if (editDoc != null) _prefillFromExistingDoc(editDoc);
   }
 
+  final _attachments = AttachmentDraft();
+
   @override
   void dispose() {
     _tabController.dispose();
     _termsController.dispose();
     _paperInvoiceNumberController.dispose();
+    // Still being saved: the files are on their way to the queue.
+    if (!_submitting) _attachments.dispose();
     super.dispose();
   }
 
@@ -1660,9 +1666,12 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       }
 
       if (!SyncStatusService().isOnline) {
-        await SyncEngine().enqueue(
-          type: SyncJobType.salesInvoiceCreate,
-          payload: {...fields, ErpService.localPrintKey: _printDraft()},
+        await _attachments.handOver(
+          (files) => SyncEngine().enqueue(
+            type: SyncJobType.salesInvoiceCreate,
+            payload: {...fields!, ErpService.localPrintKey: _printDraft()},
+            attachments: files,
+          ),
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -1683,6 +1692,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       }
 
       final created = await ErpService.createDoc('Sales Invoice', fields);
+      await _attachments.attachTo('Sales Invoice', created['name'] as String?);
       final submittedCustomer = _customer;
 
       if (!mounted) return true;
@@ -1734,9 +1744,15 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
           Navigator.of(context).pop();
           return true;
         }
-        await SyncEngine().enqueue(
-          type: SyncJobType.salesInvoiceCreate,
-          payload: {...capturedFields, ErpService.localPrintKey: _printDraft()},
+        await _attachments.handOver(
+          (files) => SyncEngine().enqueue(
+            type: SyncJobType.salesInvoiceCreate,
+            payload: {
+              ...capturedFields,
+              ErpService.localPrintKey: _printDraft(),
+            },
+            attachments: files,
+          ),
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -2350,6 +2366,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
             hintText: 'اكتب ملاحظاتك هنا يدويًا، أو عدّل النص بعد اختيار قالب',
           ),
         ),
+        if (!_isEditing) AttachmentField(draft: _attachments),
         if (_error != null) _errorRow(),
       ],
     );

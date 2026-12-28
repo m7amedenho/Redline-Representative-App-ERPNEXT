@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/attachment_field.dart';
+import '../utils/attachment_draft.dart';
 import '../utils/companies.dart';
 import '../utils/arabic_search.dart';
 import '../utils/print_draft.dart';
@@ -202,10 +204,14 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
     if (terms != null) _termsController.text = stripHtml(terms);
   }
 
+  final _attachments = AttachmentDraft();
+
   @override
   void dispose() {
     _tabController.dispose();
     _termsController.dispose();
+    // Still being saved: the files are on their way to the queue.
+    if (!_submitting) _attachments.dispose();
     super.dispose();
   }
 
@@ -1082,9 +1088,12 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
       }
 
       if (!SyncStatusService().isOnline) {
-        await SyncEngine().enqueue(
-          type: SyncJobType.salesOrderCreate,
-          payload: {...fields, ErpService.localPrintKey: _printDraft()},
+        await _attachments.handOver(
+          (files) => SyncEngine().enqueue(
+            type: SyncJobType.salesOrderCreate,
+            payload: {...fields!, ErpService.localPrintKey: _printDraft()},
+            attachments: files,
+          ),
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -1104,6 +1113,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
         ];
       }
       final created = await ErpService.createDoc('Sales Order', fields);
+      await _attachments.attachTo('Sales Order', created['name'] as String?);
       final submittedCustomer = _customer;
 
       if (!mounted) return true;
@@ -1150,9 +1160,15 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
           Navigator.of(context).pop();
           return true;
         }
-        await SyncEngine().enqueue(
-          type: SyncJobType.salesOrderCreate,
-          payload: {...capturedFields, ErpService.localPrintKey: _printDraft()},
+        await _attachments.handOver(
+          (files) => SyncEngine().enqueue(
+            type: SyncJobType.salesOrderCreate,
+            payload: {
+              ...capturedFields,
+              ErpService.localPrintKey: _printDraft(),
+            },
+            attachments: files,
+          ),
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -1567,6 +1583,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
                               'اكتب الشروط والأحكام يدويًا، أو عدّل النص بعد اختيار قالب',
                         ),
                       ),
+                      if (!_isEditing) AttachmentField(draft: _attachments),
                       if (_error != null) ...[
                         const SizedBox(height: 12),
                         Row(

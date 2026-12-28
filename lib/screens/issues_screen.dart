@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/attachment_field.dart';
+import '../utils/attachment_draft.dart';
 import '../services/cache_service.dart';
 import '../utils/arabic_search.dart';
 import '../local_db/sync_job_type.dart';
@@ -167,10 +169,14 @@ class _CreateIssueSheetState extends State<_CreateIssueSheet> {
   bool _submitting = false;
   String? _error;
 
+  final _attachments = AttachmentDraft();
+
   @override
   void dispose() {
     _subject.dispose();
     _description.dispose();
+    // Still being saved: the files are on their way to the queue.
+    if (!_submitting) _attachments.dispose();
     super.dispose();
   }
 
@@ -257,11 +263,15 @@ class _CreateIssueSheetState extends State<_CreateIssueSheet> {
     };
     try {
       if (SyncStatusService().isOnline) {
-        await ErpService.createDoc('Issue', body);
+        final created = await ErpService.createDoc('Issue', body);
+        await _attachments.attachTo('Issue', created['name'] as String?);
       } else {
-        await SyncEngine().enqueue(
-          type: SyncJobType.genericApiCall,
-          payload: {'operation': 'create', 'doctype': 'Issue', 'data': body},
+        await _attachments.handOver(
+          (files) => SyncEngine().enqueue(
+            type: SyncJobType.genericApiCall,
+            payload: {'operation': 'create', 'doctype': 'Issue', 'data': body},
+            attachments: files,
+          ),
         );
       }
       if (mounted) Navigator.of(context).pop(true);
@@ -334,6 +344,7 @@ class _CreateIssueSheetState extends State<_CreateIssueSheet> {
                 maxLines: 8,
                 decoration: const InputDecoration(labelText: 'تفاصيل المذكرة'),
               ),
+              AttachmentField(draft: _attachments),
               if (_error != null) ...[
                 const SizedBox(height: 10),
                 Text(_error!, style: const TextStyle(color: AppColors.danger)),

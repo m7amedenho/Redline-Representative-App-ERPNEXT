@@ -1,8 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../services/auth_service.dart';
+import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
 
 /// Compact image previews for the files attached to a saved ERP document.
@@ -31,7 +35,7 @@ class AttachmentPreviewStrip extends StatelessWidget {
     'heif',
   };
 
-  bool _isImage(String path) {
+  static bool _isImage(String path) {
     final extension = path.split('?').first.split('.').last.toLowerCase();
     return _imageExtensions.contains(extension);
   }
@@ -76,22 +80,7 @@ class AttachmentPreviewStrip extends StatelessWidget {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  for (final path in localPaths)
-                    if (_isImage(path))
-                      _preview(
-                        child: Image.file(
-                          File(path),
-                          width: 76,
-                          height: 76,
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) =>
-                              _brokenPreview(),
-                        ),
-                        onTap: () => _showImage(
-                          context,
-                          Image.file(File(path), fit: BoxFit.contain),
-                        ),
-                      ),
+                  for (final path in localPaths) LocalAttachment(path: path),
                   for (final file in attachments)
                     _serverFilePreview(context, file),
                 ],
@@ -107,29 +96,7 @@ class AttachmentPreviewStrip extends StatelessWidget {
     final path = (file['file_url'] ?? '').toString();
     final fileName = (file['file_name'] ?? path).toString();
     if (!_isImage(fileName) && !_isImage(path)) {
-      return Container(
-        width: 76,
-        height: 76,
-        margin: const EdgeInsetsDirectional.only(end: 8),
-        padding: const EdgeInsets.all(6),
-        decoration: BoxDecoration(
-          color: AppColors.lightGray,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.insert_drive_file_outlined, size: 24),
-            Text(
-              fileName,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 9),
-            ),
-          ],
-        ),
-      );
+      return _fileTile(fileName, onTap: () => _open(context, path, fileName));
     }
 
     return FutureBuilder<(String, Map<String, String>)>(
@@ -174,17 +141,60 @@ class AttachmentPreviewStrip extends StatelessWidget {
     );
   }
 
-  Widget _preview({required Widget child, VoidCallback? onTap}) => Container(
-    width: 76,
-    height: 76,
-    margin: const EdgeInsetsDirectional.only(end: 8),
-    clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(
-      color: AppColors.lightGray,
-      borderRadius: BorderRadius.circular(10),
+  static Widget _preview({required Widget child, VoidCallback? onTap}) =>
+      Container(
+        width: 76,
+        height: 76,
+        margin: const EdgeInsetsDirectional.only(end: 8),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: AppColors.lightGray,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: onTap == null ? child : InkWell(onTap: onTap, child: child),
+      );
+
+  static Widget _fileTile(String name, {VoidCallback? onTap}) => _preview(
+    onTap: onTap,
+    child: Padding(
+      padding: const EdgeInsets.all(6),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.insert_drive_file_outlined, size: 24),
+          Text(
+            name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 9),
+          ),
+        ],
+      ),
     ),
-    child: onTap == null ? child : InkWell(onTap: onTap, child: child),
   );
+
+  /// Hands the file to whichever app on the phone opens its kind.
+  static Future<void> _open(
+    BuildContext context,
+    String url,
+    String name,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final bytes = await ErpService.fileBytes(url);
+      final folder = await getTemporaryDirectory();
+      final file = File(p.join(folder.path, p.basename(name)));
+      await file.writeAsBytes(bytes, flush: true);
+      await SharePlus.instance.share(ShareParams(files: [XFile(file.path)]));
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(e is ErpException ? e.message : 'تعذر فتح الملف.'),
+        ),
+      );
+    }
+  }
 
   Widget _loadingPreview() => const Center(
     child: SizedBox(
@@ -194,11 +204,11 @@ class AttachmentPreviewStrip extends StatelessWidget {
     ),
   );
 
-  Widget _brokenPreview() => const Center(
+  static Widget _brokenPreview() => const Center(
     child: Icon(Icons.broken_image_outlined, color: AppColors.midGray),
   );
 
-  void _showImage(BuildContext context, Widget image) {
+  static void _showImage(BuildContext context, Widget image) {
     showDialog<void>(
       context: context,
       builder: (context) => Dialog(
@@ -213,6 +223,38 @@ class AttachmentPreviewStrip extends StatelessWidget {
             child: image,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A picture or file that is still on the phone only.
+class LocalAttachment extends StatelessWidget {
+  const LocalAttachment({super.key, required this.path});
+
+  final String path;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!AttachmentPreviewStrip._isImage(path)) {
+      return AttachmentPreviewStrip._fileTile(
+        // Without the time stamp the copy was given.
+        p.basename(path).replaceFirst(RegExp(r'^\d+_'), ''),
+      );
+    }
+    return AttachmentPreviewStrip._preview(
+      child: Image.file(
+        File(path),
+        width: 76,
+        height: 76,
+        cacheWidth: 228,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) =>
+            AttachmentPreviewStrip._brokenPreview(),
+      ),
+      onTap: () => AttachmentPreviewStrip._showImage(
+        context,
+        Image.file(File(path), fit: BoxFit.contain),
       ),
     );
   }

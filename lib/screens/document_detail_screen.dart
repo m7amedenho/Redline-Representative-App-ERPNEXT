@@ -1,11 +1,7 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 
 import '../utils/arabic_search.dart';
@@ -26,7 +22,7 @@ import '../widgets/log_visit_prompt.dart';
 import '../utils/display_name.dart';
 import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
-import '../widgets/attachment_preview_strip.dart';
+import '../widgets/document_attachments.dart';
 import '../widgets/visit_details.dart';
 import 'treasury_screen.dart';
 
@@ -70,9 +66,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   bool _loadingDoc = true;
   String? _docError;
   Map<String, dynamic>? _customerCredit;
-  List<Map<String, dynamic>> _attachments = const [];
-  final List<String> _pendingPhotoPaths = [];
-  bool _loadingAttachments = true;
+  final _attachments = GlobalKey<DocumentAttachmentsState>();
 
   Future<void> _loadCustomerDebt(Map<String, dynamic> doc) async {
     final customer = doc['customer']?.toString() ?? doc['party']?.toString();
@@ -98,8 +92,6 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   bool _collectingPayment = false;
   final Set<int> _addingReminderIndices = {};
   bool _addingAllReminders = false;
-  bool _attachingPhoto = false;
-  bool _uploadingImages = false;
   bool _closingIssue = false;
 
   /// Per-item-code discount limit for the CURRENT user's own resolved tier
@@ -131,7 +123,6 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   void initState() {
     super.initState();
     _loadDocument();
-    _loadAttachments();
     _loadComments();
     _loadActivity();
   }
@@ -140,29 +131,6 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   void dispose() {
     _commentController.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadAttachments() async {
-    try {
-      final files = await ErpService.getAttachments(
-        widget.doctype,
-        widget.name,
-      );
-      if (!mounted) return;
-      final uploadedNames = files
-          .map((file) => file['file_name']?.toString())
-          .whereType<String>()
-          .toSet();
-      setState(() {
-        _attachments = files;
-        _pendingPhotoPaths.removeWhere(
-          (path) => uploadedNames.contains(p.basename(path)),
-        );
-        _loadingAttachments = false;
-      });
-    } catch (_) {
-      if (mounted) setState(() => _loadingAttachments = false);
-    }
   }
 
   Future<void> _loadDocument() async {
@@ -211,7 +179,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         _loadComments(),
         _loadActivity(),
         _loadCustomerDebt(doc),
-        _loadAttachments(),
+        ?_attachments.currentState?.reload(),
       ]);
     } catch (_) {
       // Best-effort — a failed pull-to-refresh just leaves the screen as-is.
@@ -784,149 +752,6 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     } finally {
       if (mounted) setState(() => _sharingPdf = false);
     }
-  }
-
-  /// Photographs the physical document (e.g. a signed paper copy, or a
-  /// receipt) with the camera and attaches it straight to this ALREADY-
-  /// SAVED record via `ErpService.uploadFile` — same "evidence captured
-  /// after saving, not during" pattern as GPS capture on send. Private
-  /// attachment (not publicly linkable), same default every other
-  /// attachment in this app's ecosystem would get from Desk's own
-  /// "Attach" button.
-  /// Copies the picker's own (possibly OS-clearable) cache file into a
-  /// durable app-support folder and queues a `photoAttach` job — replayed
-  /// by `SyncEngine` once online, which deletes the local copy only after
-  /// a confirmed-success upload.
-  Future<String> _queuePhotoOffline(String sourcePath) async {
-    final supportDir = await getApplicationSupportDirectory();
-    final photosDir = Directory(p.join(supportDir.path, 'pending_photos'));
-    await photosDir.create(recursive: true);
-    final destPath = p.join(
-      photosDir.path,
-      '${DateTime.now().microsecondsSinceEpoch}${p.extension(sourcePath)}',
-    );
-    await File(sourcePath).copy(destPath);
-    await SyncEngine().enqueue(
-      type: SyncJobType.photoAttach,
-      payload: {'doctype': widget.doctype, 'docname': widget.name},
-      localPhotoPath: destPath,
-    );
-    return destPath;
-  }
-
-  /// Returns `true` if it was QUEUED for later rather than uploaded live —
-  /// throws on a real failure.
-  Future<bool> _uploadOrQueuePhoto(String sourcePath) async {
-    if (!SyncStatusService().isOnline) {
-      _pendingPhotoPaths.add(await _queuePhotoOffline(sourcePath));
-      return true;
-    }
-    try {
-      await ErpService.uploadFile(
-        filePath: sourcePath,
-        doctype: widget.doctype,
-        docname: widget.name,
-      );
-      return false;
-    } catch (e) {
-      if (e is ErpException && e.isConnectivityFailure) {
-        _pendingPhotoPaths.add(await _queuePhotoOffline(sourcePath));
-        return true;
-      }
-      rethrow;
-    }
-  }
-
-  Future<void> _capturePhotoAndAttach() async {
-    if (_attachingPhoto) return;
-    final photo = await ImagePicker().pickImage(
-      source: ImageSource.camera,
-      imageQuality: 85,
-    );
-    if (photo == null) return;
-
-    setState(() => _attachingPhoto = true);
-    try {
-      final queued = await _uploadOrQueuePhoto(photo.path);
-      if (!mounted) return;
-      setState(() {});
-      if (!queued) {
-        await _loadAttachments();
-        if (!mounted) return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            queued
-                ? 'لا يوجد اتصال — تم حفظ الصورة وسترفع تلقائيًا'
-                : 'تم إرفاق الصورة بالمستند بنجاح',
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      final message = handleErpError(context, e);
-      if (message == null) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
-    } finally {
-      if (mounted) setState(() => _attachingPhoto = false);
-    }
-  }
-
-  /// Same idea as [_capturePhotoAndAttach] but from the gallery and
-  /// multiple images at once (`pickMultiImage`) — for attaching existing
-  /// photos (a customer's shop front, guarantee documents, etc.) instead
-  /// of shooting fresh ones. Uploads sequentially so one failure doesn't
-  /// silently drop the rest — reports how many actually made it.
-  Future<void> _pickAndUploadImages() async {
-    if (_uploadingImages) return;
-    final photos = await ImagePicker().pickMultiImage(imageQuality: 85);
-    if (photos.isEmpty) return;
-
-    setState(() => _uploadingImages = true);
-    var uploaded = 0;
-    var queued = 0;
-    Object? lastError;
-    for (final photo in photos) {
-      try {
-        if (await _uploadOrQueuePhoto(photo.path)) {
-          queued++;
-        } else {
-          uploaded++;
-        }
-      } catch (e) {
-        lastError = e;
-      }
-    }
-    if (!mounted) return;
-    setState(() {});
-    if (uploaded > 0) {
-      await _loadAttachments();
-      if (!mounted) return;
-    }
-    if (uploaded > 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تم إرفاق $uploaded صورة بالمستند')),
-      );
-    }
-    if (queued > 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('لا يوجد اتصال — تم حفظ $queued صورة وسترفع تلقائيًا'),
-        ),
-      );
-    }
-    if (lastError != null) {
-      final message = handleErpError(context, lastError);
-      if (message != null) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(message)));
-      }
-    }
-    setState(() => _uploadingImages = false);
   }
 
   /// Collect a payment against THIS specific invoice — reuses the standard
@@ -1903,68 +1728,27 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           ?_buildSalesTeamSection(doc),
           if (widget.doctype == 'Sales Order' ||
               widget.doctype == 'Sales Invoice' ||
-              widget.doctype == 'Customer' ||
               widget.doctype == 'Payment Entry' ||
               widget.doctype == 'Material Request') ...[
             const SizedBox(height: 12),
-            Row(
-              children: [
-                if (widget.doctype != 'Customer') ...[
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _sharingPdf ? null : _sharePdf,
-                      icon: _sharingPdf
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.picture_as_pdf_rounded, size: 16),
-                      label: Text(
-                        _sharingPdf ? 'جاري التجهيز...' : 'مشاركة / طباعة PDF',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _attachingPhoto ? null : _capturePhotoAndAttach,
-                    icon: _attachingPhoto
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.camera_alt_rounded, size: 16),
-                    label: Text(
-                      _attachingPhoto ? 'جاري الإرفاق...' : 'تصوير وإرفاق',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
             OutlinedButton.icon(
-              onPressed: _uploadingImages ? null : _pickAndUploadImages,
-              icon: _uploadingImages
+              onPressed: _sharingPdf ? null : _sharePdf,
+              icon: _sharingPdf
                   ? const SizedBox(
                       width: 14,
                       height: 14,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.photo_library_rounded, size: 16),
+                  : const Icon(Icons.picture_as_pdf_rounded, size: 16),
               label: Text(
-                _uploadingImages ? 'جاري الرفع...' : 'رفع صور من المعرض',
+                _sharingPdf ? 'جاري التجهيز...' : 'مشاركة / طباعة PDF',
               ),
             ),
           ],
-          AttachmentPreviewStrip(
-            attachments: _attachments,
-            localPaths: _pendingPhotoPaths,
-            loading: _loadingAttachments,
+          DocumentAttachments(
+            key: _attachments,
+            doctype: widget.doctype,
+            name: widget.name,
           ),
           if (widget.doctype == 'Sales Invoice' &&
               docstatus == 1 &&

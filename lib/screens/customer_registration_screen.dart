@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/attachment_field.dart';
+import '../utils/attachment_draft.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/auth_service.dart';
 import '../services/cache_service.dart';
@@ -163,6 +165,8 @@ class _CustomerRegistrationScreenState
     }
   }
 
+  final _attachments = AttachmentDraft();
+
   @override
   void dispose() {
     _nameController.dispose();
@@ -171,6 +175,8 @@ class _CustomerRegistrationScreenState
     _addressController.dispose();
     _guaranteesController.dispose();
     _creditLimitController.dispose();
+    // Still being saved: the files are on their way to the queue.
+    if (!_submitting) _attachments.dispose();
     super.dispose();
   }
 
@@ -419,9 +425,12 @@ class _CustomerRegistrationScreenState
         if (proposedLimit != null && proposedLimit > 0) {
           body['_proposedCreditLimit'] = proposedLimit;
         }
-        await SyncEngine().enqueue(
-          type: SyncJobType.customerRegistrationCreate,
-          payload: body,
+        await _attachments.handOver(
+          (files) => SyncEngine().enqueue(
+            type: SyncJobType.customerRegistrationCreate,
+            payload: body!,
+            attachments: files,
+          ),
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -450,6 +459,7 @@ class _CustomerRegistrationScreenState
       }
 
       final created = await ErpService.createDoc('Customer', body);
+      await _attachments.attachTo('Customer', created['name'] as String?);
       try {
         await CacheService.invalidate('Customer_list');
       } catch (_) {
@@ -492,9 +502,12 @@ class _CustomerRegistrationScreenState
           Navigator.of(context).pop();
           return true;
         }
-        await SyncEngine().enqueue(
-          type: SyncJobType.customerRegistrationCreate,
-          payload: capturedBody,
+        await _attachments.handOver(
+          (files) => SyncEngine().enqueue(
+            type: SyncJobType.customerRegistrationCreate,
+            payload: capturedBody,
+            attachments: files,
+          ),
         );
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
@@ -684,6 +697,7 @@ class _CustomerRegistrationScreenState
                       hint: 'اختر المنطقة',
                       onTap: _pickTerritory,
                     ),
+                  if (!_isEditing) AttachmentField(draft: _attachments),
                   if (_error != null) ...[
                     const SizedBox(height: 12),
                     _errorRow(),

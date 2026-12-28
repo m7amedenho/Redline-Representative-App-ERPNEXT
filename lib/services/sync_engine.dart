@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 
 import '../local_db/app_database.dart';
 import '../local_db/sync_job_type.dart';
@@ -13,14 +14,20 @@ import 'erp_service.dart';
 import 'sync_status_service.dart';
 
 class _ReplayResult {
-  const _ReplayResult(this.doctype, this.name);
+  const _ReplayResult(this.doctype, this.name, {this.attachTo});
   final String doctype;
   final String name;
+
+  /// Where the job's attachments belong, if not on [doctype]/[name].
+  final (String, String)? attachTo;
 }
 
 /// Uploads durable local jobs. Expense jobs use one atomic server operation
 /// and retain the same request ID across retries and app restarts.
 class SyncEngine {
+  @visibleForTesting
+  static void debugUse(AppDatabase db) => _instance = SyncEngine._(db);
+
   SyncEngine._(this._db) {
     // Only reacts to a genuine offline→online transition with something
     // actually queued — `SyncStatusService` notifies on every change
@@ -56,13 +63,12 @@ class SyncEngine {
 
   /// Saves a new offline action and immediately tries to drain the queue
   /// (a no-op if we're not actually online — [drainQueue] checks first).
-  /// [localPhotoPath] is only meaningful for [SyncJobType.photoAttach] —
-  /// the durable on-device copy of the picked image (never the picker's
-  /// own, possibly OS-clearable, cache path).
+  /// [attachments] are durable copies (see `AttachmentDraft`) to upload to
+  /// the document once the job has created it; saved with it or not at all.
   Future<int> enqueue({
     required SyncJobType type,
     required Map<String, dynamic> payload,
-    String? localPhotoPath,
+    List<String> attachments = const [],
   }) async {
     if (const {
           'salesOrderCreate',
@@ -77,17 +83,80 @@ class SyncEngine {
         '_mobileKey': payload['_mobileKey'] ?? ErpService.newRequestKey(),
       };
     }
-    final id = await _db
-        .into(_db.syncJobs)
-        .insert(
-          SyncJobsCompanion.insert(
-            jobType: type.name,
-            payload: jsonEncode(payload),
-            localPhotoPath: Value(localPhotoPath),
-          ),
-        );
+    final id = await _db.transaction(() async {
+      final id = await _db
+          .into(_db.syncJobs)
+          .insert(
+            SyncJobsCompanion.insert(
+              jobType: type.name,
+              payload: jsonEncode(payload),
+            ),
+          );
+      await _insertAttachments(attachments, const {}, waitFor: id);
+      return id;
+    });
     unawaited(drainQueue());
     return id;
+  }
+
+  /// Uploads [paths] to a document that is already on the server.
+  Future<void> attach(String doctype, String name, List<String> paths) async {
+    await _db.transaction(
+      () => _insertAttachments(paths, {'doctype': doctype, 'docname': name}),
+    );
+    unawaited(drainQueue());
+  }
+
+  Future<void> _insertAttachments(
+    List<String> paths,
+    Map<String, dynamic> target, {
+    int? waitFor,
+  }) async {
+    for (final path in paths) {
+      await _db
+          .into(_db.syncJobs)
+          .insert(
+            SyncJobsCompanion.insert(
+              jobType: SyncJobType.photoAttach.name,
+              payload: jsonEncode(target),
+              localPhotoPath: Value(path),
+              dependsOnJobId: Value(waitFor),
+            ),
+          );
+    }
+  }
+
+  /// Sends a stopped job again.
+  Future<void> retry(SyncJob job) async {
+    await (_db.update(
+      _db.syncJobs,
+    )..where((t) => t.id.equals(job.id) & t.status.equals(job.status))).write(
+      const SyncJobsCompanion(status: Value('pending'), lastError: Value(null)),
+    );
+    await drainQueue();
+  }
+
+  /// Removes a job from the phone with the attachments still waiting for it.
+  Future<void> discard(SyncJob job) async {
+    final removed = await _db.transaction(() async {
+      final waiting = await (_db.select(
+        _db.syncJobs,
+      )..where((t) => t.dependsOnJobId.equals(job.id))).get();
+      await (_db.delete(_db.syncJobs)..where(
+            (t) => t.id.equals(job.id) | t.dependsOnJobId.equals(job.id),
+          ))
+          .go();
+      return [job, ...waiting];
+    });
+    for (final gone in removed) {
+      final path = gone.localPhotoPath;
+      if (path == null) continue;
+      try {
+        await File(path).delete();
+      } on FileSystemException {
+        // Already gone.
+      }
+    }
   }
 
   /// Waits (bounded) for one queued job to leave the pending/inProgress
@@ -130,6 +199,16 @@ class SyncEngine {
     _draining = true;
     try {
       if (!_recovered) {
+        // An upload may be repeated: what arrived is recognised by its name.
+        await (_db.update(_db.syncJobs)
+              ..where((t) => t.status.equals('inProgress'))
+              ..where((t) => t.jobType.equals(SyncJobType.photoAttach.name)))
+            .write(
+              const SyncJobsCompanion(
+                status: Value('pending'),
+                retryCount: Value(1),
+              ),
+            );
         await (_db.update(
           _db.syncJobs,
         )..where((t) => t.status.equals('inProgress'))).write(
@@ -147,6 +226,7 @@ class SyncEngine {
         final job =
             await (_db.select(_db.syncJobs)
                   ..where((t) => t.status.equals(SyncJobStatus.pending.name))
+                  ..where((t) => t.dependsOnJobId.isNull())
                   ..orderBy([(t) => OrderingTerm.asc(t.id)])
                   ..limit(1))
                 .getSingleOrNull();
@@ -172,14 +252,28 @@ class SyncEngine {
     try {
       final payload = jsonDecode(job.payload) as Map<String, dynamic>;
       final result = await _replay(job, payload);
-      await (_db.update(_db.syncJobs)..where((t) => t.id.equals(job.id))).write(
-        SyncJobsCompanion(
-          status: Value(SyncJobStatus.success.name),
-          resultDoctype: Value(result.doctype),
-          resultName: Value(result.name),
-          updatedAt: Value(DateTime.now()),
-        ),
-      );
+      final (doctype, name) = result.attachTo ?? (result.doctype, result.name);
+      await _db.transaction(() async {
+        await (_db.update(
+          _db.syncJobs,
+        )..where((t) => t.id.equals(job.id))).write(
+          SyncJobsCompanion(
+            status: Value(SyncJobStatus.success.name),
+            resultDoctype: Value(result.doctype),
+            resultName: Value(result.name),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+        // The document exists now, so its attachments may go.
+        await (_db.update(
+          _db.syncJobs,
+        )..where((t) => t.dependsOnJobId.equals(job.id))).write(
+          SyncJobsCompanion(
+            payload: Value(jsonEncode({'doctype': doctype, 'docname': name})),
+            dependsOnJobId: const Value(null),
+          ),
+        );
+      });
     } catch (e) {
       final message = e is ErpException
           ? e.message
@@ -189,6 +283,10 @@ class SyncEngine {
           status: Value(
             e is ErpException && e.serverRejected
                 ? SyncJobStatus.failed.name
+                : job.jobType == SyncJobType.photoAttach.name &&
+                      e is ErpException &&
+                      job.retryCount < 3
+                ? SyncJobStatus.pending.name
                 : 'needsReview',
           ),
           lastError: Value(message),
@@ -243,6 +341,10 @@ class SyncEngine {
         return _ReplayResult(
           'Payment Entry',
           result['payment_entry'] as String,
+          attachTo: switch (result['expense_claim']) {
+            final String claim => ('Expense Claim', claim),
+            _ => null,
+          },
         );
       case 'photoAttach':
         return _replayPhotoAttach(job, payload);
@@ -351,11 +453,20 @@ class SyncEngine {
     if (localPath == null || !await File(localPath).exists()) {
       return _ReplayResult(doctype, docname);
     }
-    await ErpService.uploadFile(
-      filePath: localPath,
-      doctype: doctype,
-      docname: docname,
-    );
+    // The answer to an earlier attempt may have been lost on the way.
+    final arrived =
+        job.retryCount > 0 &&
+        (await ErpService.getAttachments(
+          doctype,
+          docname,
+        )).any((file) => file['file_name'] == p.basename(localPath));
+    if (!arrived) {
+      await ErpService.uploadFile(
+        filePath: localPath,
+        doctype: doctype,
+        docname: docname,
+      );
+    }
     try {
       await File(localPath).delete();
     } catch (_) {

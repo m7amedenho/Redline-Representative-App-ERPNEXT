@@ -1,7 +1,6 @@
 import 'dart:convert';
 
-import 'package:drift/drift.dart'
-    show Value, OrderingTerm, BooleanExpressionOperators;
+import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:printing/printing.dart';
@@ -27,7 +26,7 @@ const _jobTypeLabels = <String, String>{
   'expenseClaimPersonalCreate': 'مصروف شخصي',
   'expenseClaimVehicleLogChain': 'سجل مركبة + مصروف',
   'customerRegistrationCreate': 'تسجيل عميل',
-  'photoAttach': 'رفع صورة',
+  'photoAttach': 'رفع مرفق',
 };
 
 const _statusLabels = <String, String>{
@@ -69,7 +68,8 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
   }
 
   Future<void> _retry(SyncJob job) async {
-    if (job.status == 'needsReview') {
+    if (job.status == 'needsReview' &&
+        job.jobType != SyncJobType.photoAttach.name) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
@@ -91,12 +91,7 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
       );
       if (confirmed != true) return;
     }
-    await (_db.update(
-      _db.syncJobs,
-    )..where((t) => t.id.equals(job.id) & t.status.equals(job.status))).write(
-      const SyncJobsCompanion(status: Value('pending'), lastError: Value(null)),
-    );
-    await SyncEngine().drainQueue();
+    await SyncEngine().retry(job);
   }
 
   Future<void> _retryAllFailed(List<SyncJob> jobs) async {
@@ -113,9 +108,7 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
     if (_printing) return;
     setState(() => _printing = true);
     try {
-      final payload = Map<String, dynamic>.from(
-        jsonDecode(job.payload) as Map,
-      );
+      final payload = Map<String, dynamic>.from(jsonDecode(job.payload) as Map);
       final shown = payload.remove(ErpService.localPrintKey);
       final doc = <String, dynamic>{...payload, if (shown is Map) ...shown};
       final customer = (doc['customer'] ?? doc['party'])?.toString();
@@ -155,7 +148,7 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
         ),
         title: const Text('حذف العملية'),
         content: const Text(
-          'قد تكون العملية وصلت للسيرفر رغم فقدان الرد. راجع المستندات أولًا؛ الحذف يمسح الطلب المحلي فقط ولا يلغي أي مستند أو دفع على السيرفر.',
+          'قد تكون العملية وصلت للسيرفر رغم فقدان الرد. راجع المستندات أولًا؛ الحذف يمسح الطلب المحلي فقط ولا يلغي أي مستند أو دفع على السيرفر. وتُحذف معه مرفقاته التي لم تُرفع.',
         ),
         actions: [
           TextButton(
@@ -176,7 +169,7 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
       ),
     );
     if (confirmed == true) {
-      await (_db.delete(_db.syncJobs)..where((t) => t.id.equals(job.id))).go();
+      await SyncEngine().discard(job);
     }
   }
 
@@ -301,8 +294,9 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
                     itemBuilder: (context, i) {
                       final job = jobs[i];
                       final label = _jobTypeLabels[job.jobType] ?? job.jobType;
-                      final statusLabel =
-                          _statusLabels[job.status] ?? job.status;
+                      final statusLabel = job.dependsOnJobId != null
+                          ? 'بانتظار المستند'
+                          : _statusLabels[job.status] ?? job.status;
                       final canOpen =
                           job.status == SyncJobStatus.success.name &&
                           job.resultDoctype != null &&

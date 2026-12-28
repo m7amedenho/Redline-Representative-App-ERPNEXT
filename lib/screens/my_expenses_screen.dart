@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../widgets/document_attachments.dart';
 import '../local_db/app_database.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/auth_service.dart';
@@ -313,13 +314,41 @@ class _MyExpensesScreenState extends State<MyExpensesScreen> {
                     ),
                   ),
                 ),
-              for (final r in rows) _ExpenseTile(row: r),
+              for (final r in rows)
+                GestureDetector(
+                  onTap: r.reference == null
+                      ? null
+                      : () => _showAttachments(r.reference!),
+                  child: _ExpenseTile(row: r),
+                ),
             ],
           ],
         ),
       ),
     );
   }
+
+  void _showAttachments(String claim) => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.lightGray,
+    builder: (context) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'مرفقات المصروف $claim',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+            DocumentAttachments(doctype: 'Expense Claim', name: claim),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _summaryCard(num total, int count) => Container(
     padding: const EdgeInsets.all(16),

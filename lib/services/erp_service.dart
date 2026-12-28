@@ -689,6 +689,17 @@ class ErpService {
     throw const ErpException('لم يُرجع السيرفر ملف PDF صالحًا.');
   }
 
+  /// The content of an attached file, by its `file_url`.
+  static Future<Uint8List> fileBytes(String url) async {
+    final response = await _send(
+      'GET',
+      url,
+      responseType: ResponseType.bytes,
+      timeout: const Duration(minutes: 2),
+    );
+    return Uint8List.fromList((response.data as List).cast<int>());
+  }
+
   /// Same as [callMethod] but for RPCs whose payload is a bare JSON array
   /// rather than an object (e.g. `get_outstanding_reference_documents`).
   static Future<List<dynamic>> callMethodList(
@@ -1469,7 +1480,7 @@ class ErpService {
               validateStatus: (status) => status != null && status < 500,
             ),
           )
-          .timeout(_hardNetworkTimeout);
+          .timeout(const Duration(minutes: 2));
     } on DioException catch (e) {
       throw _mapDioException(e);
     } on TimeoutException {

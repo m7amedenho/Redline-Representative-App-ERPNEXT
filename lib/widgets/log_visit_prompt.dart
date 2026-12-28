@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
+import 'attachment_field.dart';
+import '../utils/attachment_draft.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/erp_service.dart';
 import '../services/location_capture_service.dart';
@@ -48,6 +50,7 @@ Future<void> promptLogVisit(
   if (wantsToLog != true || !context.mounted) return;
 
   final notesController = TextEditingController();
+  final attachments = AttachmentDraft();
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
@@ -55,11 +58,24 @@ Future<void> promptLogVisit(
         borderRadius: BorderRadius.circular(AppRadius.card),
       ),
       title: const Text('ملاحظات الزيارة'),
-      content: TextFormField(
-        controller: notesController,
-        maxLines: 3,
-        autofocus: true,
-        decoration: const InputDecoration(hintText: 'ملاحظات (اختياري)...'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: notesController,
+                maxLines: 3,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'ملاحظات (اختياري)...',
+                ),
+              ),
+              AttachmentField(draft: attachments),
+            ],
+          ),
+        ),
       ),
       actions: [
         TextButton(
@@ -75,7 +91,7 @@ Future<void> promptLogVisit(
   );
   final notes = notesController.text.trim();
   notesController.dispose();
-  if (confirmed != true) return;
+  if (confirmed != true) return attachments.dispose();
 
   Map<String, dynamic>? visitBody;
   try {
@@ -101,12 +117,16 @@ Future<void> promptLogVisit(
     };
     final queued = !SyncStatusService().isOnline;
     if (queued) {
-      await SyncEngine().enqueue(
-        type: SyncJobType.customerVisitCreate,
-        payload: {...visitBody, 'visit_datetime': visitTimeNow()},
+      await attachments.handOver(
+        (files) => SyncEngine().enqueue(
+          type: SyncJobType.customerVisitCreate,
+          payload: {...visitBody!, 'visit_datetime': visitTimeNow()},
+          attachments: files,
+        ),
       );
     } else {
-      await ErpService.createDoc('Customer Visit', visitBody);
+      final created = await ErpService.createDoc('Customer Visit', visitBody);
+      await attachments.attachTo('Customer Visit', created['name'] as String?);
     }
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -121,9 +141,12 @@ Future<void> promptLogVisit(
     }
   } on ErpException catch (e) {
     if (e.isConnectivityFailure && visitBody != null) {
-      await SyncEngine().enqueue(
-        type: SyncJobType.customerVisitCreate,
-        payload: {...visitBody, 'visit_datetime': visitTimeNow()},
+      await attachments.handOver(
+        (files) => SyncEngine().enqueue(
+          type: SyncJobType.customerVisitCreate,
+          payload: {...visitBody!, 'visit_datetime': visitTimeNow()},
+          attachments: files,
+        ),
       );
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -141,6 +164,8 @@ Future<void> promptLogVisit(
         ),
       );
     }
+  } finally {
+    attachments.dispose();
   }
 }
 

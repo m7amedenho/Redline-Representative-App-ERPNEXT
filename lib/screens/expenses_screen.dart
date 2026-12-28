@@ -2,6 +2,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/attachment_field.dart';
+import '../utils/attachment_draft.dart';
 import '../utils/arabic_search.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/cache_service.dart';
@@ -91,12 +93,16 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       _type == 'vehicle' &&
       (_vehicleSubtype == 'fuel' || _vehicleSubtype == 'maintenance');
 
+  final _attachments = AttachmentDraft();
+
   @override
   void dispose() {
     _fuelController.dispose();
     _odometerController.dispose();
     _amountController.dispose();
     _notesController.dispose();
+    // Still being saved: the files are on their way to the queue.
+    if (!_submitting) _attachments.dispose();
     super.dispose();
   }
 
@@ -373,7 +379,11 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       // immediately when the server is reachable. The user is only told it
       // is "queued" when it actually could not be sent right now.
       final engine = SyncEngine();
-      final jobId = await engine.enqueue(type: type, payload: payload);
+      final files = _attachments.paths;
+      final jobId = await _attachments.handOver(
+        (paths) =>
+            engine.enqueue(type: type, payload: payload, attachments: paths),
+      );
       final job = await engine.waitForJob(jobId);
       if (!mounted) return true;
       final messenger = ScaffoldMessenger.of(context);
@@ -393,6 +403,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       }
       if (job?.status == SyncJobStatus.failed.name) {
         // Rejected by the server: keep the form so the rep can fix it.
+        await _attachments.takeBack(files);
+        if (!mounted) return false;
         setState(() => _error = job?.lastError ?? 'رفض السيرفر تسجيل المصروف.');
         return false;
       }
@@ -698,6 +710,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 maxLines: 3,
                 decoration: const InputDecoration(hintText: 'تفاصيل إضافية...'),
               ),
+              AttachmentField(draft: _attachments),
               if (_error != null) ...[const SizedBox(height: 12), _errorRow()],
             ],
           ),
@@ -767,6 +780,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 maxLines: 3,
                 decoration: const InputDecoration(hintText: 'تفاصيل إضافية...'),
               ),
+              AttachmentField(draft: _attachments),
               if (_error != null) ...[const SizedBox(height: 12), _errorRow()],
             ],
           ),
