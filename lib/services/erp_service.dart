@@ -346,12 +346,14 @@ class ErpService {
   /// unauthenticated health-check method, so this is cheap: no doctype
   /// permission, no meaningful payload. Never throws â€” any failure (no
   /// session, timeout, DNS, 5xx) just means "not reachable right now".
-  static Future<bool> ping() async {
+  static Future<bool> ping({
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
     try {
       final response = await _send(
         'GET',
         '/api/method/ping',
-      ).timeout(const Duration(seconds: 3));
+      ).timeout(timeout);
       return response.statusCode == 200;
     } catch (_) {
       return false;

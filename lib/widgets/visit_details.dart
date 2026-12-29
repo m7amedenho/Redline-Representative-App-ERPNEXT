@@ -130,7 +130,10 @@ class VisitDetailsView extends StatelessWidget {
   Widget build(BuildContext context) {
     final more = this.more;
     final customer = doc['customer'] as String? ?? '';
-    final label = more?['customer_name'] as String? ?? customer;
+    final label =
+        more?['customer_name'] as String? ??
+        doc['customer_name'] as String? ??
+        customer;
     final point = visitPoint(doc['location']);
     final phones = (more?['phones'] as List? ?? const []).cast<String>();
     final receipts = _rows(more?['receipts']);
@@ -140,7 +143,7 @@ class VisitDetailsView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _card([
-          _line('العميل', label),
+          _line(customer.isEmpty ? 'عميل جديد (غير مسجل)' : 'العميل', label),
           _line('المندوب', doc['sales_person']),
           _line('نوع الزيارة', doc['visit_type']),
           _line(
@@ -191,15 +194,16 @@ class VisitDetailsView extends StatelessWidget {
             child: Center(child: CircularProgressIndicator()),
           )
         else ...[
-          _card([
-            _title('التحصيل'),
-            if (receipts.isEmpty)
-              const Text(
-                'لا يوجد تحصيل مسجل مع هذه الزيارة',
-                style: TextStyle(color: AppColors.midGray, fontSize: 13),
-              ),
-            for (final r in receipts) _document(context, r),
-          ]),
+          if (customer.isNotEmpty)
+            _card([
+              _title('التحصيل'),
+              if (receipts.isEmpty)
+                const Text(
+                  'لا يوجد تحصيل مسجل مع هذه الزيارة',
+                  style: TextStyle(color: AppColors.midGray, fontSize: 13),
+                ),
+              for (final r in receipts) _document(context, r),
+            ]),
           if (others.isNotEmpty)
             _card([
               _title('تحصيلات أخرى من العميل في نفس اليوم'),

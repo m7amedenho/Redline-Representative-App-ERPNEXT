@@ -28,10 +28,11 @@ def split_receipts(rows, linked, paper):
 @frappe.whitelist()
 def details(name):
     allowed, _ = _scope()
-    fields = ["name", "customer", "sales_person", "visit_datetime", "receipt_number", "reference_doctype", "reference_name"]
+    fields = ["name", "customer", "customer_name", "owner", "sales_person", "visit_datetime", "receipt_number", "reference_doctype", "reference_name"]
     visit = frappe.db.get_value("Customer Visit", name, fields, as_dict=True) if isinstance(name, str) else None
     # The same answer for a missing visit and someone else's, so names cannot be probed.
-    if not visit or visit.sales_person not in {p.name for p in allowed}:
+    owners = {p.custom_user for p in allowed if p.custom_user}
+    if not visit or (visit.sales_person not in {p.name for p in allowed} if visit.sales_person else visit.owner not in owners):
         frappe.throw("الزيارة خارج نطاقك", frappe.PermissionError)
 
     linked = visit.reference_name if visit.reference_doctype == "Payment Entry" else None
@@ -57,14 +58,15 @@ def details(name):
         if (row.get("remarks") or "").startswith(("Amount ", "المبلغ ")):
             row.remarks = None
 
-    customer = frappe.db.get_value("Customer", visit.customer, ["customer_name", "mobile_no", "custom_رقم_الهاتف as phone",
+    customer = visit.customer and frappe.db.get_value("Customer", visit.customer, ["customer_name", "mobile_no", "custom_رقم_الهاتف as phone",
         "custom_رقم_الهاتف_اخر as other_phone", "custom_العنوان as address"], as_dict=True) or frappe._dict()
-    before = frappe.db.sql("""select v.customer, coalesce(c.customer_name, v.customer) label, v.visit_datetime
+    before = frappe.db.sql("""select v.customer, coalesce(c.customer_name, v.customer_name, v.customer) label, v.visit_datetime
         from `tabCustomer Visit` v left join tabCustomer c on c.name=v.customer
-        where v.sales_person=%s and v.docstatus<2 and v.name!=%s and v.visit_datetime>=%s and v.visit_datetime<%s
-        order by v.visit_datetime""", (visit.sales_person, visit.name, getdate(visit.visit_datetime), visit.visit_datetime), as_dict=True)
+        where (v.sales_person=%s or (coalesce(v.sales_person,'')='' and %s='' and v.owner=%s))
+        and v.docstatus<2 and v.name!=%s and v.visit_datetime>=%s and v.visit_datetime<%s
+        order by v.visit_datetime""", (visit.sales_person or None, visit.sales_person or "", visit.owner, visit.name, getdate(visit.visit_datetime), visit.visit_datetime), as_dict=True)
     return {
-        "customer_name": customer.customer_name or visit.customer,
+        "customer_name": customer.customer_name or visit.customer_name or visit.customer,
         "phones": [p for p in dict.fromkeys((customer.phone, customer.other_phone, customer.mobile_no)) if p],
         "address": customer.address,
         "currency": frappe.db.get_default("currency") or "",

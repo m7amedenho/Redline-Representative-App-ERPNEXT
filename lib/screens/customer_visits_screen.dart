@@ -51,7 +51,7 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen> {
           top: Radius.circular(AppRadius.card),
         ),
       ),
-      builder: (context) => _LogVisitSheet(presetCustomer: presetCustomer),
+      builder: (context) => LogVisitSheet(presetCustomer: presetCustomer),
     );
     if (result == true) {
       _report.currentState?.reload();
@@ -106,22 +106,27 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen> {
 
 /// حوار تسجيل زيارة — يلتقط GPS تلقائيًا ويمنع الحفظ لو تعذر
 /// تحديد الموقع، لضمان أن كل Customer Visit جديد يحمل نقطة خريطة فعلية.
-class _LogVisitSheet extends StatefulWidget {
-  const _LogVisitSheet({this.presetCustomer});
+class LogVisitSheet extends StatefulWidget {
+  @visibleForTesting
+  const LogVisitSheet({super.key, this.presetCustomer, this.types});
 
   final PickedRecord? presetCustomer;
 
+  /// Instead of asking the server, in tests.
+  final List<String>? types;
+
   @override
-  State<_LogVisitSheet> createState() => _LogVisitSheetState();
+  State<LogVisitSheet> createState() => _LogVisitSheetState();
 }
 
-class _LogVisitSheetState extends State<_LogVisitSheet> {
+class _LogVisitSheetState extends State<LogVisitSheet> {
   PickedRecord? _customer;
 
   /// From ERPNext — see [ErpService.visitTypes]. `null` until loaded.
   List<String>? _visitTypes;
   String? _visitType;
   final _notesController = TextEditingController();
+  final _newNameController = TextEditingController();
   final _receiptController = TextEditingController();
   bool _submitting = false;
   bool _lastSubmitWasQueued = false;
@@ -136,8 +141,13 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
   }
 
   Future<void> _loadVisitTypes() async {
-    final types = await ErpService.visitTypes();
+    final all = widget.types ?? await ErpService.visitTypes();
     if (!mounted) return;
+    // The customer is already known here, so he is not a new one.
+    final types = [
+      for (final type in all)
+        if (type != newCustomerVisit || widget.presetCustomer == null) type,
+    ];
     setState(() {
       _visitTypes = types;
       if (_visitType == null || !types.contains(_visitType)) {
@@ -148,9 +158,18 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
 
   final _attachments = AttachmentDraft();
 
+  /// Somebody not recorded yet: a name is written instead of being chosen.
+  bool get _isNew => _visitType == newCustomerVisit;
+
+  bool get _ready => _isNew
+      ? _newNameController.text.trim().isNotEmpty &&
+            _notesController.text.trim().isNotEmpty
+      : _customer != null;
+
   @override
   void dispose() {
     _notesController.dispose();
+    _newNameController.dispose();
     _receiptController.dispose();
     // Still being saved: the files are on their way to the queue.
     if (!_submitting) _attachments.dispose();
@@ -253,8 +272,8 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
   /// `false` هنا معناها فشل حقيقي — [SwipeToConfirmButton] بيعكسها كحالة
   /// حمراء بدل ما يفترض النجاح لمجرد إن حركة السحب خلصت.
   Future<bool> _submit() async {
-    final customer = _customer;
-    if (customer == null) return false;
+    if (!_ready) return false;
+    final customer = _isNew ? null : _customer;
     if (_visitType == null) {
       setState(() => _error = 'اختر نوع الزيارة');
       return false;
@@ -287,11 +306,15 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
         return false;
       }
       body = <String, dynamic>{
-        'customer': customer.name,
+        if (customer == null)
+          'customer_name': _newNameController.text.trim()
+        else
+          'customer': customer.name,
         'visit_type': _visitType,
-        if (receipt.isNotEmpty) 'receipt_number': receipt,
-        if (customer.subtitle != null && customer.subtitle!.isNotEmpty)
-          'territory': customer.subtitle!.split(' • ').first,
+        if (_visitType == 'تحصيل' && receipt.isNotEmpty)
+          'receipt_number': receipt,
+        if (customer?.subtitle?.isNotEmpty ?? false)
+          'territory': customer!.subtitle!.split(' • ').first,
         if (_notesController.text.trim().isNotEmpty)
           'notes': _notesController.text.trim(),
         'location': location,
@@ -394,39 +417,55 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
               ),
               const SizedBox(height: 16),
-              Material(
-                color: AppColors.lightGray,
-                borderRadius: BorderRadius.circular(AppRadius.field),
-                child: InkWell(
+              if (_isNew) ...[
+                TextFormField(
+                  controller: _newNameController,
+                  maxLength: 140,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'اسم العميل الجديد',
+                    helperText: 'لا يلزم أن يكون مسجلًا من قبل',
+                    counterText: '',
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ] else
+                Material(
+                  color: AppColors.lightGray,
                   borderRadius: BorderRadius.circular(AppRadius.field),
-                  onTap: widget.presetCustomer != null ? null : _pickCustomer,
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Row(
-                      children: [
-                        Icon(Icons.storefront_rounded, color: AppColors.accent),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            _customer?.label ?? 'اختر العميل',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: _customer == null
-                                  ? AppColors.midGray
-                                  : AppColors.black,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(AppRadius.field),
+                    onTap: widget.presetCustomer != null ? null : _pickCustomer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.storefront_rounded,
+                            color: AppColors.accent,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _customer?.label ?? 'اختر العميل',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: _customer == null
+                                    ? AppColors.midGray
+                                    : AppColors.black,
+                              ),
                             ),
                           ),
-                        ),
-                        if (widget.presetCustomer == null)
-                          const Icon(
-                            Icons.chevron_left_rounded,
-                            color: AppColors.midGray,
-                          ),
-                      ],
+                          if (widget.presetCustomer == null)
+                            const Icon(
+                              Icons.chevron_left_rounded,
+                              color: AppColors.midGray,
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
               const SizedBox(height: 16),
               const Text(
                 'نوع الزيارة',
@@ -501,9 +540,14 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
               TextFormField(
                 controller: _notesController,
                 maxLines: 3,
-                decoration: const InputDecoration(
-                  hintText: 'ملاحظات (اختياري)...',
+                decoration: InputDecoration(
+                  hintText: _isNew
+                      ? 'ما الذي تم في الزيارة؟'
+                      : 'ملاحظات (اختياري)...',
                 ),
+                onChanged: (_) {
+                  if (_isNew) setState(() {});
+                },
               ),
               AttachmentField(draft: _attachments),
               if (_error != null) ...[
@@ -518,9 +562,9 @@ class _LogVisitSheetState extends State<_LogVisitSheet> {
               ],
               const SizedBox(height: 16),
               Opacity(
-                opacity: (_customer == null || _submitting) ? 0.4 : 1,
+                opacity: (!_ready || _submitting) ? 0.4 : 1,
                 child: IgnorePointer(
-                  ignoring: _customer == null || _submitting,
+                  ignoring: !_ready || _submitting,
                   child: SwipeToConfirmButton(
                     label: 'اسحب لحفظ الزيارة',
                     confirmedLabel: 'تم الحفظ',

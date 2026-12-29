@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
@@ -301,13 +302,21 @@ class _ActivityViewState extends State<ActivityView> {
 
   ActivityData get data => widget.data;
 
-  void _openVisit(BuildContext context, Map<String, dynamic> visit) =>
-      showCustomerCard(
-        context,
-        customer: visit['customer'] as String,
-        label: customerOf(visit),
-        visit: visit,
+  void _openVisit(BuildContext context, Map<String, dynamic> visit) {
+    if (isNewCustomer(visit)) {
+      context.push(
+        '/document/${Uri.encodeComponent('Customer Visit')}'
+        '/${Uri.encodeComponent(visit['name'] as String)}',
       );
+      return;
+    }
+    showCustomerCard(
+      context,
+      customer: visit['customer'] as String,
+      label: customerOf(visit),
+      visit: visit,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

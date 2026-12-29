@@ -107,8 +107,18 @@ class SyncEngine {
       return id;
     });
     unawaited(drainQueue());
+    // Expenses always pass through the queue, server or no server; their
+    // screen waits for the answer and decides for itself.
+    if (type != SyncJobType.expenseClaimPersonalCreate &&
+        type != SyncJobType.expenseClaimVehicleLogChain) {
+      onQueued?.call();
+    }
     return id;
   }
+
+  /// Called when something had to be kept on the phone because the server
+  /// could not be reached.
+  static VoidCallback? onQueued;
 
   /// Uploads [paths] to a document that is already on the server.
   Future<void> attach(String doctype, String name, List<String> paths) async {

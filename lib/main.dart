@@ -48,6 +48,7 @@ import 'services/notification_route_resolver.dart';
 import 'theme/app_theme.dart';
 import 'utils/attachment_draft.dart';
 import 'utils/companies.dart';
+import 'widgets/outage_notice.dart';
 import 'widgets/search_picker.dart';
 
 Future<void> main() async {
@@ -68,6 +69,7 @@ Future<void> main() async {
   // (which never calls this `main`) never touches it.
   await BackgroundUploads.start();
   SyncEngine();
+  SyncEngine.onQueued = () => unawaited(OutageNotice.show());
   unawaited(_sweep());
   runApp(const RedErpApp());
 }
@@ -324,7 +326,10 @@ class _RedErpAppState extends State<RedErpApp> {
       builder: (context, child) {
         return Directionality(
           textDirection: TextDirection.rtl,
-          child: child ?? const SizedBox.shrink(),
+          child: OutageNotice(
+            onQueue: () => _router.push('/sync-queue'),
+            child: child ?? const SizedBox.shrink(),
+          ),
         );
       },
     );

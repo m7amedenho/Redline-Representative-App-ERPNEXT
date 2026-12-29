@@ -34,7 +34,11 @@ class ActivityData {
       visits.where((v) => v['visit_type'] == type).length;
 
   /// Different customers over all reps, so one seen by two reps counts once.
-  int get customers => visits.map((v) => v['customer']).toSet().length;
+  /// Someone who is not a customer yet is known by name only.
+  int get customers => visits
+      .map((v) => isNewCustomer(v) ? customerOf(v) : v['customer'])
+      .toSet()
+      .length;
 
   /// Each visit's place in its rep's day: 1, 2, 3...
   late final Map<String, int> order = () {
@@ -59,6 +63,13 @@ String timeOf(Object? datetime) {
   final text = datetime?.toString() ?? '';
   return text.length >= 16 ? text.substring(11, 16) : '';
 }
+
+/// The visit type that may be recorded before the customer is.
+const newCustomerVisit = 'استهداف عميل جديد';
+
+/// A visit to somebody with no customer record.
+bool isNewCustomer(Map<String, dynamic> visit) =>
+    (visit['customer'] as String? ?? '').isEmpty;
 
 String customerOf(Map<String, dynamic> row) =>
     ((row['customer_name'] ?? row['customer']) as String?) ?? '—';

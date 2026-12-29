@@ -410,6 +410,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       }
       _lastSubmitWasQueued = true;
       setState(_resetToStart);
+      if (job == null) SyncEngine.onQueued?.call();
       messenger.showSnackBar(
         SnackBar(
           content: Text(

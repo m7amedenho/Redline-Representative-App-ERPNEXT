@@ -30,6 +30,17 @@ def in_scope(people, user, roles, inactive=()):
     return own + [p for p in others if p["name"] not in seen and p["employee"] not in inactive]
 
 
+def _office(people, user, mine):
+    """People with no sales person of their own whose visits would belong to nobody: a general manager, say."""
+    linked = {p.custom_user for p in people if p.custom_user}
+    owners = frappe.db.sql("""select distinct owner from `tabCustomer Visit`
+        where coalesce(sales_person,'')='' and docstatus<2""", pluck=True)
+    users = [u for u in dict.fromkeys([*([user] if cint(mine) else []), *owners]) if u not in linked]
+    names = dict(frappe.get_all("User", filters={"name": ["in", users]}, fields=["name", "full_name"], as_list=True)) if users else {}
+    return [frappe._dict(name=u, sales_person_name=names.get(u), custom_user=u, employee=None, is_group=0, office=True)
+            for u in users]
+
+
 def point_of(location):
     """[latitude, longitude] of a Geolocation value, or None."""
     try:
@@ -50,7 +61,10 @@ def _scope(sales_person=None, mine=False):
         frappe.throw("سجّل الدخول أولًا", frappe.PermissionError)
     people = frappe.get_all("Sales Person", filters={"enabled": 1}, fields=FIELDS, order_by="lft", limit_page_length=0)
     left = set(frappe.get_all("Employee", filters={"status": ["!=", "Active"]}, pluck="name", limit_page_length=0))
-    allowed = in_scope(people, user, set(frappe.get_roles(user)), left)
+    roles = set(frappe.get_roles(user))
+    allowed = in_scope(people, user, roles, left)
+    if roles & GENERAL:
+        allowed += _office(people, user, mine)
     if not allowed:
         frappe.throw("حسابك غير مربوط بمندوب", frappe.PermissionError)
     chosen = [p for p in allowed if p.custom_user == user] if cint(mine) else allowed
@@ -67,19 +81,26 @@ def _label(person):
 
 @frappe.whitelist()
 def report(from_date, to_date, sales_person=None, mine=0):
+    from red_app.company_choice import picked
+
     start, end = getdate(from_date), getdate(to_date)
     if start > end or (end - start).days > 366:
         frappe.throw("الفترة غير صحيحة")
     allowed, reps = _scope(sales_person, mine)
     names = tuple(p.name for p in reps) or ("",)
-    by_user = {p.custom_user: p.name for p in reps if p.custom_user}
+    by_owner = {p.custom_user: p.name for p in reps if p.custom_user}
+    # Receipts and invoices the office writes are not somebody's field work.
+    by_user = {p.custom_user: p.name for p in reps if p.custom_user and not p.office}
     args = {"start": start, "end": end, "next": end + timedelta(days=1), "reps": names,
-            "users": tuple(by_user) or ("",), "limit": LIMIT + 1}
+            "users": tuple(by_user) or ("",), "owners": tuple(by_owner) or ("",),
+            "limit": LIMIT + 1, "company": picked() or ""}
 
-    visits = frappe.db.sql("""select v.name, v.sales_person, v.customer, c.customer_name, v.territory, v.visit_type,
+    visits = frappe.db.sql("""select v.name, v.sales_person, v.owner, coalesce(v.customer,'') customer,
+            coalesce(c.customer_name, v.customer_name) customer_name, v.territory, v.visit_type,
             v.visit_datetime, v.notes, v.receipt_number, v.reference_doctype, v.reference_name, v.location
         from `tabCustomer Visit` v left join tabCustomer c on c.name=v.customer
-        where v.docstatus<2 and v.sales_person in %(reps)s
+        where v.docstatus<2
+        and (v.sales_person in %(reps)s or (coalesce(v.sales_person,'')='' and v.owner in %(owners)s))
         and v.visit_datetime>=%(start)s and v.visit_datetime<%(next)s
         order by v.visit_datetime, v.creation limit %(limit)s""", args, as_dict=True)
     collections = frappe.db.sql("""select p.name, p.`المندوب` sales_person, p.owner, p.party customer,
@@ -87,6 +108,7 @@ def report(from_date, to_date, sales_person=None, mine=0):
             p.`custom_رقم_الإيصال_الورقي` receipt_number
         from `tabPayment Entry` p where p.docstatus=1 and p.payment_type='Receive' and p.party_type='Customer'
         and p.posting_date between %(start)s and %(end)s
+        and (%(company)s='' or p.company=%(company)s)
         and (p.`المندوب` in %(reps)s or (coalesce(p.`المندوب`,'')='' and p.owner in %(users)s))
         order by p.posting_date, p.creation limit %(limit)s""", args, as_dict=True)
     sales = frappe.db.sql("""select i.name, s.sales_person, i.owner, i.customer, i.customer_name, i.posting_date, i.creation,
@@ -96,6 +118,7 @@ def report(from_date, to_date, sales_person=None, mine=0):
         left join `tabSales Team` s on s.parent=i.name and s.parenttype='Sales Invoice'
         where i.docstatus<2 and coalesce(i.is_opening,'No')!='Yes'
         and i.posting_date between %(start)s and %(end)s
+        and (%(company)s='' or i.company=%(company)s)
         and (s.sales_person in %(reps)s or (s.sales_person is null and i.owner in %(users)s))
         and coalesce(i.workflow_state,'') not in ('مرفوض','Rejected')
         order by i.posting_date, i.creation limit %(limit)s""", args, as_dict=True)
@@ -104,6 +127,8 @@ def report(from_date, to_date, sales_person=None, mine=0):
 
     for row in visits:
         row.point = point_of(row.pop("location"))
+        row.sales_person = row.sales_person or by_owner.get(row.owner, row.owner)
+        row.pop("owner")
     for row in [*collections, *sales]:
         row.sales_person = row.sales_person or by_user[row.pop("owner")]
         row.pop("owner", None)
@@ -131,7 +156,7 @@ def totals(rep, visits, collections, sales):
     for visit in mine:
         types[visit["visit_type"]] = types.get(visit["visit_type"], 0) + 1
     return {
-        "visits": len(mine), "customers": len({v["customer"] for v in mine}), "types": types,
+        "visits": len(mine), "customers": len({v["customer"] or v.get("customer_name") for v in mine}), "types": types,
         "collections": round(sum(c["amount"] for c in collections if c["sales_person"] == rep), 2),
         "sales": round(sum(s["amount"] for s in sales if s["sales_person"] == rep and not s["pending"]), 2),
     }
