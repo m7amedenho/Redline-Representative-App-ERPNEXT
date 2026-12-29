@@ -14,17 +14,37 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
+      # play_store/ holds old bundles (140 MB) that the build never reads.
       - uses: actions/checkout@v6
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/play_store/
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.47.8'
           cache: true
+
+      # A private repository gets a runner with 8 GB of memory in all, which is
+      # what android/gradle.properties lets Gradle's heap alone grow to. These
+      # user-level values win over the project's, on the runner only.
+      - name: Fit Gradle to the runner's memory
+        run: |
+          mkdir -p ~/.gradle
+          {
+            echo "org.gradle.jvmargs=-Xmx4G -XX:MaxMetaspaceSize=1G -XX:ReservedCodeCacheSize=256m"
+            echo "org.gradle.workers.max=2"
+            echo "kotlin.compiler.execution.strategy=in-process"
+          } >> ~/.gradle/gradle.properties
+          free -h
 
       # Preferred: signing material from repository secrets. When the
       # secrets are not configured yet, the committed android/key.properties
