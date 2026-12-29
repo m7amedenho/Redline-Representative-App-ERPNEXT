@@ -52,6 +52,20 @@ class SyncJobs extends Table {
   /// original picker cache path, which the OS can clear at any time).
   TextColumn get localPhotoPath => text().nullable()();
 
+  /// `photo_attach` jobs only — made once and sent with every attempt, by
+  /// which the server knows the file. Null in a job of an older version.
+  TextColumn get uploadKey => text().nullable()();
+
+  /// `photo_attach` jobs only — of the bytes in [localPhotoPath].
+  TextColumn get sha256 => text().nullable()();
+
+  /// `photo_attach` jobs only — not before this moment; null means at once.
+  DateTimeColumn get nextAttemptAt => dateTime().nullable()();
+
+  /// `<site>|<user>` the job belongs to, see `AuthService.owners`. It is
+  /// shown to and sent as nobody else. Null in a job of an older version.
+  TextColumn get owner => text().nullable()();
+
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 }

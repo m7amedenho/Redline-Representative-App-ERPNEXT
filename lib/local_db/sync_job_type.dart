@@ -38,3 +38,11 @@ enum SyncJobType {
 }
 
 enum SyncJobStatus { pending, inProgress, success, failed, needsReview }
+
+/// How far the upload of a file is, for the user.
+String uploadStateLabel(String status) => switch (status) {
+  'pending' => 'في انتظار الرفع',
+  'inProgress' => 'جارٍ الرفع',
+  'success' => 'تم الرفع',
+  _ => 'تحتاج مراجعة',
+};

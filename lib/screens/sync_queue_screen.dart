@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:printing/printing.dart';
@@ -55,13 +54,13 @@ class SyncQueueScreen extends StatefulWidget {
 }
 
 class _SyncQueueScreenState extends State<SyncQueueScreen> {
-  final _db = AppDatabase.instance;
+  final _jobs = SyncEngine().watch(finished: true);
   bool _syncingNow = false;
 
   Future<void> _syncNow() async {
     setState(() => _syncingNow = true);
     try {
-      await SyncEngine().drainQueue();
+      await SyncEngine().drainQueue(now: true);
     } finally {
       if (mounted) setState(() => _syncingNow = false);
     }
@@ -252,12 +251,10 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
       ),
       body: SafeArea(
         child: StreamBuilder<List<SyncJob>>(
-          stream: (_db.select(
-            _db.syncJobs,
-          )..orderBy([(t) => OrderingTerm.desc(t.id)])).watch(),
+          stream: _jobs,
           builder: (context, snapshot) {
             if (!snapshot.hasData) return const LoadingIndicator();
-            final jobs = snapshot.data!;
+            final jobs = snapshot.data!.reversed.toList();
             if (jobs.isEmpty) {
               return const Center(
                 child: Text(
@@ -294,7 +291,11 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
                     itemBuilder: (context, i) {
                       final job = jobs[i];
                       final label = _jobTypeLabels[job.jobType] ?? job.jobType;
-                      final statusLabel = job.dependsOnJobId != null
+                      final isFile =
+                          job.jobType == SyncJobType.photoAttach.name;
+                      final statusLabel = isFile
+                          ? uploadStateLabel(job.status)
+                          : job.dependsOnJobId != null
                           ? 'بانتظار المستند'
                           : _statusLabels[job.status] ?? job.status;
                       final canOpen =
@@ -302,6 +303,8 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
                           job.resultDoctype != null &&
                           job.resultName != null;
                       final canRetry =
+                          // A file waiting for its next attempt may go now.
+                          job.nextAttemptAt != null ||
                           job.status == SyncJobStatus.failed.name ||
                           job.status == SyncJobStatus.needsReview.name;
 
@@ -353,7 +356,16 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  _relativeTime(job.createdAt),
+                                  [
+                                    _relativeTime(job.createdAt),
+                                    if (isFile)
+                                      if (job.dependsOnJobId != null)
+                                        'يُرفع بعد تسجيل مستنده'
+                                      else
+                                        ?(jsonDecode(job.payload)
+                                                as Map)['docname']
+                                            ?.toString(),
+                                  ].join(' • '),
                                   style: const TextStyle(
                                     color: AppColors.midGray,
                                     fontSize: 11,

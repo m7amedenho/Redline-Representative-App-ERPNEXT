@@ -16,12 +16,14 @@ class AttachmentPreviewStrip extends StatelessWidget {
   const AttachmentPreviewStrip({
     super.key,
     required this.attachments,
-    this.localPaths = const [],
+    this.waiting = const [],
     this.loading = false,
   });
 
   final List<Map<String, dynamic>> attachments;
-  final List<String> localPaths;
+
+  /// Files still on the phone, each with how far its upload is.
+  final List<(String path, String state)> waiting;
   final bool loading;
 
   static const _imageExtensions = {
@@ -42,7 +44,7 @@ class AttachmentPreviewStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!loading && attachments.isEmpty && localPaths.isEmpty) {
+    if (!loading && attachments.isEmpty && waiting.isEmpty) {
       return const SizedBox.shrink();
     }
 
@@ -61,7 +63,7 @@ class AttachmentPreviewStrip extends StatelessWidget {
               const Icon(Icons.attach_file_rounded, size: 18),
               const SizedBox(width: 6),
               Text(
-                'المرفقات (${attachments.length + localPaths.length})',
+                'المرفقات (${attachments.length + waiting.length})',
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),
               if (loading) ...[
@@ -74,15 +76,17 @@ class AttachmentPreviewStrip extends StatelessWidget {
               ],
             ],
           ),
-          if (localPaths.isNotEmpty || attachments.isNotEmpty) ...[
+          if (waiting.isNotEmpty || attachments.isNotEmpty) ...[
             const SizedBox(height: 12),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final path in localPaths) LocalAttachment(path: path),
+                  for (final (path, state) in waiting)
+                    _labelled(LocalAttachment(path: path), state),
                   for (final file in attachments)
-                    _serverFilePreview(context, file),
+                    _labelled(_serverFilePreview(context, file), 'تم الرفع'),
                 ],
               ),
             ),
@@ -91,6 +95,19 @@ class AttachmentPreviewStrip extends StatelessWidget {
       ),
     );
   }
+
+  static Widget _labelled(Widget preview, String state) => Column(
+    children: [
+      preview,
+      Padding(
+        padding: const EdgeInsetsDirectional.only(top: 4, end: 8),
+        child: Text(
+          state,
+          style: const TextStyle(fontSize: 10, color: AppColors.midGray),
+        ),
+      ),
+    ],
+  );
 
   Widget _serverFilePreview(BuildContext context, Map<String, dynamic> file) {
     final path = (file['file_url'] ?? '').toString();

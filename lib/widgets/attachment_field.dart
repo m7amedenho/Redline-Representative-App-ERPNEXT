@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../theme/app_theme.dart';
 import '../utils/attachment_draft.dart';
@@ -56,31 +58,19 @@ Future<void> pickAttachments(
   if (source == null) return;
   var failed = 0, tooBig = 0;
   try {
-    // Readable on paper receipts, yet light on a weak connection.
-    const side = 2000.0, quality = 80;
     final files = switch (source) {
       _Source.camera => [
-        ?await ImagePicker().pickImage(
-          source: ImageSource.camera,
-          maxWidth: side,
-          maxHeight: side,
-          imageQuality: quality,
-        ),
+        ?await ImagePicker().pickImage(source: ImageSource.camera),
       ],
-      _Source.gallery => await ImagePicker().pickMultiImage(
-        maxWidth: side,
-        maxHeight: side,
-        imageQuality: quality,
-      ),
+      _Source.gallery => await ImagePicker().pickMultiImage(),
       _Source.files => await openFiles(acceptedTypeGroups: [_documents]),
     };
     for (final file in files) {
       try {
-        if (await File(file.path).length() > AttachmentDraft.maxBytes) {
-          tooBig++;
-        } else {
-          await take(file.path, source == _Source.files ? file.name : null);
-        }
+        await take(file.path, source == _Source.files ? file.name : null);
+        await _dropPickerCopy(file.path);
+      } on AttachmentTooBig {
+        tooBig++;
       } catch (_) {
         failed++;
       }
@@ -94,10 +84,23 @@ Future<void> pickAttachments(
       content: Text(
         failed > 0
             ? 'تعذر إرفاق بعض الملفات. تحقق من صلاحية الكاميرا والصور.'
-            : 'لا يمكن إرفاق ملف أكبر من 10 ميجابايت.',
+            : 'لا يمكن إرفاق ملف أكبر من 48 ميجابايت.',
       ),
     ),
   );
+}
+
+/// On Android the camera's and pickers' files are copies in the app's cache,
+/// never the user's own; elsewhere they may be, and are left alone.
+Future<void> _dropPickerCopy(String path) async {
+  if (!Platform.isAndroid) return;
+  try {
+    if (p.isWithin((await getTemporaryDirectory()).path, path)) {
+      await File(path).delete();
+    }
+  } catch (_) {
+    // The system clears its cache.
+  }
 }
 
 /// The attachments of a document being written. They are uploaded once it is
@@ -116,13 +119,19 @@ class AttachmentField extends StatelessWidget {
       children: [
         const SizedBox(height: 12),
         OutlinedButton.icon(
-          onPressed: () => pickAttachments(
-            context,
-            (path, name) => draft.add(path, name: name),
-          ),
+          onPressed: draft.isBusy
+              ? null
+              : () => draft.during(
+                  () => pickAttachments(
+                    context,
+                    (path, name) => draft.add(path, name: name),
+                  ),
+                ),
           icon: const Icon(Icons.attach_file_rounded, size: 18),
           label: Text(
-            draft.paths.isEmpty
+            draft.isBusy
+                ? 'جارٍ تجهيز المرفقات…'
+                : draft.paths.isEmpty
                 ? 'إرفاق صور أو ملفات'
                 : 'إرفاق المزيد (${draft.paths.length})',
           ),

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../local_db/app_database.dart';
 import '../local_db/sync_job_type.dart';
+import 'auth_service.dart';
 import 'erp_service.dart';
 
 /// Tracks two things every offline-aware screen needs: are we actually
@@ -43,6 +44,8 @@ class SyncStatusService extends ChangeNotifier {
   /// `Timer` at teardown. Set to `true` before pumping such a test.
   @visibleForTesting
   static bool disableBackgroundWorkForTests = false;
+
+  static bool get mayWorkInBackground => !disableBackgroundWorkForTests;
 
   /// Lazily created once, shared everywhere — same singleton style as
   /// `AppDatabase.instance`.
@@ -126,8 +129,11 @@ class SyncStatusService extends ChangeNotifier {
           SyncJobStatus.failed.name,
         ]),
       );
-    _pendingCountSub = query.watch().listen((rows) {
-      _pendingCount = rows.length;
+    _pendingCountSub = query.watch().listen((rows) async {
+      final owners = await AuthService.owners();
+      _pendingCount = rows
+          .where((job) => job.owner == null || owners.contains(job.owner))
+          .length;
       notifyListeners();
     });
   }

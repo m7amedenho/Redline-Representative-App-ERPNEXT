@@ -8,6 +8,7 @@ import '../services/auth_service.dart';
 import '../services/calendar_service.dart';
 import '../services/erp_service.dart';
 import '../local_db/app_database.dart';
+import '../local_db/sync_job_type.dart';
 import '../theme/app_theme.dart';
 import '../widgets/pin_pad.dart';
 
@@ -118,11 +119,17 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Future<void> _confirmLogout() async {
-    final jobs = await AppDatabase.instance
-        .select(AppDatabase.instance.syncJobs)
-        .get();
+    final jobs =
+        await (AppDatabase.instance.jobsOf(await AuthService.owners())
+              ..where((t) => t.status.isNotIn([SyncJobStatus.success.name])))
+            .get();
     if (!mounted) return;
-    if (jobs.any((job) => job.status != 'success')) {
+    // Files stay on the phone until their owner signs in again; documents
+    // must be sent first.
+    final files = jobs
+        .where((job) => job.jobType == SyncJobType.photoAttach.name)
+        .length;
+    if (jobs.length > files) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -140,7 +147,11 @@ class _AccountScreenState extends State<AccountScreen> {
           borderRadius: BorderRadius.circular(AppRadius.card),
         ),
         title: const Text('تسجيل الخروج'),
-        content: const Text('هل أنت متأكد من رغبتك في تسجيل الخروج؟'),
+        content: Text(
+          files == 0
+              ? 'هل أنت متأكد من رغبتك في تسجيل الخروج؟'
+              : 'عدد المرفقات التي لم تُرفع بعد: $files. ستبقى محفوظة على هذا الهاتف، ويُستكمل رفعها عندما تسجّل الدخول بحسابك مرة أخرى. هل تريد تسجيل الخروج؟',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),

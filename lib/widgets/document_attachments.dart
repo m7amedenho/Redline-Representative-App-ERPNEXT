@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
@@ -41,24 +40,17 @@ class DocumentAttachmentsState extends State<DocumentAttachments> {
     super.initState();
     reload();
     _checkPermission();
-    final db = AppDatabase.instance;
-    _queue =
-        (db.select(db.syncJobs)
-              ..where((t) => t.jobType.equals(SyncJobType.photoAttach.name))
-              ..where((t) => t.status.isNotIn([SyncJobStatus.success.name]))
-              ..orderBy([(t) => OrderingTerm.asc(t.id)]))
-            .watch()
-            .listen((jobs) {
-              if (!mounted) return;
-              final mine = jobs.where((job) {
-                final to = jsonDecode(job.payload) as Map<String, dynamic>;
-                return to['doctype'] == widget.doctype &&
-                    to['docname'] == widget.name;
-              }).toList();
-              final uploaded = mine.length < _waiting.length;
-              setState(() => _waiting = mine);
-              if (uploaded) reload();
-            });
+    _queue = SyncEngine().watch().listen((jobs) {
+      if (!mounted) return;
+      final mine = jobs.where((job) {
+        if (job.jobType != SyncJobType.photoAttach.name) return false;
+        final to = jsonDecode(job.payload) as Map<String, dynamic>;
+        return to['doctype'] == widget.doctype && to['docname'] == widget.name;
+      }).toList();
+      final uploaded = mine.length < _waiting.length;
+      setState(() => _waiting = mine);
+      if (uploaded) reload();
+    });
   }
 
   @override
@@ -120,11 +112,11 @@ class DocumentAttachmentsState extends State<DocumentAttachments> {
       children: [
         AttachmentPreviewStrip(
           attachments: _saved,
-          localPaths: [
+          waiting: [
             for (final job in _waiting)
               if (job.localPhotoPath case final path?
                   when !names.contains(p.basename(path)))
-                path,
+                (path, uploadStateLabel(job.status)),
           ],
           loading: _loading,
         ),

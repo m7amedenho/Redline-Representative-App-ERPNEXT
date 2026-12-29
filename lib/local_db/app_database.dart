@@ -29,29 +29,51 @@ class AppDatabase extends _$AppDatabase {
   static final AppDatabase instance = AppDatabase();
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
-  /// Removes every account-owned local artifact on logout.  The current
-  /// schema predates per-account owner columns, so retaining these rows
-  /// would let the next account on the same phone see cached documents or
-  /// submit the previous user's queued actions.  Deleting is the safe
-  /// isolation boundary; unsent work must be synced before signing out.
-  Future<void> clearAllUserData() async {
-    final jobs = await select(syncJobs).get();
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.addColumn(syncJobs, syncJobs.uploadKey);
+        await m.addColumn(syncJobs, syncJobs.sha256);
+        await m.addColumn(syncJobs, syncJobs.nextAttemptAt);
+        await m.addColumn(syncJobs, syncJobs.owner);
+      }
+    },
+  );
+
+  /// The queue of the signed-in user, see `AuthService.owners`.
+  SimpleSelectStatement<$SyncJobsTable, SyncJob> jobsOf(List<String> owners) =>
+      select(syncJobs)..where((t) => isMine(t, owners));
+
+  static Expression<bool> isMine($SyncJobsTable t, List<String> owners) =>
+      t.owner.isNull() | t.owner.isIn(owners);
+
+  /// Jobs of an older version carry no owner; they are of whoever is signed
+  /// in, for the queue used to be emptied when somebody else signed in.
+  Future<void> adoptJobs(String owner) =>
+      (update(syncJobs)..where((t) => t.owner.isNull())).write(
+        SyncJobsCompanion(owner: Value(owner)),
+      );
+
+  /// Queries being watched look again, after a change they cannot see: made
+  /// in the background, or in who is signed in.
+  void lookAgain() => markTablesUpdated([syncJobs]);
+
+  /// Removes what [owner] leaves on the phone when signing out: the cached
+  /// documents and the finished jobs. Work that was not sent stays, hidden
+  /// from other users, and goes on when its owner signs in again.
+  Future<void> clearAllUserData({String? owner}) async {
     await transaction(() async {
       await delete(referenceCache).go();
-      await delete(syncJobs).go();
+      await adoptJobs(owner ?? '');
+      // A finished job that still names a file has yet to delete it.
+      await (delete(syncJobs)..where(
+            (t) => t.status.equals('success') & t.localPhotoPath.isNull(),
+          ))
+          .go();
     });
-    for (final job in jobs) {
-      final path = job.localPhotoPath;
-      if (path == null || path.isEmpty) continue;
-      try {
-        final file = File(path);
-        if (await file.exists()) await file.delete();
-      } on FileSystemException {
-        // The picker/app cache may already have removed it.
-      }
-    }
   }
 }
 
@@ -59,6 +81,10 @@ LazyDatabase _openConnection() {
   return LazyDatabase(() async {
     final dir = await getApplicationDocumentsDirectory();
     final file = File(p.join(dir.path, 'red_erp_local.sqlite'));
-    return NativeDatabase.createInBackground(file);
+    return NativeDatabase.createInBackground(
+      file,
+      // The background upload opens the same file.
+      setup: (db) => db.execute('PRAGMA busy_timeout = 10000'),
+    );
   });
 }

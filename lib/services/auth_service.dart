@@ -238,6 +238,7 @@ class AuthService {
 
       final nextScope = _scopeFor(baseUrl, username);
       final previousScope = await _store.read(_sessionUserKey);
+      final previousOwners = await owners();
       sessionEpoch++;
       _refresh = null;
       _cachedRoles = null;
@@ -246,7 +247,9 @@ class AuthService {
         await _store.delete(_cachedProfileKey);
         await _local.clearAll();
         try {
-          await AppDatabase.instance.clearAllUserData();
+          await AppDatabase.instance.clearAllUserData(
+            owner: previousOwners.firstOrNull,
+          );
         } catch (_) {
           // Login must not fail solely because an old local cache is
           // unavailable; the database remains private to this app.
@@ -257,6 +260,7 @@ class AuthService {
       await _store.write(_accessTokenKey, accessToken);
       await _store.write(_refreshTokenKey, refreshToken);
       await _store.write(_sessionUserKey, nextScope);
+      onIdentity?.call();
       try {
         await _local.rememberPassword(nextScope, password);
       } catch (_) {
@@ -305,9 +309,25 @@ class AuthService {
           .timeout(_hardNetworkTimeout);
 
       if (response.statusCode == 429) throw const AuthException('Retry later');
+      // Every renewal ends the token it used, and the background upload may
+      // have renewed the session at the same moment: its tokens are good.
+      final storedToken = await _store.read(_refreshTokenKey);
+      final storedAccess = await _store.read(_accessTokenKey);
+      final renewed = storedToken != refreshToken;
       if (response.statusCode != 200) {
+        if (renewed &&
+            epoch == sessionEpoch &&
+            storedToken != null &&
+            storedAccess != null) {
+          return AuthResult(
+            accessToken: storedAccess,
+            refreshToken: storedToken,
+          );
+        }
         throw _mapErrorResponse(response);
       }
+      // Signed out or in as somebody else meanwhile.
+      if (renewed) throw const AuthException('Session changed');
 
       final payload = _unwrap(response.data);
       final newAccessToken = payload['access_token'] as String?;
@@ -379,7 +399,9 @@ class AuthService {
 
       final data = _unwrap(response.data);
       if (epoch != sessionEpoch) throw const AuthException('Session changed');
+      final known = await owners();
       await _store.write(_cachedProfileKey, jsonEncode(data));
+      if (!listEquals(known, await owners())) onIdentity?.call();
       return data;
     } on DioException catch (e) {
       final cached = await _store.read(_cachedProfileKey);
@@ -400,6 +422,30 @@ class AuthService {
         'انتهت مهلة الاتصال بالسيرفر، تأكد من الشبكة وحاول مرة أخرى.',
       );
     }
+  }
+
+  /// Called when who is signed in becomes known or changes.
+  static VoidCallback? onIdentity;
+
+  /// Who the queue on this phone is working for, as `<site>|<user>`, the best
+  /// known first: the user's own ID, then the name typed at sign-in, which
+  /// may be another one for the same user. Empty when signed out.
+  static Future<List<String>> owners() async {
+    final scope = await _store.read(_sessionUserKey);
+    if (scope == null) return const [];
+    String? id;
+    try {
+      final me =
+          jsonDecode(await _store.read(_cachedProfileKey) ?? '{}') as Map;
+      id = (me['email'] ?? me['user'] ?? me['name'])?.toString();
+    } catch (_) {
+      // Known after the next sign-in online.
+    }
+    return {
+      if (id != null && id.isNotEmpty)
+        _scopeFor(scope.substring(0, scope.indexOf('|')), id),
+      scope,
+    }.toList();
   }
 
   static String? _cachedUserId;
@@ -497,7 +543,9 @@ class AuthService {
     sessionEpoch++;
     _refresh = null;
     try {
-      await AppDatabase.instance.clearAllUserData();
+      await AppDatabase.instance.clearAllUserData(
+        owner: (await owners()).firstOrNull,
+      );
     } catch (_) {
       // Secure logout must still finish if local storage is unavailable or
       // corrupted.  The database itself remains app-private.

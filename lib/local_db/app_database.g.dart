@@ -141,6 +141,47 @@ class $SyncJobsTable extends SyncJobs with TableInfo<$SyncJobsTable, SyncJob> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _uploadKeyMeta = const VerificationMeta(
+    'uploadKey',
+  );
+  @override
+  late final GeneratedColumn<String> uploadKey = GeneratedColumn<String>(
+    'upload_key',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sha256Meta = const VerificationMeta('sha256');
+  @override
+  late final GeneratedColumn<String> sha256 = GeneratedColumn<String>(
+    'sha256',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _nextAttemptAtMeta = const VerificationMeta(
+    'nextAttemptAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> nextAttemptAt =
+      GeneratedColumn<DateTime>(
+        'next_attempt_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _ownerMeta = const VerificationMeta('owner');
+  @override
+  late final GeneratedColumn<String> owner = GeneratedColumn<String>(
+    'owner',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -179,6 +220,10 @@ class $SyncJobsTable extends SyncJobs with TableInfo<$SyncJobsTable, SyncJob> {
     resultName,
     dependsOnJobId,
     localPhotoPath,
+    uploadKey,
+    sha256,
+    nextAttemptAt,
+    owner,
     createdAt,
     updatedAt,
   ];
@@ -279,6 +324,33 @@ class $SyncJobsTable extends SyncJobs with TableInfo<$SyncJobsTable, SyncJob> {
         ),
       );
     }
+    if (data.containsKey('upload_key')) {
+      context.handle(
+        _uploadKeyMeta,
+        uploadKey.isAcceptableOrUnknown(data['upload_key']!, _uploadKeyMeta),
+      );
+    }
+    if (data.containsKey('sha256')) {
+      context.handle(
+        _sha256Meta,
+        sha256.isAcceptableOrUnknown(data['sha256']!, _sha256Meta),
+      );
+    }
+    if (data.containsKey('next_attempt_at')) {
+      context.handle(
+        _nextAttemptAtMeta,
+        nextAttemptAt.isAcceptableOrUnknown(
+          data['next_attempt_at']!,
+          _nextAttemptAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('owner')) {
+      context.handle(
+        _ownerMeta,
+        owner.isAcceptableOrUnknown(data['owner']!, _ownerMeta),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -348,6 +420,22 @@ class $SyncJobsTable extends SyncJobs with TableInfo<$SyncJobsTable, SyncJob> {
         DriftSqlType.string,
         data['${effectivePrefix}local_photo_path'],
       ),
+      uploadKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}upload_key'],
+      ),
+      sha256: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sha256'],
+      ),
+      nextAttemptAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}next_attempt_at'],
+      ),
+      owner: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}owner'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -403,6 +491,20 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
   /// `photo_attach` jobs only — the durable on-device copy (never the
   /// original picker cache path, which the OS can clear at any time).
   final String? localPhotoPath;
+
+  /// `photo_attach` jobs only — made once and sent with every attempt, by
+  /// which the server knows the file. Null in a job of an older version.
+  final String? uploadKey;
+
+  /// `photo_attach` jobs only — of the bytes in [localPhotoPath].
+  final String? sha256;
+
+  /// `photo_attach` jobs only — not before this moment; null means at once.
+  final DateTime? nextAttemptAt;
+
+  /// `<site>|<user>` the job belongs to, see `AuthService.owners`. It is
+  /// shown to and sent as nobody else. Null in a job of an older version.
+  final String? owner;
   final DateTime createdAt;
   final DateTime updatedAt;
   const SyncJob({
@@ -418,6 +520,10 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
     this.resultName,
     this.dependsOnJobId,
     this.localPhotoPath,
+    this.uploadKey,
+    this.sha256,
+    this.nextAttemptAt,
+    this.owner,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -447,6 +553,18 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
     }
     if (!nullToAbsent || localPhotoPath != null) {
       map['local_photo_path'] = Variable<String>(localPhotoPath);
+    }
+    if (!nullToAbsent || uploadKey != null) {
+      map['upload_key'] = Variable<String>(uploadKey);
+    }
+    if (!nullToAbsent || sha256 != null) {
+      map['sha256'] = Variable<String>(sha256);
+    }
+    if (!nullToAbsent || nextAttemptAt != null) {
+      map['next_attempt_at'] = Variable<DateTime>(nextAttemptAt);
+    }
+    if (!nullToAbsent || owner != null) {
+      map['owner'] = Variable<String>(owner);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
@@ -479,6 +597,18 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
       localPhotoPath: localPhotoPath == null && nullToAbsent
           ? const Value.absent()
           : Value(localPhotoPath),
+      uploadKey: uploadKey == null && nullToAbsent
+          ? const Value.absent()
+          : Value(uploadKey),
+      sha256: sha256 == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sha256),
+      nextAttemptAt: nextAttemptAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(nextAttemptAt),
+      owner: owner == null && nullToAbsent
+          ? const Value.absent()
+          : Value(owner),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
     );
@@ -502,6 +632,10 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
       resultName: serializer.fromJson<String?>(json['resultName']),
       dependsOnJobId: serializer.fromJson<int?>(json['dependsOnJobId']),
       localPhotoPath: serializer.fromJson<String?>(json['localPhotoPath']),
+      uploadKey: serializer.fromJson<String?>(json['uploadKey']),
+      sha256: serializer.fromJson<String?>(json['sha256']),
+      nextAttemptAt: serializer.fromJson<DateTime?>(json['nextAttemptAt']),
+      owner: serializer.fromJson<String?>(json['owner']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -522,6 +656,10 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
       'resultName': serializer.toJson<String?>(resultName),
       'dependsOnJobId': serializer.toJson<int?>(dependsOnJobId),
       'localPhotoPath': serializer.toJson<String?>(localPhotoPath),
+      'uploadKey': serializer.toJson<String?>(uploadKey),
+      'sha256': serializer.toJson<String?>(sha256),
+      'nextAttemptAt': serializer.toJson<DateTime?>(nextAttemptAt),
+      'owner': serializer.toJson<String?>(owner),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -540,6 +678,10 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
     Value<String?> resultName = const Value.absent(),
     Value<int?> dependsOnJobId = const Value.absent(),
     Value<String?> localPhotoPath = const Value.absent(),
+    Value<String?> uploadKey = const Value.absent(),
+    Value<String?> sha256 = const Value.absent(),
+    Value<DateTime?> nextAttemptAt = const Value.absent(),
+    Value<String?> owner = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
   }) => SyncJob(
@@ -561,6 +703,12 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
     localPhotoPath: localPhotoPath.present
         ? localPhotoPath.value
         : this.localPhotoPath,
+    uploadKey: uploadKey.present ? uploadKey.value : this.uploadKey,
+    sha256: sha256.present ? sha256.value : this.sha256,
+    nextAttemptAt: nextAttemptAt.present
+        ? nextAttemptAt.value
+        : this.nextAttemptAt,
+    owner: owner.present ? owner.value : this.owner,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -590,6 +738,12 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
       localPhotoPath: data.localPhotoPath.present
           ? data.localPhotoPath.value
           : this.localPhotoPath,
+      uploadKey: data.uploadKey.present ? data.uploadKey.value : this.uploadKey,
+      sha256: data.sha256.present ? data.sha256.value : this.sha256,
+      nextAttemptAt: data.nextAttemptAt.present
+          ? data.nextAttemptAt.value
+          : this.nextAttemptAt,
+      owner: data.owner.present ? data.owner.value : this.owner,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -610,6 +764,10 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
           ..write('resultName: $resultName, ')
           ..write('dependsOnJobId: $dependsOnJobId, ')
           ..write('localPhotoPath: $localPhotoPath, ')
+          ..write('uploadKey: $uploadKey, ')
+          ..write('sha256: $sha256, ')
+          ..write('nextAttemptAt: $nextAttemptAt, ')
+          ..write('owner: $owner, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -630,6 +788,10 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
     resultName,
     dependsOnJobId,
     localPhotoPath,
+    uploadKey,
+    sha256,
+    nextAttemptAt,
+    owner,
     createdAt,
     updatedAt,
   );
@@ -649,6 +811,10 @@ class SyncJob extends DataClass implements Insertable<SyncJob> {
           other.resultName == this.resultName &&
           other.dependsOnJobId == this.dependsOnJobId &&
           other.localPhotoPath == this.localPhotoPath &&
+          other.uploadKey == this.uploadKey &&
+          other.sha256 == this.sha256 &&
+          other.nextAttemptAt == this.nextAttemptAt &&
+          other.owner == this.owner &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
 }
@@ -666,6 +832,10 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
   final Value<String?> resultName;
   final Value<int?> dependsOnJobId;
   final Value<String?> localPhotoPath;
+  final Value<String?> uploadKey;
+  final Value<String?> sha256;
+  final Value<DateTime?> nextAttemptAt;
+  final Value<String?> owner;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   const SyncJobsCompanion({
@@ -681,6 +851,10 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
     this.resultName = const Value.absent(),
     this.dependsOnJobId = const Value.absent(),
     this.localPhotoPath = const Value.absent(),
+    this.uploadKey = const Value.absent(),
+    this.sha256 = const Value.absent(),
+    this.nextAttemptAt = const Value.absent(),
+    this.owner = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
   });
@@ -697,6 +871,10 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
     this.resultName = const Value.absent(),
     this.dependsOnJobId = const Value.absent(),
     this.localPhotoPath = const Value.absent(),
+    this.uploadKey = const Value.absent(),
+    this.sha256 = const Value.absent(),
+    this.nextAttemptAt = const Value.absent(),
+    this.owner = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
   }) : jobType = Value(jobType),
@@ -714,6 +892,10 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
     Expression<String>? resultName,
     Expression<int>? dependsOnJobId,
     Expression<String>? localPhotoPath,
+    Expression<String>? uploadKey,
+    Expression<String>? sha256,
+    Expression<DateTime>? nextAttemptAt,
+    Expression<String>? owner,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
   }) {
@@ -730,6 +912,10 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
       if (resultName != null) 'result_name': resultName,
       if (dependsOnJobId != null) 'depends_on_job_id': dependsOnJobId,
       if (localPhotoPath != null) 'local_photo_path': localPhotoPath,
+      if (uploadKey != null) 'upload_key': uploadKey,
+      if (sha256 != null) 'sha256': sha256,
+      if (nextAttemptAt != null) 'next_attempt_at': nextAttemptAt,
+      if (owner != null) 'owner': owner,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
     });
@@ -748,6 +934,10 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
     Value<String?>? resultName,
     Value<int?>? dependsOnJobId,
     Value<String?>? localPhotoPath,
+    Value<String?>? uploadKey,
+    Value<String?>? sha256,
+    Value<DateTime?>? nextAttemptAt,
+    Value<String?>? owner,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
   }) {
@@ -764,6 +954,10 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
       resultName: resultName ?? this.resultName,
       dependsOnJobId: dependsOnJobId ?? this.dependsOnJobId,
       localPhotoPath: localPhotoPath ?? this.localPhotoPath,
+      uploadKey: uploadKey ?? this.uploadKey,
+      sha256: sha256 ?? this.sha256,
+      nextAttemptAt: nextAttemptAt ?? this.nextAttemptAt,
+      owner: owner ?? this.owner,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -808,6 +1002,18 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
     if (localPhotoPath.present) {
       map['local_photo_path'] = Variable<String>(localPhotoPath.value);
     }
+    if (uploadKey.present) {
+      map['upload_key'] = Variable<String>(uploadKey.value);
+    }
+    if (sha256.present) {
+      map['sha256'] = Variable<String>(sha256.value);
+    }
+    if (nextAttemptAt.present) {
+      map['next_attempt_at'] = Variable<DateTime>(nextAttemptAt.value);
+    }
+    if (owner.present) {
+      map['owner'] = Variable<String>(owner.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -832,6 +1038,10 @@ class SyncJobsCompanion extends UpdateCompanion<SyncJob> {
           ..write('resultName: $resultName, ')
           ..write('dependsOnJobId: $dependsOnJobId, ')
           ..write('localPhotoPath: $localPhotoPath, ')
+          ..write('uploadKey: $uploadKey, ')
+          ..write('sha256: $sha256, ')
+          ..write('nextAttemptAt: $nextAttemptAt, ')
+          ..write('owner: $owner, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -1186,6 +1396,10 @@ typedef $$SyncJobsTableCreateCompanionBuilder =
       Value<String?> resultName,
       Value<int?> dependsOnJobId,
       Value<String?> localPhotoPath,
+      Value<String?> uploadKey,
+      Value<String?> sha256,
+      Value<DateTime?> nextAttemptAt,
+      Value<String?> owner,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
     });
@@ -1203,6 +1417,10 @@ typedef $$SyncJobsTableUpdateCompanionBuilder =
       Value<String?> resultName,
       Value<int?> dependsOnJobId,
       Value<String?> localPhotoPath,
+      Value<String?> uploadKey,
+      Value<String?> sha256,
+      Value<DateTime?> nextAttemptAt,
+      Value<String?> owner,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
     });
@@ -1273,6 +1491,26 @@ class $$SyncJobsTableFilterComposer
 
   ColumnFilters<String> get localPhotoPath => $composableBuilder(
     column: $table.localPhotoPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uploadKey => $composableBuilder(
+    column: $table.uploadKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sha256 => $composableBuilder(
+    column: $table.sha256,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get nextAttemptAt => $composableBuilder(
+    column: $table.nextAttemptAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get owner => $composableBuilder(
+    column: $table.owner,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -1356,6 +1594,26 @@ class $$SyncJobsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get uploadKey => $composableBuilder(
+    column: $table.uploadKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sha256 => $composableBuilder(
+    column: $table.sha256,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get nextAttemptAt => $composableBuilder(
+    column: $table.nextAttemptAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get owner => $composableBuilder(
+    column: $table.owner,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -1424,6 +1682,20 @@ class $$SyncJobsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get uploadKey =>
+      $composableBuilder(column: $table.uploadKey, builder: (column) => column);
+
+  GeneratedColumn<String> get sha256 =>
+      $composableBuilder(column: $table.sha256, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get nextAttemptAt => $composableBuilder(
+    column: $table.nextAttemptAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get owner =>
+      $composableBuilder(column: $table.owner, builder: (column) => column);
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
@@ -1471,6 +1743,10 @@ class $$SyncJobsTableTableManager
                 Value<String?> resultName = const Value.absent(),
                 Value<int?> dependsOnJobId = const Value.absent(),
                 Value<String?> localPhotoPath = const Value.absent(),
+                Value<String?> uploadKey = const Value.absent(),
+                Value<String?> sha256 = const Value.absent(),
+                Value<DateTime?> nextAttemptAt = const Value.absent(),
+                Value<String?> owner = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
               }) => SyncJobsCompanion(
@@ -1486,6 +1762,10 @@ class $$SyncJobsTableTableManager
                 resultName: resultName,
                 dependsOnJobId: dependsOnJobId,
                 localPhotoPath: localPhotoPath,
+                uploadKey: uploadKey,
+                sha256: sha256,
+                nextAttemptAt: nextAttemptAt,
+                owner: owner,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
               ),
@@ -1503,6 +1783,10 @@ class $$SyncJobsTableTableManager
                 Value<String?> resultName = const Value.absent(),
                 Value<int?> dependsOnJobId = const Value.absent(),
                 Value<String?> localPhotoPath = const Value.absent(),
+                Value<String?> uploadKey = const Value.absent(),
+                Value<String?> sha256 = const Value.absent(),
+                Value<DateTime?> nextAttemptAt = const Value.absent(),
+                Value<String?> owner = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
               }) => SyncJobsCompanion.insert(
@@ -1518,6 +1802,10 @@ class $$SyncJobsTableTableManager
                 resultName: resultName,
                 dependsOnJobId: dependsOnJobId,
                 localPhotoPath: localPhotoPath,
+                uploadKey: uploadKey,
+                sha256: sha256,
+                nextAttemptAt: nextAttemptAt,
+                owner: owner,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
               ),

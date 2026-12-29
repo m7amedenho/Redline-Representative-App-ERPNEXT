@@ -4,13 +4,13 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
-import 'package:path/path.dart' as p;
 
 import '../local_db/app_database.dart';
 import '../local_db/sync_job_type.dart';
 import 'auth_service.dart';
 import 'cache_service.dart';
 import 'erp_service.dart';
+import 'photo_uploads.dart';
 import 'sync_status_service.dart';
 
 class _ReplayResult {
@@ -39,7 +39,7 @@ class SyncEngine {
       final becameOnline = status.isOnline && !_wasOnline;
       _wasOnline = status.isOnline;
       if (becameOnline && status.pendingCount > 0) {
-        unawaited(drainQueue());
+        unawaited(drainQueue(now: true));
       }
     };
     SyncStatusService().addListener(_statusListener);
@@ -47,7 +47,12 @@ class SyncEngine {
     // THIS launch too, not just on a future offline→online transition —
     // `drainQueue` re-checks reachability and re-queries the table
     // directly, so this is safe even if we're actually offline right now.
-    unawaited(drainQueue());
+    unawaited(drainQueue(now: true));
+    // Work kept for a user goes on as soon as they sign in again.
+    AuthService.onIdentity = () {
+      _db.lookAgain();
+      unawaited(drainQueue(now: true));
+    };
   }
 
   static SyncEngine? _instance;
@@ -55,6 +60,9 @@ class SyncEngine {
   factory SyncEngine() => _instance ??= SyncEngine._(AppDatabase.instance);
 
   final AppDatabase _db;
+  late final _photos = PhotoUploads(_db, onLater: _later);
+  Timer? _timer;
+  bool _now = false;
   late final VoidCallback _statusListener;
   bool _draining = false;
   bool _wasOnline = false;
@@ -83,6 +91,8 @@ class SyncEngine {
         '_mobileKey': payload['_mobileKey'] ?? ErpService.newRequestKey(),
       };
     }
+    final owner = (await AuthService.owners()).firstOrNull;
+    final files = await _prepare(attachments);
     final id = await _db.transaction(() async {
       final id = await _db
           .into(_db.syncJobs)
@@ -90,9 +100,10 @@ class SyncEngine {
             SyncJobsCompanion.insert(
               jobType: type.name,
               payload: jsonEncode(payload),
+              owner: Value(owner),
             ),
           );
-      await _insertAttachments(attachments, const {}, waitFor: id);
+      await _insertAttachments(files, const {}, owner, waitFor: id);
       return id;
     });
     unawaited(drainQueue());
@@ -101,18 +112,29 @@ class SyncEngine {
 
   /// Uploads [paths] to a document that is already on the server.
   Future<void> attach(String doctype, String name, List<String> paths) async {
+    final owner = (await AuthService.owners()).firstOrNull;
+    final files = await _prepare(paths);
     await _db.transaction(
-      () => _insertAttachments(paths, {'doctype': doctype, 'docname': name}),
+      () => _insertAttachments(files, {
+        'doctype': doctype,
+        'docname': name,
+      }, owner),
     );
+    PhotoUploads.onWaiting?.call(true);
     unawaited(drainQueue());
   }
 
+  static Future<List<(String, String?)>> _prepare(List<String> paths) async => [
+    for (final path in paths) (path, await PhotoUploads.hash(path)),
+  ];
+
   Future<void> _insertAttachments(
-    List<String> paths,
-    Map<String, dynamic> target, {
+    List<(String, String?)> files,
+    Map<String, dynamic> target,
+    String? owner, {
     int? waitFor,
   }) async {
-    for (final path in paths) {
+    for (final (path, digest) in files) {
       await _db
           .into(_db.syncJobs)
           .insert(
@@ -120,6 +142,9 @@ class SyncEngine {
               jobType: SyncJobType.photoAttach.name,
               payload: jsonEncode(target),
               localPhotoPath: Value(path),
+              uploadKey: Value(ErpService.newRequestKey()),
+              sha256: Value(digest),
+              owner: Value(owner),
               dependsOnJobId: Value(waitFor),
             ),
           );
@@ -131,7 +156,11 @@ class SyncEngine {
     await (_db.update(
       _db.syncJobs,
     )..where((t) => t.id.equals(job.id) & t.status.equals(job.status))).write(
-      const SyncJobsCompanion(status: Value('pending'), lastError: Value(null)),
+      const SyncJobsCompanion(
+        status: Value('pending'),
+        lastError: Value(null),
+        nextAttemptAt: Value(null),
+      ),
     );
     await drainQueue();
   }
@@ -190,52 +219,65 @@ class SyncEngine {
   /// Forces a drain attempt right now — used by the "sync now" button and
   /// after enqueueing. Safe to call anytime: it's a no-op while already
   /// draining, and it verifies real reachability itself rather than
-  /// trusting a possibly-stale cached `isOnline` flag.
-  Future<void> drainQueue() async {
+  /// trusting a possibly-stale cached `isOnline` flag. With [now], files
+  /// waiting for their next attempt go too.
+  Future<void> drainQueue({bool now = false}) async {
+    _now |= now;
+    if (!await _sendDocuments()) return;
+    final all = _now;
+    _now = false;
+    await _photos.run(now: all);
+  }
+
+  /// Whether the server could still be reached at the end.
+  Future<bool> _sendDocuments() async {
     if (_draining) {
       _drainRequested = true;
-      return;
+      return false;
     }
     _draining = true;
     try {
+      final owners = await AuthService.owners();
+      if (owners.isNotEmpty) await _db.adoptJobs(owners.first);
       if (!_recovered) {
-        // An upload may be repeated: what arrived is recognised by its name.
         await (_db.update(_db.syncJobs)
               ..where((t) => t.status.equals('inProgress'))
-              ..where((t) => t.jobType.equals(SyncJobType.photoAttach.name)))
+              ..where(
+                (t) => t.jobType.equals(SyncJobType.photoAttach.name).not(),
+              ))
             .write(
               const SyncJobsCompanion(
-                status: Value('pending'),
-                retryCount: Value(1),
+                status: Value('needsReview'),
+                lastError: Value(
+                  'توقف التطبيق أثناء الإرسال. راجع المستندات قبل إعادة المحاولة.',
+                ),
               ),
             );
-        await (_db.update(
-          _db.syncJobs,
-        )..where((t) => t.status.equals('inProgress'))).write(
-          const SyncJobsCompanion(
-            status: Value('needsReview'),
-            lastError: Value(
-              'توقف التطبيق أثناء الإرسال. راجع المستندات قبل إعادة المحاولة.',
-            ),
-          ),
-        );
         _recovered = true;
       }
-      if (!await SyncStatusService().checkNow()) return;
+      if (!await SyncStatusService().checkNow()) return false;
       while (true) {
         final job =
-            await (_db.select(_db.syncJobs)
+            await (_db.jobsOf(owners)
                   ..where((t) => t.status.equals(SyncJobStatus.pending.name))
+                  ..where(
+                    (t) => t.jobType.equals(SyncJobType.photoAttach.name).not(),
+                  )
                   ..where((t) => t.dependsOnJobId.isNull())
                   ..orderBy([(t) => OrderingTerm.asc(t.id)])
                   ..limit(1))
                 .getSingleOrNull();
-        if (job == null) break;
+        if (job == null) return true;
 
         // Re-verify before EVERY job, not just once at the start — a
         // multi-item queue on a flaky connection can easily lose
         // reachability partway through.
-        if (!await SyncStatusService().checkNow()) break;
+        if (!await SyncStatusService().checkNow()) return false;
+        // Signed out or in as somebody else meanwhile.
+        if (!listEquals(owners, await AuthService.owners())) {
+          _drainRequested = true;
+          return false;
+        }
         await _processJob(job);
       }
     } finally {
@@ -246,6 +288,29 @@ class SyncEngine {
       }
     }
   }
+
+  void _later(DateTime at) {
+    if (!SyncStatusService.mayWorkInBackground) return;
+    _timer?.cancel();
+    final wait = at.difference(DateTime.now());
+    _timer = Timer(
+      wait < const Duration(seconds: 1) ? const Duration(seconds: 1) : wait,
+      drainQueue,
+    );
+  }
+
+  /// The queue of the signed-in user as it changes, the finished jobs left
+  /// out unless [finished].
+  Stream<List<SyncJob>> watch({bool finished = false}) =>
+      _db.select(_db.syncJobs).watch().asyncMap((jobs) async {
+        final owners = await AuthService.owners();
+        return [
+          for (final job in jobs)
+            if ((job.owner == null || owners.contains(job.owner)) &&
+                (finished || job.status != SyncJobStatus.success.name))
+              job,
+        ];
+      });
 
   Future<void> _processJob(SyncJob job) async {
     await _setStatus(job.id, SyncJobStatus.inProgress);
@@ -283,10 +348,6 @@ class SyncEngine {
           status: Value(
             e is ErpException && e.serverRejected
                 ? SyncJobStatus.failed.name
-                : job.jobType == SyncJobType.photoAttach.name &&
-                      e is ErpException &&
-                      job.retryCount < 3
-                ? SyncJobStatus.pending.name
                 : 'needsReview',
           ),
           lastError: Value(message),
@@ -346,8 +407,6 @@ class SyncEngine {
             _ => null,
           },
         );
-      case 'photoAttach':
-        return _replayPhotoAttach(job, payload);
       case 'genericApiCall':
         return _replayGenericApiCall(payload);
       default:
@@ -436,44 +495,6 @@ class SyncEngine {
   ) async {
     final created = await ErpService.createDoc('Material Request', payload);
     return _ReplayResult('Material Request', created['name'] as String);
-  }
-
-  /// Uploads the durable local copy, then deletes it — only after a
-  /// confirmed-success response, matching "auto-uploaded, then
-  /// auto-deleted from the phone" exactly. A missing/already-deleted file
-  /// (e.g. a duplicate drain attempt) is treated as already done rather
-  /// than an error.
-  Future<_ReplayResult> _replayPhotoAttach(
-    SyncJob job,
-    Map<String, dynamic> payload,
-  ) async {
-    final localPath = job.localPhotoPath;
-    final doctype = payload['doctype'] as String;
-    final docname = payload['docname'] as String;
-    if (localPath == null || !await File(localPath).exists()) {
-      return _ReplayResult(doctype, docname);
-    }
-    // The answer to an earlier attempt may have been lost on the way.
-    final arrived =
-        job.retryCount > 0 &&
-        (await ErpService.getAttachments(
-          doctype,
-          docname,
-        )).any((file) => file['file_name'] == p.basename(localPath));
-    if (!arrived) {
-      await ErpService.uploadFile(
-        filePath: localPath,
-        doctype: doctype,
-        docname: docname,
-      );
-    }
-    try {
-      await File(localPath).delete();
-    } catch (_) {
-      // Best-effort — a leftover file just wastes a little space, it
-      // doesn't cause a re-upload (the job is already marked success).
-    }
-    return _ReplayResult(doctype, docname);
   }
 
   /// Covers every write that doesn't need a live-resolution step first —

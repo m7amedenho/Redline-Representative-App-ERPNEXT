@@ -125,7 +125,7 @@ class ActivityReportState extends State<ActivityReport>
     try {
       final db = AppDatabase.instance;
       final jobs =
-          await (db.select(db.syncJobs)
+          await (db.jobsOf(await AuthService.owners())
                 ..where(
                   (t) => t.jobType.equals(SyncJobType.customerVisitCreate.name),
                 )

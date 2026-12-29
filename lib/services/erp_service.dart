@@ -1426,93 +1426,150 @@ class ErpService {
     );
   }
 
-  /// Uploads a local file and attaches it to an EXISTING document â€”
-  /// `frappe.handler.upload_file`, the standard Frappe framework endpoint
-  /// behind every "Attach" button in Desk (not ERPNext-specific, not
-  /// guessed: `doctype`/`docname`/`is_private` are its confirmed standard
-  /// multipart fields). Only meaningful for a document that already
-  /// exists â€” a rep photographs the physical invoice/receipt AFTER saving
-  /// it, same step position as everywhere else this app attaches evidence
-  /// (GPS on send, not on typing).
+  /// What [uploadPhoto] may carry.
+  static const photoKinds = {'.jpg', '.jpeg', '.png', '.webp', '.pdf'};
+
+  /// Attaches a picture or PDF to a saved document. Sending the same [key]
+  /// again makes no second attachment. Returns the server's receipt, given
+  /// only once the file is kept there.
+  static Future<Map<String, dynamic>> uploadPhoto({
+    required String key,
+    required String sha256,
+    required String filePath,
+    required String doctype,
+    required String docname,
+  }) async {
+    final receipt = await _postFile(
+      '/api/method/red_app.mobile_files.upload',
+      {'key': key, 'sha256': sha256, 'doctype': doctype, 'docname': docname},
+      filePath,
+    );
+    if (receipt['saved'] != true || receipt['key'] != key) {
+      throw const ErpException('لم يؤكد الخادم حفظ الملف، وستُعاد المحاولة.');
+    }
+    return receipt;
+  }
+
+  /// The receipt of a file whose answer was lost, or null if it never came.
+  static Future<Map<String, dynamic>?> photoReceipt(String key) async {
+    final Map<String, dynamic> answer;
+    try {
+      answer = await callMethodPost(
+        '/api/method/red_app.mobile_files.status',
+        params: {
+          'keys': jsonEncode([key]),
+        },
+      );
+    } on ErpException catch (e) {
+      if (e.statusCode == 403 && !await _isSignedIn()) throw _sessionGone;
+      rethrow;
+    }
+    final receipt = answer[key];
+    return receipt is Map && receipt['saved'] == true && receipt['key'] == key
+        ? Map<String, dynamic>.from(receipt)
+        : null;
+  }
+
+  /// Attaches a file of a kind [uploadPhoto] does not take (Word, Excel,
+  /// text) through Frappe's own endpoint.
   static Future<void> uploadFile({
     required String filePath,
     required String doctype,
     required String docname,
+  }) async {
+    final saved = await _postFile('/api/method/upload_file', {
+      'doctype': doctype,
+      'docname': docname,
+      'is_private': 1,
+    }, filePath);
+    if (saved['name'] == null || saved['file_url'] == null) {
+      throw const ErpException('لم يؤكد الخادم حفظ الملف، وستُعاد المحاولة.');
+    }
+  }
+
+  static const _sessionGone = ErpException(
+    'انتهت صلاحية الجلسة، برجاء تسجيل الدخول مرة أخرى.',
+    serverRejected: true,
+    sessionExpired: true,
+  );
+
+  /// Tells a refused permission from a session that is over: Frappe answers
+  /// 403 to both.
+  static Future<bool> _isSignedIn() async {
+    try {
+      await _send('GET', '/api/method/frappe.auth.get_logged_user');
+      return true;
+    } on ErpException catch (e) {
+      if (e.sessionExpired || e.statusCode == 403) return false;
+      rethrow;
+    }
+  }
+
+  static Future<Map<String, dynamic>> _postFile(
+    String path,
+    Map<String, dynamic> fields,
+    String filePath, {
     bool isRetry = false,
   }) async {
     final domain = await AuthService.currentDomain();
     final token = await AuthService.currentAccessToken();
-    if (domain == null || token == null) {
-      throw const ErpException(
-        'لا توجد جلسة محفوظة.',
-        serverRejected: true,
-        sessionExpired: true,
-      );
-    }
+    if (domain == null || token == null) throw _sessionGone;
 
     final dio = _dio ??= Dio(
       BaseOptions(
         connectTimeout: const Duration(seconds: 15),
         receiveTimeout: const Duration(seconds: 20),
+        headers: const {'Accept': 'application/json'},
+        validateStatus: (status) => status != null && status < 500,
       ),
     );
     dio.options.baseUrl = domain;
 
     Response response;
+    final cancel = CancelToken();
     try {
-      final formData = FormData.fromMap({
-        'doctype': doctype,
-        'docname': docname,
-        'is_private': 1,
-        'file': await MultipartFile.fromFile(filePath),
-      });
-
       response = await dio
           .post(
-            '/api/method/upload_file',
-            data: formData,
+            path,
+            data: FormData.fromMap({
+              ...fields,
+              'file': await MultipartFile.fromFile(filePath),
+            }),
+            cancelToken: cancel,
             options: Options(
               headers: {
                 'Authorization': 'Bearer $token',
                 // Encoded, for a header carries no Arabic.
                 Companies.header: ?_companyHeader,
               },
+              // The server compares, shrinks and stores before it answers.
+              receiveTimeout: const Duration(minutes: 1),
               validateStatus: (status) => status != null && status < 500,
             ),
           )
-          .timeout(const Duration(minutes: 2));
+          .timeout(const Duration(minutes: 5));
     } on DioException catch (e) {
       throw _mapDioException(e);
     } on TimeoutException {
+      cancel.cancel();
       throw const ErpException(
         'انتهت مهلة الاتصال بالسيرفر، تأكد من الشبكة وحاول مرة أخرى.',
       );
     }
 
-    // Ù†ÙØ³ Ù…Ù†Ø·Ù‚ Ø§Ù„ØªØ¬Ø¯ÙŠØ¯ Ø§Ù„ØµØ§Ù…Øª ÙÙŠ `_send` â€” ÙƒØ§Ù† Ù†Ø§Ù‚Øµ Ù‡Ù†Ø§ Ø®Ø§Ù„ØµØŒ ÙŠØ¹Ù†ÙŠ Ø£ÙŠ Ø±ÙØ¹
-    // ØµÙˆØ±Ø© Ø¨Ø¹Ø¯ Ø§Ù†ØªÙ‡Ø§Ø¡ ØµÙ„Ø§Ø­ÙŠØ© Ø§Ù„ØªÙˆÙƒÙ† ÙƒØ§Ù† Ø¨ÙŠÙØ´Ù„ ÙÙˆØ±Ù‹Ø§ Ø¨Ø¯Ù„ Ù…Ø§ ÙŠØ¬Ø¯Ø¯ Ø§Ù„Ø¬Ù„Ø³Ø©
-    // ÙˆÙŠØ¹ÙŠØ¯ Ø§Ù„Ù…Ø­Ø§ÙˆÙ„Ø© Ø²ÙŠ ÙƒÙ„ Ù†Ø¯Ø§Ø¡ ØªØ§Ù†ÙŠ ÙÙŠ Ø§Ù„Ø³ÙŠØ±ÙØ³ Ø¯Ù‡.
-    if (response.statusCode == 401 && !isRetry) {
+    final status = response.statusCode ?? 0;
+    if (status == 401 || status == 403 && !await _isSignedIn()) {
+      if (isRetry) throw _sessionGone;
       try {
         await AuthService.refreshSession();
-      } on AuthException {
-        throw const ErpException(
-          'انتهت صلاحية الجلسة، برجاء تسجيل الدخول مرة أخرى.',
-          serverRejected: true,
-          sessionExpired: true,
-        );
+      } on AuthException catch (e) {
+        if (!e.serverRejected) throw ErpException(e.message);
+        throw _sessionGone;
       }
-      return uploadFile(
-        filePath: filePath,
-        doctype: doctype,
-        docname: docname,
-        isRetry: true,
-      );
+      return _postFile(path, fields, filePath, isRetry: true);
     }
-
-    if (response.statusCode != null && response.statusCode! >= 400) {
-      throw _mapErrorResponse(response);
-    }
+    if (status >= 400) throw _mapErrorResponse(response);
+    return _unwrapDoc(response.data);
   }
 
   /// `erpnext.stock.doctype.material_request.material_request.make_in_transit_stock_entry`

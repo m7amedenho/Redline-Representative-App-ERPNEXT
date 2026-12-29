@@ -48,11 +48,17 @@ class _Server implements HttpClientAdapter {
     Object body;
     try {
       body = answer(options);
-      if (options.path.endsWith('upload_file')) {
+      if (options.path.contains('upload')) {
         final form = options.data as FormData;
         final fields = Map.fromEntries(form.fields);
-        uploads[form.files.single.value.filename!] =
-            '${fields['doctype']}/${fields['docname']}';
+        final name = form.files.single.value.filename!;
+        uploads[name] = '${fields['doctype']}/${fields['docname']}';
+        body = {
+          'saved': true,
+          'key': fields['key'],
+          'name': 'F',
+          'file_url': '/f',
+        };
       }
     } on int catch (code) {
       status = code;
@@ -157,7 +163,7 @@ void main() {
     expect(File(draft.paths.single).existsSync(), isTrue);
   });
 
-  test('an interrupted upload that arrived is not sent again', () async {
+  test('one of an older version that arrived is not sent again', () async {
     await add('a.jpg');
     final path = draft.paths.single;
     final name = Uri.file(path).pathSegments.last;
@@ -185,12 +191,13 @@ void main() {
 
   test('a saved document stays saved when its files cannot go', () async {
     await add('a.jpg');
-    server.answer = (o) =>
-        o.path.endsWith('upload_file') ? throw 403 : <String, dynamic>{};
+    server.answer = (o) => o.path.endsWith('mobile_files.upload')
+        ? throw 403
+        : <String, dynamic>{};
     await draft.attachTo('Customer Visit', 'V-1');
     await settle();
     final job = (await jobs()).single;
-    expect(job.status, 'failed');
+    expect(job.status, 'needsReview');
     expect(File(job.localPhotoPath!).existsSync(), isTrue);
   });
 

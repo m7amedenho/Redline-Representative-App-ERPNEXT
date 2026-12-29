@@ -38,11 +38,15 @@ import 'screens/team_treasuries_screen.dart';
 import 'screens/treasury_screen.dart';
 import 'screens/treasury_statement_screen.dart';
 import 'screens/welcome_screen.dart';
+import 'local_db/app_database.dart';
 import 'services/auth_service.dart';
+import 'services/background_uploads.dart';
+import 'services/photo_uploads.dart';
 import 'services/site_settings.dart';
 import 'services/sync_engine.dart';
 import 'services/notification_route_resolver.dart';
 import 'theme/app_theme.dart';
+import 'utils/attachment_draft.dart';
 import 'utils/companies.dart';
 import 'widgets/search_picker.dart';
 
@@ -62,8 +66,22 @@ Future<void> main() async {
   // attempts to drain any jobs left over from a previous session — before
   // `runApp`, not from inside a widget, so `flutter_test`'s `pumpWidget`
   // (which never calls this `main`) never touches it.
+  await BackgroundUploads.start();
   SyncEngine();
+  unawaited(_sweep());
   runApp(const RedErpApp());
+}
+
+/// Copies of pictures nobody waits for any more.
+Future<void> _sweep() async {
+  try {
+    await PhotoUploads.sweep(
+      AppDatabase.instance,
+      await AttachmentDraft.folder(),
+    );
+  } catch (e) {
+    debugPrint('Old attachments not removed: $e');
+  }
 }
 
 /// Deep-links a tapped push notification straight to its document — same
@@ -233,10 +251,19 @@ class _RedErpAppState extends State<RedErpApp> {
   late final AppLinks _appLinks;
   StreamSubscription<Uri>? _linkSubscription;
 
+  /// The background task may have changed the queue meanwhile.
+  late final _lifecycle = AppLifecycleListener(
+    onResume: () {
+      AppDatabase.instance.lookAgain();
+      unawaited(SyncEngine().drainQueue(now: true));
+    },
+  );
+
   @override
   void initState() {
     super.initState();
     _initDeepLinks();
+    _lifecycle;
     SiteSettings.instance.addListener(_onSiteChanged);
   }
 
@@ -279,6 +306,7 @@ class _RedErpAppState extends State<RedErpApp> {
   @override
   void dispose() {
     _linkSubscription?.cancel();
+    _lifecycle.dispose();
     SiteSettings.instance.removeListener(_onSiteChanged);
     super.dispose();
   }
