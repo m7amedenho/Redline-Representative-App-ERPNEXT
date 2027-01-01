@@ -295,9 +295,32 @@ class ErpService {
       final clean = Map<String, dynamic>.from(data)
         ..remove('_mobileKey')
         ..remove(localPrintKey);
+      final receipt = clean.remove(receiptKey);
+      if (receipt != null) {
+        final result = await callMethodPost(
+          '/api/method/red_app.invoice_receipt.save',
+          params: {
+            'key': key,
+            'payload': jsonEncode(clean),
+            'receipt': jsonEncode(receipt),
+          },
+        );
+        try {
+          await CacheService.invalidate('DueInvoices');
+          await CacheService.invalidate('LedgerV2');
+        } catch (_) {}
+        return result;
+      }
       return callMethodPost(
         '${operations}create',
         params: {'doctype': doctype, 'key': key, 'payload': jsonEncode(clean)},
+      );
+    }
+    if (data[receiptKey] != null) {
+      // Never an invoice that silently forgets the money.
+      throw const ErpException(
+        'هذا الخادم لا يدعم التحصيل مع الفاتورة. سجّل التحصيل من شاشته.',
+        serverRejected: true,
       );
     }
     final response = await _send(
@@ -313,6 +336,10 @@ class ErpService {
   /// Part of a queued document meant for printing its draft on the phone
   /// (item names, prices shown to the rep). Never sent to the server.
   static const localPrintKey = '_print';
+
+  /// Part of an invoice: the money taken with it, see `InvoiceReceipt`. The
+  /// server records both or neither.
+  static const receiptKey = '_receipt';
 
   static Future<Map<String, dynamic>> updateDoc(
     String doctype,

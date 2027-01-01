@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
 import '../utils/money.dart';
+import '../widgets/invoice_receipt.dart';
 import '../widgets/leave_guard.dart';
 import '../widgets/attachment_field.dart';
 import '../utils/attachment_draft.dart';
@@ -183,11 +184,17 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       _termsController.addListener(_draft.touch);
       _paperInvoiceNumberController.addListener(_draft.touch);
       _attachments.addListener(_draft.touch);
+      _receipt.addListener(_onReceipt);
       unawaited(_restoreDraft());
     }
   }
 
   final _attachments = AttachmentDraft();
+  final _receipt = InvoiceReceipt();
+
+  /// Money is taken only with a new invoice, never with a return.
+  bool get _takesMoney => !_isEditing && !_isReturn;
+  num get _collected => _takesMoney ? _receipt.paidOf(_grandTotal) ?? 0 : 0;
 
   late final FormDraft _draft = FormDraft('sales-invoice', _toDraft);
 
@@ -224,7 +231,13 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
           'sourceCompany': _sourceCompany,
           'isReturn': _isReturn,
           'files': _attachments.paths,
+          'receipt': _receipt.toDraft(),
         };
+
+  void _onReceipt() {
+    _draft.touch();
+    if (mounted) setState(() {});
+  }
 
   Future<void> _restoreDraft() async {
     final kept = await _draft.load();
@@ -264,6 +277,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       _isReturn = data['isReturn'] as bool;
     });
     _attachments.restore((data['files'] as List).cast<String>());
+    _receipt.restore(data['receipt']);
     if (terms != null) unawaited(_applyPaymentTerms(terms));
     if (customer != null) await _loadCustomerDetails(customer);
   }
@@ -340,6 +354,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     _tabController.dispose();
     _termsController.dispose();
     _paperInvoiceNumberController.dispose();
+    _receipt.dispose();
     // Still being saved: the files are on their way to the queue.
     if (!_submitting) _attachments.dispose(keepFiles: _draft.isKept);
     super.dispose();
@@ -1442,7 +1457,9 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     if (currentOutstanding == null) return true;
 
     try {
-      final projected = currentOutstanding + grandTotal;
+      // What is paid on the spot is no debt.
+      final paid = _collected;
+      final projected = currentOutstanding + grandTotal - paid;
       if (projected <= creditLimit) return true;
 
       if (!mounted) return false;
@@ -1457,6 +1474,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
             'سقف الدين المسموح: ${formatMoney(creditLimit, 0)} ج.م\n'
             'مديونية العميل الحالية: ${formatMoney(currentOutstanding, 0)} ج.م\n'
             'إجمالي هذه الفاتورة: ${formatMoney(grandTotal)} ج.م\n'
+            '${paid > 0 ? 'المحصّل الآن: ${formatMoney(paid)} ج.م\n' : ''}'
             'الإجمالي بعد الفاتورة: ${formatMoney(projected)} ج.م\n\n'
             'لا يمكن إصدار الفاتورة لأنها ستتجاوز سقف الدين المسموح لهذا العميل.',
           ),
@@ -1712,7 +1730,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     // The rep decides on the advance before anything is saved; backing out
     // of the dialog cancels the save.
     bool? applyAdvance;
-    if (_hasAdvance) {
+    if (_hasAdvance && _collected <= 0) {
       applyAdvance = await _askApplyAdvance();
       if (applyAdvance == null) return false;
     }
@@ -1802,6 +1820,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         if (applyAdvance != null)
           'allocate_advances_automatically': applyAdvance ? 1 : 0,
         if (applyAdvance == false && widget.editDoc != null) 'advances': [],
+        if (_takesMoney) ErpService.receiptKey: ?_receipt.toServer(_grandTotal),
       };
 
       final editDoc = widget.editDoc;
@@ -1972,6 +1991,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     _sourceDoc = null;
     _isReturn = false;
     _advance = null;
+    _receipt.clear();
   }
 
   bool get _onAllInvoicesTab => !_isEditing && _tabController.index == 1;
@@ -1981,7 +2001,8 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       !_onAllInvoicesTab &&
       _customer != null &&
       _lines.isNotEmpty &&
-      _paperInvoiceNumberController.text.trim().isNotEmpty;
+      _paperInvoiceNumberController.text.trim().isNotEmpty &&
+      (!_takesMoney || _receipt.problem(_grandTotal) == null);
 
   /// What was entered, to tell whether leaving would lose anything.
   String _entered() => [
@@ -1990,6 +2011,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     _paymentTerms?.name,
     _paperInvoiceNumberController.text.trim(),
     _termsController.text,
+    _receipt.toDraft(),
     ..._attachments.paths,
   ].join('|');
 
@@ -2443,6 +2465,14 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                   : 'الإجمالي غير مكتمل (أسعار ناقصة)',
               style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
             ),
+          ),
+        ],
+        if (_takesMoney) ...[
+          const SizedBox(height: 24),
+          InvoiceReceiptCard(
+            receipt: _receipt,
+            total: grandTotal,
+            hasAdvance: _hasAdvance,
           ),
         ],
         const SizedBox(height: 24),
