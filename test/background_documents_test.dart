@@ -233,9 +233,21 @@ void main() {
     server.loseAnswers = true;
     for (var i = 0; i < 11; i++) {
       await SyncEngine.background(db).sendDocuments();
+      if (i < 10) await later();
+    }
+    // Less and less often, before it is left to the user.
+    final job = (await jobs()).single;
+    expect(job.status, 'pending');
+    expect(
+      job.nextAttemptAt!.difference(DateTime.now()).inMinutes,
+      inInclusiveRange(28, 30),
+    );
+    for (var i = 0; i < 90; i++) {
       await later();
+      await SyncEngine.background(db).sendDocuments();
     }
     expect(await states(), ['needsReview']);
+    expect(server.expenses, {'a'});
   });
 
   test('closed while sending: with a key again, else to check', () async {

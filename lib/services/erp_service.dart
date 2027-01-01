@@ -1779,7 +1779,28 @@ class ErpService {
     return const <String, dynamic>{};
   }
 
+  /// The proxy answering for a server that is off or still starting, or a
+  /// server whose database is: nothing was refused, it has to wait.
+  static bool _isAway(Response response) {
+    if (const {502, 503, 504}.contains(response.statusCode)) return true;
+    if (response.statusCode != 500) return false;
+    final data = response.data;
+    final said = data is Map
+        ? '${data['exception'] ?? ''} ${data['exc'] ?? ''}'
+        : '$data';
+    return RegExp(
+      "can't connect to|gone away|lost connection|connection refused",
+      caseSensitive: false,
+    ).hasMatch(said);
+  }
+
   static ErpException _mapErrorResponse(Response response) {
+    if (_isAway(response)) {
+      return ErpException(
+        'الخادم غير متاح مؤقتًا. حاول مرة أخرى بعد قليل.',
+        statusCode: response.statusCode,
+      );
+    }
     final error = _describeError(response);
     return ErpException(
       error.message,

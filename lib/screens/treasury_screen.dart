@@ -129,7 +129,8 @@ Future<TreasuryInfo?> pickTreasury(
 Future<Map<String, num>> fetchTreasuryBalances(List<String> names) async {
   if (names.isEmpty) return {};
   try {
-    final result = await ErpService.callMethod(
+    // Posted: thirty Arabic names make an address the server refuses as too long.
+    final result = await ErpService.callMethodPost(
       '/api/method/red_app.red_app.doctype.treasury.treasury.get_treasury_balances',
       params: {'names': jsonEncode(names)},
     );

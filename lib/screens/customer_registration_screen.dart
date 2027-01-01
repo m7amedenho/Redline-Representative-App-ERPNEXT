@@ -482,6 +482,11 @@ class _CustomerRegistrationScreenState
           Navigator.of(context).pop();
           return true;
         }
+        // Cut off before the limit found its company: worked out on sending.
+        final limit = double.tryParse(_creditLimitController.text.trim()) ?? 0;
+        if (limit > 0 && capturedBody['credit_limits'] == null) {
+          capturedBody['_proposedCreditLimit'] = limit;
+        }
         await _attachments.handOver(
           (files) => SyncEngine().enqueue(
             type: SyncJobType.customerRegistrationCreate,

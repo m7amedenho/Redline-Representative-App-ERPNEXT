@@ -77,7 +77,11 @@ class SyncEngine {
   /// How long a document whose answer was lost waits before it is sent again:
   /// the server may still be at work on it.
   static const _afterLost = Duration(minutes: 2);
-  static const _mostLost = 10;
+
+  /// The first ten times; then every half hour, for about two days. A server
+  /// that keeps going away is no reason to bother the user.
+  static const _soonLost = 10, _mostLost = 100;
+  static const _laterLost = Duration(minutes: 30);
 
   late final _photos = PhotoUploads(_db, onLater: _later);
   Timer? _timer;
@@ -478,9 +482,7 @@ class SyncEngine {
       // The session is over: nothing was recorded, and it goes after signing in.
       final signedOut = e is ErpException && e.sessionExpired;
       // The server went away: no answer, or one of the proxy before it.
-      final lost =
-          e is ErpException &&
-          (!e.serverRejected || const {502, 503, 504}.contains(e.statusCode));
+      final lost = e is ErpException && e.isConnectivityFailure;
       if (signedOut ||
           lost && job.retryCount < _mostLost && await _mayRepeat(job)) {
         await (_db.update(
@@ -491,7 +493,11 @@ class SyncEngine {
             lastError: Value(message),
             retryCount: Value(job.retryCount + (signedOut ? 0 : 1)),
             nextAttemptAt: Value(
-              signedOut ? null : DateTime.now().add(_afterLost),
+              signedOut
+                  ? null
+                  : DateTime.now().add(
+                      job.retryCount < _soonLost ? _afterLost : _laterLost,
+                    ),
             ),
             updatedAt: Value(DateTime.now()),
           ),
