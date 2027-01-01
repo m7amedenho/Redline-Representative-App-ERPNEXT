@@ -1,3 +1,5 @@
+import '../utils/money.dart';
+import '../utils/erp_error_handling.dart';
 import '../utils/arabic_search.dart';
 import '../services/cache_service.dart';
 import 'dart:convert';
@@ -198,7 +200,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'تعذر جلب الخزائن: $e');
+      setState(() => _error = 'تعذر جلب الخزائن: ${errorText(e)}');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -356,7 +358,7 @@ class _TreasuryCard extends StatelessWidget {
                     const SizedBox(height: 6),
                     Text(
                       balance != null
-                          ? '${balance!.toStringAsFixed(2)} ${treasury.currency ?? ''}'
+                          ? '${formatMoney(balance!)} ${treasury.currency ?? ''}'
                           : '—',
                       style: const TextStyle(
                         color: AppColors.black,

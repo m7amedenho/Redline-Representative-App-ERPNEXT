@@ -2,9 +2,11 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/leave_guard.dart';
 import '../widgets/attachment_field.dart';
 import '../utils/attachment_draft.dart';
 import '../utils/arabic_search.dart';
+import '../local_db/app_database.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
@@ -12,8 +14,10 @@ import '../services/sync_engine.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../utils/expense_input.dart';
+import '../widgets/money_flight.dart';
 import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
+import 'document_detail_screen.dart';
 import 'treasury_screen.dart';
 
 enum _Step { chooseType, chooseVehicleSubtype, form }
@@ -390,22 +394,18 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       if (job?.status == SyncJobStatus.success.name) {
         _lastSubmitWasQueued = false;
         setState(_resetToStart);
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              job?.resultName == null
-                  ? 'تم تسجيل المصروف على السيرفر بنجاح.'
-                  : 'تم تسجيل المصروف بنجاح (${job!.resultName}).',
-            ),
-          ),
-        );
+        if (job case SyncJob(:final resultDoctype?, :final resultName?)) {
+          context.push(documentDetailRoute(resultDoctype, resultName));
+        }
+        // Over the document, which is already opening below it.
+        MoneyFlight.show(context, 'تم تسجيل المصروف');
         return true;
       }
       if (job?.status == SyncJobStatus.failed.name) {
         // Rejected by the server: keep the form so the rep can fix it.
         await _attachments.takeBack(files);
         if (!mounted) return false;
-        setState(() => _error = job?.lastError ?? 'رفض السيرفر تسجيل المصروف.');
+        setState(() => _error = job?.lastError ?? 'رفض الخادم تسجيل المصروف.');
         return false;
       }
       _lastSubmitWasQueued = true;
@@ -415,7 +415,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         SnackBar(
           content: Text(
             job == null
-                ? 'السيرفر غير متاح الآن. تم حفظ المصروف وسيُرسل تلقائيًا عند عودة الاتصال.'
+                ? 'الخادم غير متاح الآن. تم حفظ المصروف وسيُرسل تلقائيًا عند عودة الاتصال.'
                 : 'تعذر تأكيد الإرسال. راجع المصروف في قائمة الرفع.',
           ),
           action: SnackBarAction(
@@ -477,18 +477,28 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.lightGray,
-      appBar: AppBar(
-        title: const Text('تسجيل مصروف'),
-        leading: _step == _Step.chooseType
-            ? null
-            : IconButton(
-                icon: const Icon(Icons.arrow_back_rounded),
-                onPressed: _handleBack,
-              ),
+    return LeaveGuard(
+      hasUnsaved: () =>
+          !_submitting &&
+          (_amountController.text.trim().isNotEmpty ||
+              _fuelController.text.trim().isNotEmpty ||
+              _odometerController.text.trim().isNotEmpty ||
+              _notesController.text.trim().isNotEmpty ||
+              _attachments.paths.isNotEmpty),
+      onBack: _step == _Step.chooseType ? null : _handleBack,
+      child: Scaffold(
+        backgroundColor: AppColors.lightGray,
+        appBar: AppBar(
+          title: const Text('تسجيل مصروف'),
+          leading: _step == _Step.chooseType
+              ? null
+              : IconButton(
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  onPressed: _handleBack,
+                ),
+        ),
+        body: SafeArea(child: _buildStepBody()),
       ),
-      body: SafeArea(child: _buildStepBody()),
     );
   }
 
@@ -701,7 +711,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
               _label('الخزنة'),
               _pickerField(
                 label: _treasury?.treasuryName,
-                hint: 'اختر الخزنة اللي دفعت منها',
+                hint: 'اختر الخزنة التي دفعت منها',
                 onTap: _pickTreasury,
               ),
               const SizedBox(height: 16),
@@ -771,7 +781,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
               _label('الخزنة'),
               _pickerField(
                 label: _treasury?.treasuryName,
-                hint: 'اختر الخزنة اللي دفعت منها',
+                hint: 'اختر الخزنة التي دفعت منها',
                 onTap: _pickTreasury,
               ),
               const SizedBox(height: 16),

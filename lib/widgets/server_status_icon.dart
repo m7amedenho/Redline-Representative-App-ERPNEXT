@@ -27,8 +27,10 @@ class ServerStatusIcon extends StatelessWidget {
         final pending = status.pendingCount;
         return Semantics(
           label: online
-              ? (pending > 0 ? 'متصل بالسيرفر، $pending عملية بانتظار الإرسال' : 'متصل بالسيرفر')
-              : 'غير متصل بالسيرفر',
+              ? (pending > 0
+                    ? 'متصل بالخادم، $pending عملية بانتظار الإرسال'
+                    : 'متصل بالخادم')
+              : 'غير متصل بالخادم',
           button: true,
           child: Material(
             color: AppColors.white,
@@ -44,7 +46,9 @@ class ServerStatusIcon extends StatelessWidget {
                   alignment: Alignment.center,
                   children: [
                     Icon(
-                      online ? Icons.cloud_done_rounded : Icons.cloud_off_rounded,
+                      online
+                          ? Icons.cloud_done_rounded
+                          : Icons.cloud_off_rounded,
                       color: online ? AppColors.success : AppColors.midGray,
                     ),
                     if (pending > 0)

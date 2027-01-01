@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/money.dart';
 import '../utils/arabic_search.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
@@ -246,7 +247,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'فلترة حسب المنطقة',
+                      'تصفية حسب المنطقة',
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 15,
@@ -277,7 +278,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                           child: OutlinedButton(
                             onPressed: () =>
                                 setSheetState(() => localSelection.clear()),
-                            child: const Text('مسح الفلتر'),
+                            child: const Text('إلغاء التصفية'),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -422,14 +423,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                 ),
                               ),
                             ),
-                          Text('سقف الدين: ${limit.toStringAsFixed(2)} ج.م'),
-                          Text(
-                            'المديونية: ${outstanding.toStringAsFixed(2)} ج.م',
-                          ),
+                          Text('سقف الدين: ${formatMoney(limit)} ج.م'),
+                          Text('المديونية: ${formatMoney(outstanding)} ج.م'),
                           Text(
                             available >= 0
-                                ? 'المتاح: ${available.toStringAsFixed(2)} ج.م'
-                                : 'تجاوز السقف: ${(-available).toStringAsFixed(2)} ج.م',
+                                ? 'المتاح: ${formatMoney(available)} ج.م'
+                                : 'تجاوز السقف: ${formatMoney(-available)} ج.م',
                             style: TextStyle(
                               color: available >= 0
                                   ? AppColors.success
@@ -459,7 +458,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'دفعة مقدمة للعميل: ${amount.toStringAsFixed(2)} ج.م',
+                              'دفعة مقدمة للعميل: ${formatMoney(amount)} ج.م',
                               style: const TextStyle(
                                 color: AppColors.success,
                                 fontWeight: FontWeight.w800,

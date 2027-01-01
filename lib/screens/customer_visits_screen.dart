@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/leave_guard.dart';
 import '../widgets/attachment_field.dart';
 import '../utils/attachment_draft.dart';
 import '../services/cache_service.dart';
@@ -44,6 +45,8 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen> {
   Future<void> _logVisit({PickedRecord? presetCustomer}) async {
     final result = await showModalBottomSheet<Object?>(
       context: context,
+      // Pulling it down would skip the question about unsaved text.
+      enableDrag: false,
       isScrollControlled: true,
       backgroundColor: AppColors.white,
       shape: RoundedRectangleBorder(
@@ -398,182 +401,191 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'تسجيل زيارة',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
-              ),
-              const SizedBox(height: 16),
-              if (_isNew) ...[
-                TextFormField(
-                  controller: _newNameController,
-                  maxLength: 140,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: 'اسم العميل الجديد',
-                    helperText: 'لا يلزم أن يكون مسجلًا من قبل',
-                    counterText: '',
-                  ),
-                  onChanged: (_) => setState(() {}),
+    return LeaveGuard(
+      hasUnsaved: () =>
+          !_submitting &&
+          (_notesController.text.trim().isNotEmpty ||
+              _newNameController.text.trim().isNotEmpty ||
+              _receiptController.text.trim().isNotEmpty),
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 20,
+          bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'تسجيل زيارة',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
                 ),
-              ] else
-                Material(
-                  color: AppColors.lightGray,
-                  borderRadius: BorderRadius.circular(AppRadius.field),
-                  child: InkWell(
+                const SizedBox(height: 16),
+                if (_isNew) ...[
+                  TextFormField(
+                    controller: _newNameController,
+                    maxLength: 140,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      labelText: 'اسم العميل الجديد',
+                      helperText: 'لا يلزم أن يكون مسجلًا من قبل',
+                      counterText: '',
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ] else
+                  Material(
+                    color: AppColors.lightGray,
                     borderRadius: BorderRadius.circular(AppRadius.field),
-                    onTap: widget.presetCustomer != null ? null : _pickCustomer,
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.storefront_rounded,
-                            color: AppColors.accent,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              _customer?.label ?? 'اختر العميل',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: _customer == null
-                                    ? AppColors.midGray
-                                    : AppColors.black,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(AppRadius.field),
+                      onTap: widget.presetCustomer != null
+                          ? null
+                          : _pickCustomer,
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.storefront_rounded,
+                              color: AppColors.accent,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                _customer?.label ?? 'اختر العميل',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: _customer == null
+                                      ? AppColors.midGray
+                                      : AppColors.black,
+                                ),
                               ),
                             ),
-                          ),
-                          if (widget.presetCustomer == null)
-                            const Icon(
-                              Icons.chevron_left_rounded,
-                              color: AppColors.midGray,
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 16),
-              const Text(
-                'نوع الزيارة',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-              ),
-              const SizedBox(height: 8),
-              if (_visitTypes == null)
-                const LinearProgressIndicator()
-              else if (_visitTypes!.isEmpty)
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'تعذر تحميل أنواع الزيارة من السيرفر',
-                        style: TextStyle(
-                          color: AppColors.accent,
-                          fontSize: 12.5,
+                            if (widget.presetCustomer == null)
+                              const Icon(
+                                Icons.chevron_left_rounded,
+                                color: AppColors.midGray,
+                              ),
+                          ],
                         ),
                       ),
                     ),
-                    TextButton(
-                      onPressed: () {
-                        setState(() => _visitTypes = null);
-                        _loadVisitTypes();
-                      },
-                      child: const Text('إعادة المحاولة'),
-                    ),
-                  ],
-                )
-              else
-                Wrap(
-                  spacing: 8,
-                  children: _visitTypes!.map((type) {
-                    final selected = _visitType == type;
-                    return ChoiceChip(
-                      label: Text(type),
-                      selected: selected,
-                      selectedColor: AppColors.accent,
-                      labelStyle: TextStyle(
-                        color: selected ? AppColors.white : AppColors.black,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      onSelected: (_) => setState(() {
-                        _visitType = type;
-                        _receiptError = null;
-                      }),
-                    );
-                  }).toList(),
+                  ),
+                const SizedBox(height: 16),
+                const Text(
+                  'نوع الزيارة',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                 ),
-              if (_visitType == 'تحصيل') ...[
+                const SizedBox(height: 8),
+                if (_visitTypes == null)
+                  const LinearProgressIndicator()
+                else if (_visitTypes!.isEmpty)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'تعذر تحميل أنواع الزيارة من الخادم',
+                          style: TextStyle(
+                            color: AppColors.accent,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          setState(() => _visitTypes = null);
+                          _loadVisitTypes();
+                        },
+                        child: const Text('إعادة المحاولة'),
+                      ),
+                    ],
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    children: _visitTypes!.map((type) {
+                      final selected = _visitType == type;
+                      return ChoiceChip(
+                        label: Text(type),
+                        selected: selected,
+                        selectedColor: AppColors.accent,
+                        labelStyle: TextStyle(
+                          color: selected ? AppColors.white : AppColors.black,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        onSelected: (_) => setState(() {
+                          _visitType = type;
+                          _receiptError = null;
+                        }),
+                      );
+                    }).toList(),
+                  ),
+                if (_visitType == 'تحصيل') ...[
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _receiptController,
+                    decoration: InputDecoration(
+                      hintText: 'رقم الوصل (إن تم التحصيل)',
+                      errorText: _receiptError,
+                    ),
+                    onChanged: (_) {
+                      if (_receiptError != null) {
+                        setState(() => _receiptError = null);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: _customer == null ? null : _goToCollection,
+                    icon: const Icon(Icons.payments_rounded, size: 18),
+                    label: const Text('الذهاب لتحصيل جديد من هذا العميل'),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 TextFormField(
-                  controller: _receiptController,
+                  controller: _notesController,
+                  maxLines: 3,
                   decoration: InputDecoration(
-                    hintText: 'رقم الوصل (لو حصّلت بالفعل)',
-                    errorText: _receiptError,
+                    hintText: _isNew
+                        ? 'ما الذي تم في الزيارة؟'
+                        : 'ملاحظات (اختياري)...',
                   ),
                   onChanged: (_) {
-                    if (_receiptError != null) {
-                      setState(() => _receiptError = null);
-                    }
+                    if (_isNew) setState(() {});
                   },
                 ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: _customer == null ? null : _goToCollection,
-                  icon: const Icon(Icons.payments_rounded, size: 18),
-                  label: const Text('الذهاب لتحصيل جديد من هذا العميل'),
-                ),
-              ],
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _notesController,
-                maxLines: 3,
-                decoration: InputDecoration(
-                  hintText: _isNew
-                      ? 'ما الذي تم في الزيارة؟'
-                      : 'ملاحظات (اختياري)...',
-                ),
-                onChanged: (_) {
-                  if (_isNew) setState(() {});
-                },
-              ),
-              AttachmentField(draft: _attachments),
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _error!,
-                  style: const TextStyle(
-                    color: AppColors.danger,
-                    fontSize: 12.5,
+                AttachmentField(draft: _attachments),
+                if (_error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _error!,
+                    style: const TextStyle(
+                      color: AppColors.danger,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Opacity(
+                  opacity: (!_ready || _submitting) ? 0.4 : 1,
+                  child: IgnorePointer(
+                    ignoring: !_ready || _submitting,
+                    child: SwipeToConfirmButton(
+                      label: 'اسحب لحفظ الزيارة',
+                      confirmedLabel: 'تم الحفظ',
+                      onConfirmed: _submit,
+                      wasQueued: () => _lastSubmitWasQueued,
+                    ),
                   ),
                 ),
               ],
-              const SizedBox(height: 16),
-              Opacity(
-                opacity: (!_ready || _submitting) ? 0.4 : 1,
-                child: IgnorePointer(
-                  ignoring: !_ready || _submitting,
-                  child: SwipeToConfirmButton(
-                    label: 'اسحب لحفظ الزيارة',
-                    confirmedLabel: 'تم الحفظ',
-                    onConfirmed: _submit,
-                    wasQueued: () => _lastSubmitWasQueued,
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

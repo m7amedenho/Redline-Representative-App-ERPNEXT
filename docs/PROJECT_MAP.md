@@ -106,3 +106,9 @@ The 30 screen files include routed screens and embedded views. See lib/main.dart
 |Management|Team dashboard and manager home actions|Align role aliases, team and territory visibility|
 
 AndroidManifest.xml:39–44 registers the redapp scheme. lib/main.dart:214–221 currently dispatches a document when both doctype and name are present. A generic Desk-to-home handoff and verified installation fallback are unknown. Existing access-restricted screen runs in Flutter and cannot enforce a browser policy.
+
+Due reminders: lib/utils/due_reminders.dart holds the user's days and time, lib/widgets/reminder_sheet.dart lets him choose, lib/services/calendar_service.dart writes the phone calendar and empties it at sign-out (AuthService.beforeClear).
+
+Forms ask before Back drops what was typed: lib/widgets/leave_guard.dart. The invoice and order lists keep the latest 100 and look for the rest on the server: lib/utils/older_documents.dart. Amounts on screen: lib/utils/money.dart.
+
+Unfinished invoices and orders are kept while typed (lib/utils/form_draft.dart) and dropped once saved; the request key kept with them stops a second copy. Repeating the last one: lib/utils/last_document.dart. A notification tap opens once: lib/utils/notification_taps.dart.

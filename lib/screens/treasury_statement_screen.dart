@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/money.dart';
+import '../utils/erp_error_handling.dart';
 import '../services/erp_service.dart';
 import '../widgets/ledger_period.dart';
 import '../widgets/ledger_tile.dart';
@@ -63,7 +65,7 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
       unawaited(_describe());
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'تعذر جلب كشف الحساب: $e');
+      setState(() => _error = 'تعذر جلب كشف الحساب: ${errorText(e)}');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -149,7 +151,7 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            currentBalance.toStringAsFixed(2),
+                            formatMoney(currentBalance),
                             style: const TextStyle(
                               color: AppColors.white,
                               fontSize: 24,

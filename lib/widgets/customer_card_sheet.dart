@@ -4,8 +4,11 @@ import 'package:go_router/go_router.dart';
 import '../services/cache_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/activity_report.dart';
+import '../utils/money.dart';
 import '../utils/erp_error_handling.dart';
+import '../utils/phone.dart';
 import 'cached_at_banner.dart';
+import 'contact_buttons.dart';
 import 'search_picker.dart';
 
 /// A customer's details with what can be done for them next. [visit] is the
@@ -114,7 +117,7 @@ class _CustomerCardState extends State<_CustomerCard> {
     String? dated(String key) {
       final value = card?[key];
       return value is Map
-          ? '${money(value['amount'] as num)} $currency بتاريخ ${value['date']}'
+          ? '${formatMoney(value['amount'] as num)} $currency بتاريخ ${value['date']}'
           : null;
     }
 
@@ -170,9 +173,10 @@ class _CustomerCardState extends State<_CustomerCard> {
             ],
             _line('المندوب', card['sales_person']),
             _line('خط السير', card['territory']),
-            _line('التليفون', (card['phones'] as List).join(' - ')),
+            _line('الهاتف', (card['phones'] as List).join(' - ')),
+            ContactButtons(phones: dialable(card['phones'] as List)),
             _line('العنوان', card['address']),
-            _line('الرصيد', '${money(card['balance'] as num)} $currency'),
+            _line('الرصيد', '${formatMoney(card['balance'] as num)} $currency'),
             _line('آخر تحصيل', dated('last_receipt')),
             _line('آخر فاتورة', dated('last_invoice')),
             const SizedBox(height: 14),

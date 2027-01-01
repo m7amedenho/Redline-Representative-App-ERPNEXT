@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/leave_guard.dart';
 import '../widgets/attachment_field.dart';
 import '../utils/attachment_draft.dart';
 import '../utils/arabic_search.dart';
@@ -416,29 +417,33 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.lightGray,
-      appBar: AppBar(
-        title: const Text('المخزون'),
-        bottom: TabBar(
-          controller: _tabController,
-          labelColor: AppColors.black,
-          indicatorColor: AppColors.accent,
-          tabs: const [
-            Tab(text: 'طلب مواد'),
-            Tab(text: 'شحنات في طريقي'),
-            Tab(text: 'شحنات سابقة'),
-          ],
+    return LeaveGuard(
+      hasUnsaved: () =>
+          !_submitting && (_lines.isNotEmpty || _attachments.paths.isNotEmpty),
+      child: Scaffold(
+        backgroundColor: AppColors.lightGray,
+        appBar: AppBar(
+          title: const Text('المخزون'),
+          bottom: TabBar(
+            controller: _tabController,
+            labelColor: AppColors.black,
+            indicatorColor: AppColors.accent,
+            tabs: const [
+              Tab(text: 'طلب مواد'),
+              Tab(text: 'شحنات في طريقي'),
+              Tab(text: 'شحنات سابقة'),
+            ],
+          ),
         ),
-      ),
-      body: SafeArea(
-        child: TabBarView(
-          controller: _tabController,
-          children: [
-            _buildRequestTab(),
-            _buildPendingTransfersTab(),
-            _buildCompletedTransfersTab(),
-          ],
+        body: SafeArea(
+          child: TabBarView(
+            controller: _tabController,
+            children: [
+              _buildRequestTab(),
+              _buildPendingTransfersTab(),
+              _buildCompletedTransfersTab(),
+            ],
+          ),
         ),
       ),
     );

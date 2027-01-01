@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/erp_error_handling.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
@@ -98,12 +99,13 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
       setState(() {
         _states = parsed;
         if (parsed.isEmpty) {
-          _error = 'لا يوجد Workflow نشط لهذا النوع من المستندات على السيرفر';
+          _error =
+              'لا توجد دورة اعتماد نشطة لهذا النوع من المستندات على الخادم';
         }
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'تعذر جلب حالات الاعتماد: $e');
+      setState(() => _error = 'تعذر جلب حالات الاعتماد: ${errorText(e)}');
     } finally {
       if (mounted) setState(() => _loadingStates = false);
     }
@@ -164,7 +166,7 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
         setState(() => _loadingResults = false);
         return;
       }
-      setState(() => _error = 'تعذر جلب المستندات: $e');
+      setState(() => _error = 'تعذر جلب المستندات: ${errorText(e)}');
     } finally {
       if (mounted) setState(() => _loadingResults = false);
     }

@@ -144,6 +144,20 @@ class CacheService {
     List<Map<String, dynamic>> rows,
   ) => _write(cacheDoctype, cacheKey, rows, DateTime.now());
 
+  /// Whether a document with the request [key] is in the upload queue, or was.
+  static Future<bool> isQueued(String key) async =>
+      (await (_db.select(_db.syncJobs)
+                ..where((t) => t.payload.contains(key))
+                ..limit(1))
+              .get())
+          .isNotEmpty;
+
+  static Future<void> remove(String cacheDoctype, String cacheKey) =>
+      (_db.delete(_db.referenceCache)..where(
+            (t) => t.doctype.equals(cacheDoctype) & t.name.equals(cacheKey),
+          ))
+          .go();
+
   static Future<void> invalidate(String cacheDoctype) {
     return (_db.delete(
       _db.referenceCache,
@@ -166,6 +180,17 @@ class CacheService {
       fromCache: true,
       cachedAt: row.cachedAt,
     );
+  }
+
+  /// The rows of every entry of [cacheDoctype], whoever they belong to.
+  static Future<List<Map<String, dynamic>>> readAll(String cacheDoctype) async {
+    final entries = await (_db.select(
+      _db.referenceCache,
+    )..where((t) => t.doctype.equals(cacheDoctype))).get();
+    return [
+      for (final entry in entries)
+        ...(jsonDecode(entry.dataJson) as List).cast<Map<String, dynamic>>(),
+    ];
   }
 
   static Future<String?> savedPriceList(String customer) async {

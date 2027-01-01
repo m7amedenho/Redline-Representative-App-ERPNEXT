@@ -4,9 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/money.dart';
+import '../widgets/leave_guard.dart';
 import '../widgets/attachment_field.dart';
 import '../utils/attachment_draft.dart';
 import '../utils/companies.dart';
+import '../utils/form_draft.dart';
+import '../utils/last_document.dart';
 import '../utils/arabic_search.dart';
 import '../utils/print_draft.dart';
 import '../local_db/sync_job_type.dart';
@@ -19,6 +23,7 @@ import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../utils/html_text.dart';
 import '../widgets/log_visit_prompt.dart';
+import '../widgets/draft_notice.dart';
 import '../widgets/editable_quantity.dart';
 import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
@@ -173,17 +178,170 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
 
     final editDoc = widget.editDoc;
     if (editDoc != null) _prefillFromExistingDoc(editDoc);
+    _before = _entered();
+    if (editDoc == null) {
+      _termsController.addListener(_draft.touch);
+      _paperInvoiceNumberController.addListener(_draft.touch);
+      _attachments.addListener(_draft.touch);
+      unawaited(_restoreDraft());
+    }
   }
 
   final _attachments = AttachmentDraft();
 
+  late final FormDraft _draft = FormDraft('sales-invoice', _toDraft);
+
+  /// When what the form was filled from was last kept; null if it was not.
+  DateTime? _restoredAt;
+
+  Map<String, dynamic>? _toDraft() => _entered() == _before
+      ? null
+      : {
+          'customer': pickedToJson(_customer),
+          'lines': [
+            for (final l in _lines)
+              {
+                'itemCode': l.itemCode,
+                'itemName': l.itemName,
+                'qty': l.qty,
+                'unitPrice': l.unitPrice,
+                'priceStatus': l.priceStatus,
+                'warehouse': l.warehouse,
+                'batchNo': l.batchNo,
+                'batchAvailableQty': l.batchAvailableQty,
+                'batchExpiryDate': l.batchExpiryDate,
+                'hasSerialNo': l.hasSerialNo,
+                'serialNos': l.serialNos,
+                'sourceRow': l.sourceRow,
+              },
+          ],
+          'deliveryDate': _deliveryDate?.toIso8601String(),
+          'paymentTerms': pickedToJson(_paymentTerms),
+          'termsTemplate': pickedToJson(_termsTemplate),
+          'terms': _termsController.text,
+          'paperNumber': _paperInvoiceNumberController.text,
+          'sourceDoc': pickedToJson(_sourceDoc),
+          'sourceCompany': _sourceCompany,
+          'isReturn': _isReturn,
+          'files': _attachments.paths,
+        };
+
+  Future<void> _restoreDraft() async {
+    final kept = await _draft.load();
+    // Typed meanwhile: that is what the user is looking at.
+    if (kept == null || !mounted || _customer != null) return;
+    if (_entered() != _before) return;
+    final data = kept.data;
+    final customer = pickedFromJson(data['customer']);
+    final terms = pickedFromJson(data['paymentTerms']);
+    setState(() {
+      _restoredAt = kept.at;
+      _customer = customer;
+      for (final l in (data['lines'] as List).cast<Map>()) {
+        _lines.add(
+          _InvoiceLine(
+              itemCode: l['itemCode'] as String,
+              itemName: l['itemName'] as String,
+              sourceRow: l['sourceRow'] as Map<String, dynamic>?,
+            )
+            ..qty = (l['qty'] as num).toDouble()
+            ..unitPrice = l['unitPrice'] as num?
+            ..priceStatus = l['priceStatus'] as String?
+            ..warehouse = l['warehouse'] as String?
+            ..batchNo = l['batchNo'] as String?
+            ..batchAvailableQty = (l['batchAvailableQty'] as num?)?.toDouble()
+            ..batchExpiryDate = l['batchExpiryDate'] as String?
+            ..hasSerialNo = l['hasSerialNo'] as bool
+            ..serialNos.addAll((l['serialNos'] as List).cast<String>()),
+        );
+      }
+      _deliveryDate = DateTime.tryParse('${data['deliveryDate']}');
+      _termsTemplate = pickedFromJson(data['termsTemplate']);
+      _termsController.text = data['terms'] as String;
+      _paperInvoiceNumberController.text = data['paperNumber'] as String;
+      _sourceDoc = pickedFromJson(data['sourceDoc']);
+      _sourceCompany = data['sourceCompany'] as String?;
+      _isReturn = data['isReturn'] as bool;
+    });
+    _attachments.restore((data['files'] as List).cast<String>());
+    if (terms != null) unawaited(_applyPaymentTerms(terms));
+    if (customer != null) await _loadCustomerDetails(customer);
+  }
+
+  void _startOver() {
+    unawaited(_draft.finish());
+    _attachments.clear();
+    setState(_resetInvoiceForm);
+  }
+
+  bool _repeating = false;
+
+  /// The items of the customer's last آخر فاتورة, at today's prices.
+  Future<void> _repeatLast() async {
+    final customer = _customer;
+    if (customer == null || _repeating) return;
+    setState(() => _repeating = true);
+    final messenger = ScaffoldMessenger.of(context);
+    String message;
+    try {
+      final last = await lastItems('Sales Invoice', customer.name);
+      if (!mounted || _customer?.name != customer.name) return;
+      if (last.items.isEmpty) {
+        message = 'لا توجد فاتورة سابقة لهذا العميل.';
+      } else {
+        final added = [
+          for (final item in last.items)
+            _InvoiceLine(itemCode: item.code, itemName: item.name)
+              ..qty = item.qty,
+        ];
+        setState(() => _lines.addAll(added));
+        // Each batch is chosen from what the car holds today.
+        await _ensureBatchesForLines();
+        await _ensureSerialsForLines();
+        if (!mounted) return;
+        await Future.wait(_lines.where(added.contains).map(_fetchPriceForLine));
+        message =
+            'أُضيفت أصناف آخر فاتورة بتاريخ ${last.date}. راجع الكميات قبل الحفظ.'
+            '${last.dropped > 0 ? ' لم تُضف أصناف لم تعد متاحة (${last.dropped}).' : ''}';
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final error = handleErpError(context, e);
+      if (error == null) return;
+      message = error;
+    } finally {
+      if (mounted) setState(() => _repeating = false);
+    }
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Widget _repeatButton() => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: OutlinedButton.icon(
+      onPressed: _repeating || _loadingPartyDetails ? null : _repeatLast,
+      icon: _repeating
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.replay_rounded, size: 18),
+      label: const Text('تكرار آخر فاتورة للعميل'),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.black,
+        minimumSize: const Size.fromHeight(48),
+      ),
+    ),
+  );
+
   @override
   void dispose() {
+    _draft.dispose();
     _tabController.dispose();
     _termsController.dispose();
     _paperInvoiceNumberController.dispose();
     // Still being saved: the files are on their way to the queue.
-    if (!_submitting) _attachments.dispose();
+    if (!_submitting) _attachments.dispose(keepFiles: _draft.isKept);
     super.dispose();
   }
 
@@ -353,7 +511,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
               IconButton(
                 icon: const Icon(Icons.tune_rounded),
                 tooltip: territoryFilter == null
-                    ? 'فلترة بخط السير'
+                    ? 'تصفية بخط السير'
                     : 'خط السير: $territoryFilter',
                 onPressed: () async {
                   final picked = await showSearchPicker(
@@ -397,7 +555,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         result.name,
       ).timeout(const Duration(seconds: 2));
       if (customerDoc.isEmpty) {
-        _creditLimitStatus = 'تعذر جلب بيانات العميل من السيرفر';
+        _creditLimitStatus = 'تعذر جلب بيانات العميل من الخادم';
         _priceListStatus = _creditLimitStatus;
       } else {
         // Credit limit lives in the `credit_limits` child table (rows of
@@ -432,7 +590,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
               'لا يوجد سقف دين مسجّل لهذا العميل (جدول الحدود فارغ)';
         } else {
           _creditLimitStatus =
-              'حقل حدود الائتمان غير ظاهر لحسابك (على الأغلب محمي بصلاحية على السيرفر)';
+              'حقل حدود الائتمان غير ظاهر لحسابك (على الأغلب محمي بصلاحية على الخادم)';
         }
 
         _priceList = customerDoc['default_price_list'] as String?;
@@ -445,7 +603,8 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         }
       }
     } catch (e) {
-      _creditLimitStatus = 'فشل الاتصال بالسيرفر أثناء جلب بيانات العميل: $e';
+      _creditLimitStatus =
+          'فشل الاتصال بالخادم أثناء جلب بيانات العميل: ${errorText(e)}';
       _priceListStatus = _creditLimitStatus;
     }
 
@@ -493,14 +652,14 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         title: const Text('للعميل دفعة مقدمة'),
         content: Text(
           'للعميل ${_customer?.label ?? ''} دفعة مقدمة '
-          '${_advanceAmount.toStringAsFixed(2)} ج.م.\n'
-          'قبل حفظ الفاتورة هتختار تخصمها منها ولا لأ.'
+          '${formatMoney(_advanceAmount)} ج.م.\n'
+          'ستختار قبل حفظ الفاتورة خصمها منها أو الإبقاء عليها.'
           '${_advanceCachedAt != null ? '\n(آخر تحديث محفوظ: $_advanceCachedAt)' : ''}',
         ),
         actions: [
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('تمام'),
+            child: const Text('حسنًا'),
           ),
         ],
       ),
@@ -517,10 +676,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         icon: const Icon(Icons.savings_outlined, color: AppColors.success),
         title: const Text('خصم الدفعة المقدمة؟'),
         content: Text(
-          'للعميل دفعة مقدمة ${_advanceAmount.toStringAsFixed(2)} ج.م.\n'
-          'لو خصمتها: هيتخصم ${deduct.toStringAsFixed(2)} ج.م من الفاتورة'
-          '${_advanceAmount - deduct > 0.005 ? '، والباقي (${(_advanceAmount - deduct).toStringAsFixed(2)}) يفضل للعميل' : ''}.\n'
-          'لو مخصمتهاش: الدفعة تفضل على حساب العميل للفواتير الجاية.',
+          'للعميل دفعة مقدمة ${formatMoney(_advanceAmount)} ج.م.\n'
+          'عند الخصم: يُخصم ${formatMoney(deduct)} ج.م من الفاتورة'
+          '${_advanceAmount - deduct > 0.005 ? '، والباقي (${formatMoney(_advanceAmount - deduct)}) يبقى للعميل' : ''}.\n'
+          'دون الخصم: تبقى الدفعة في حساب العميل للفواتير القادمة.',
         ),
         actions: [
           TextButton(
@@ -558,7 +717,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'دفعة مقدمة للعميل: ${_advanceAmount.toStringAsFixed(2)} ج.م',
+                  'دفعة مقدمة للعميل: ${formatMoney(_advanceAmount)} ج.م',
                   style: const TextStyle(
                     color: AppColors.success,
                     fontWeight: FontWeight.w800,
@@ -567,8 +726,8 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                 const SizedBox(height: 2),
                 Text(
                   _advanceCachedAt != null
-                      ? 'آخر تحديث محفوظ: $_advanceCachedAt — هتختار قبل الحفظ تخصمها ولا لأ'
-                      : 'هتختار قبل حفظ الفاتورة تخصمها ولا لأ',
+                      ? 'آخر تحديث محفوظ: $_advanceCachedAt — ستختار قبل الحفظ خصمها أو الإبقاء عليها'
+                      : 'ستختار قبل حفظ الفاتورة خصمها أو الإبقاء عليها',
                   style: const TextStyle(
                     color: AppColors.midGray,
                     fontSize: 11.5,
@@ -894,7 +1053,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '${toRemove.length} صنف يتطلب رقم لوط اتشال من الفاتورة لعدم اختيار لوط له',
+            'أُزيلت من الفاتورة أصناف تتطلب رقم لوط ولم يُختر لها (${toRemove.length})',
           ),
         ),
       );
@@ -972,7 +1131,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       }
     } catch (e) {
       if (mounted) {
-        setState(() => line.priceStatus = 'فشل الاتصال أثناء جلب السعر: $e');
+        setState(
+          () =>
+              line.priceStatus = 'فشل الاتصال أثناء جلب السعر: ${errorText(e)}',
+        );
       }
     }
   }
@@ -1107,7 +1269,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
             .toList();
       },
     );
-    if (result == null) return;
+    if (result != null) await _applyPaymentTerms(result);
+  }
+
+  Future<void> _applyPaymentTerms(PickedRecord result) async {
     setState(() {
       _paymentTerms = result;
       _paymentScheduleTerms = [];
@@ -1121,10 +1286,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         result.name,
       );
       if (template.isEmpty) {
-        _paymentScheduleStatus = 'تعذر جلب تفاصيل القالب من السيرفر';
+        _paymentScheduleStatus = 'تعذر جلب تفاصيل القالب من الخادم';
       } else if (!template.containsKey('terms')) {
         _paymentScheduleStatus =
-            'حقل تفاصيل الدفعات غير ظاهر لحسابك (على الأغلب محمي بصلاحية على السيرفر)';
+            'حقل تفاصيل الدفعات غير ظاهر لحسابك (على الأغلب محمي بصلاحية على الخادم)';
       } else {
         final terms = template['terms'];
         if (terms is List && terms.isNotEmpty) {
@@ -1138,7 +1303,8 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         }
       }
     } catch (e) {
-      _paymentScheduleStatus = 'فشل الاتصال أثناء جلب تفاصيل القالب: $e';
+      _paymentScheduleStatus =
+          'فشل الاتصال أثناء جلب تفاصيل القالب: ${errorText(e)}';
     }
     if (mounted) setState(() => _loadingPaymentSchedule = false);
   }
@@ -1288,10 +1454,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
           ),
           title: const Text('تخطي سقف الدين'),
           content: Text(
-            'سقف الدين المسموح: ${creditLimit.toStringAsFixed(0)} ج.م\n'
-            'مديونية العميل الحالية: ${currentOutstanding.toStringAsFixed(0)} ج.م\n'
-            'إجمالي هذه الفاتورة: ${grandTotal.toStringAsFixed(2)} ج.م\n'
-            'الإجمالي بعد الفاتورة: ${projected.toStringAsFixed(2)} ج.م\n\n'
+            'سقف الدين المسموح: ${formatMoney(creditLimit, 0)} ج.م\n'
+            'مديونية العميل الحالية: ${formatMoney(currentOutstanding, 0)} ج.م\n'
+            'إجمالي هذه الفاتورة: ${formatMoney(grandTotal)} ج.م\n'
+            'الإجمالي بعد الفاتورة: ${formatMoney(projected)} ج.م\n\n'
             'لا يمكن إصدار الفاتورة لأنها ستتجاوز سقف الدين المسموح لهذا العميل.',
           ),
           actions: [
@@ -1314,7 +1480,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
   Future<String?> _captureLocationUrl() async {
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
-        _locationStatus = 'خدمة الموقع (GPS) مقفولة على الجهاز';
+        _locationStatus = 'خدمة الموقع (GPS) مغلقة على الجهاز';
         _locationFix = Geolocator.openLocationSettings;
         return null;
       }
@@ -1348,7 +1514,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       _locationFix = null;
       return 'https://www.google.com/maps?q=${position.latitude},${position.longitude}';
     } catch (e) {
-      _locationStatus = 'خطأ أثناء تحديد الموقع: $e';
+      _locationStatus = 'خطأ أثناء تحديد الموقع: ${errorText(e)}';
       _locationFix = null;
       return null;
     }
@@ -1373,7 +1539,9 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       final retry = Completer<void>();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(_locationStatus ?? 'لازم تفعيل الموقع (GPS) عشان ترسل'),
+          content: Text(
+            _locationStatus ?? 'يجب تفعيل الموقع (GPS) قبل الإرسال',
+          ),
           duration: const Duration(seconds: 12),
           action: SnackBarAction(
             label: 'أعد المحاولة',
@@ -1434,7 +1602,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                 '${d['name']} — ${(d['customer_name'] as String?) ?? (d['customer'] as String?) ?? ''}',
             subtitle: remaining != null
                 ? (isOrder
-                      ? 'المتبقي للفوترة: ${remaining.toStringAsFixed(2)}'
+                      ? 'المتبقي للفوترة: ${formatMoney(remaining)}'
                       : 'الإجمالي: $remaining')
                 : null,
           );
@@ -1665,6 +1833,11 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         return true;
       }
 
+      fields['_mobileKey'] = await _draft.requestKey({
+        ...fields,
+        'custom_location_url': null,
+      });
+
       if (!SyncStatusService().isOnline) {
         await _attachments.handOver(
           (files) => SyncEngine().enqueue(
@@ -1673,6 +1846,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
             attachments: files,
           ),
         );
+        await _draft.finish();
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
         setState(_resetInvoiceForm);
@@ -1692,6 +1866,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       }
 
       final created = await ErpService.createDoc('Sales Invoice', fields);
+      await _draft.finish();
       await _attachments.attachTo('Sales Invoice', created['name'] as String?);
       final submittedCustomer = _customer;
 
@@ -1754,6 +1929,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
             attachments: files,
           ),
         );
+        await _draft.finish();
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
         setState(_resetInvoiceForm);
@@ -1769,6 +1945,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       if (message != null) setState(() => _error = message);
       return false;
     } finally {
+      _draft.sent();
       if (mounted) setState(() => _submitting = false);
     }
   }
@@ -1776,6 +1953,8 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
   /// Extracted so both the live-success path and the offline-queued path
   /// reset the form identically.
   void _resetInvoiceForm() {
+    _draft.restart();
+    _restoredAt = null;
     _customer = null;
     _lines.clear();
     _priceList = null;
@@ -1804,56 +1983,73 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       _lines.isNotEmpty &&
       _paperInvoiceNumberController.text.trim().isNotEmpty;
 
+  /// What was entered, to tell whether leaving would lose anything.
+  String _entered() => [
+    for (final l in _lines) '${l.itemCode}:${l.qty}:${l.batchNo}',
+    _deliveryDate,
+    _paymentTerms?.name,
+    _paperInvoiceNumberController.text.trim(),
+    _termsController.text,
+    ..._attachments.paths,
+  ].join('|');
+
+  late final String _before;
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.lightGray,
-      appBar: AppBar(
-        title: Text(_isEditing ? 'تعديل الفاتورة' : 'فاتورة مبيعات'),
-        bottom: _isEditing
-            ? null
-            : TabBar(
-                controller: _tabController,
-                labelColor: AppColors.accent,
-                unselectedLabelColor: AppColors.midGray,
-                indicatorColor: AppColors.accent,
-                tabs: const [
-                  Tab(text: 'إصدار فاتورة'),
-                  Tab(text: 'كل الفواتير'),
-                ],
+    _draft.touch();
+    return LeaveGuard(
+      hasUnsaved: () => !_submitting && _entered() != _before,
+      onDiscard: _isEditing ? null : _draft.finish,
+      child: Scaffold(
+        backgroundColor: AppColors.lightGray,
+        appBar: AppBar(
+          title: Text(_isEditing ? 'تعديل الفاتورة' : 'فاتورة مبيعات'),
+          bottom: _isEditing
+              ? null
+              : TabBar(
+                  controller: _tabController,
+                  labelColor: AppColors.accent,
+                  unselectedLabelColor: AppColors.midGray,
+                  indicatorColor: AppColors.accent,
+                  tabs: const [
+                    Tab(text: 'إصدار فاتورة'),
+                    Tab(text: 'كل الفواتير'),
+                  ],
+                ),
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _buildFormTab(),
+                    if (!_isEditing) const AllSalesInvoicesScreen(),
+                  ],
+                ),
               ),
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: TabBarView(
-                controller: _tabController,
-                children: [
-                  _buildFormTab(),
-                  if (!_isEditing) const AllSalesInvoicesScreen(),
-                ],
-              ),
-            ),
-            if (!_onAllInvoicesTab)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                child: Opacity(
-                  opacity: _canSubmit ? 1 : 0.4,
-                  child: IgnorePointer(
-                    ignoring: !_canSubmit,
-                    child: SwipeToConfirmButton(
-                      label: _isReturn
-                          ? 'اسحب لحفظ المرتجع'
-                          : 'اسحب لحفظ الفاتورة',
-                      confirmedLabel: 'تم الحفظ',
-                      onConfirmed: _submit,
-                      wasQueued: () => _lastSubmitWasQueued,
+              if (!_onAllInvoicesTab)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                  child: Opacity(
+                    opacity: _canSubmit ? 1 : 0.4,
+                    child: IgnorePointer(
+                      ignoring: !_canSubmit,
+                      child: SwipeToConfirmButton(
+                        label: _isReturn
+                            ? 'اسحب لحفظ المرتجع'
+                            : 'اسحب لحفظ الفاتورة',
+                        confirmedLabel: 'تم الحفظ',
+                        onConfirmed: _submit,
+                        wasQueued: () => _lastSubmitWasQueued,
+                      ),
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1865,6 +2061,8 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
+        if (_restoredAt case final at?)
+          RestoredNotice(at: at, onRestart: _startOver),
         // Optional shortcuts — never required, just prefill the form below.
         Wrap(
           spacing: 8,
@@ -1941,7 +2139,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
               borderRadius: BorderRadius.circular(AppRadius.card),
             ),
             child: Text(
-              'وضع المرتجع مفعّل — الكميات هتترد فعليًا للمخزن، والفاتورة هتتسجل كإشعار دائن.',
+              'وضع المرتجع مفعّل — تُعاد الكميات فعليًا إلى المخزن، وتُسجَّل الفاتورة كإشعار دائن.',
               style: TextStyle(color: AppColors.accent, fontSize: 12),
             ),
           ),
@@ -1976,7 +2174,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
               _creditLimit != null
-                  ? 'سقف الدين: ${_creditLimit!.toStringAsFixed(0)} ج.م'
+                  ? 'سقف الدين: ${formatMoney(_creditLimit!, 0)} ج.م'
                   : (_creditLimitStatus ?? 'سقف الدين غير متاح'),
               style: const TextStyle(color: AppColors.midGray, fontSize: 12),
             ),
@@ -1986,7 +2184,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
               _currentOutstanding != null
-                  ? 'المديونية الحالية: ${_currentOutstanding!.toStringAsFixed(0)} ج.م'
+                  ? 'المديونية الحالية: ${formatMoney(_currentOutstanding!, 0)} ج.م'
                   : (_outstandingStatus ?? 'المديونية الحالية غير متاحة'),
               style: const TextStyle(color: AppColors.midGray, fontSize: 12),
             ),
@@ -2024,6 +2222,11 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                   ),
           ),
         ],
+        if (_customer != null &&
+            !_isEditing &&
+            !_isReturn &&
+            (_lines.isEmpty || _repeating))
+          _repeatButton(),
         const SizedBox(height: 20),
         const Text(
           'رقم الفاتورة الورقية *',
@@ -2236,7 +2439,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
               grandTotal != null
-                  ? '${_isReturn ? 'إجمالي المرتجع التقديري' : 'الإجمالي التقديري'}: ${grandTotal.toStringAsFixed(2)} ج.م'
+                  ? '${_isReturn ? 'إجمالي المرتجع التقديري' : 'الإجمالي التقديري'}: ${formatMoney(grandTotal)} ج.م'
                   : 'الإجمالي غير مكتمل (أسعار ناقصة)',
               style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
             ),
@@ -2314,7 +2517,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                         ),
                         if (amount != null)
                           Text(
-                            '${amount.toStringAsFixed(2)} ج.م',
+                            '${formatMoney(amount)} ج.م',
                             style: const TextStyle(
                               color: AppColors.black,
                               fontSize: 12,

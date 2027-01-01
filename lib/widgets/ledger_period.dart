@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/money.dart';
 import '../services/erp_service.dart';
 
 String dayKey(DateTime d) => d.toIso8601String().substring(0, 10);
@@ -58,7 +59,7 @@ class LedgerPeriod {
       } on ErpException catch (e) {
         if (e.isConnectivityFailure && !e.sessionExpired) {
           throw const ErpException(
-            'السيرفر غير متاح حاليًا. كشف الحساب يُعرض من السيرفر مباشرة، حاول مرة أخرى بعد عودة الاتصال.',
+            'الخادم غير متاح حاليًا. كشف الحساب يُعرض من الخادم مباشرة، حاول مرة أخرى بعد عودة الاتصال.',
           );
         }
         rethrow;
@@ -144,11 +145,9 @@ class LedgerFilters extends StatelessWidget {
             ),
           ],
         ),
+        Text('${period.company} • أول المدة ${formatMoney(period.opening)}'),
         Text(
-          '${period.company} • أول المدة ${period.opening.toStringAsFixed(2)}',
-        ),
-        Text(
-          'مدين ${period.debit.toStringAsFixed(2)}   •   دائن ${period.credit.toStringAsFixed(2)}',
+          'مدين ${formatMoney(period.debit)}   •   دائن ${formatMoney(period.credit)}',
         ),
         if (period.cached != null)
           Text('نسخة محفوظة ${period.cached!.toLocal()}'),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../utils/money.dart';
 import '../utils/arabic_search.dart';
 import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
@@ -296,7 +297,7 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${_regionAchieved.toStringAsFixed(0)} $_currency',
+                  '${formatMoney(_regionAchieved, 0)} $_currency',
                   style: const TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 16,
@@ -317,7 +318,7 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${_regionExpenses.toStringAsFixed(0)} $_currency',
+                  '${formatMoney(_regionExpenses, 0)} $_currency',
                   style: TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 16,
@@ -379,8 +380,8 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
           const SizedBox(height: 8),
           Text(
             target != null
-                ? '${rep.achieved.toStringAsFixed(0)} / ${target.toStringAsFixed(0)} $_currency'
-                : '${rep.achieved.toStringAsFixed(0)} $_currency (لا يوجد هدف محدد)',
+                ? '${formatMoney(rep.achieved, 0)} / ${formatMoney(target, 0)} $_currency'
+                : '${formatMoney(rep.achieved, 0)} $_currency (لا يوجد هدف محدد)',
             style: const TextStyle(color: AppColors.midGray, fontSize: 12),
           ),
           if (target != null && target > 0) ...[
@@ -405,14 +406,14 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
               Expanded(
                 child: _kpiTile(
                   'تحصيل الشهر',
-                  '${rep.collections.toStringAsFixed(0)} $_currency',
+                  '${formatMoney(rep.collections, 0)} $_currency',
                   AppColors.success,
                 ),
               ),
               Expanded(
                 child: _kpiTile(
                   'مصروفات الشهر',
-                  '${rep.expenses.toStringAsFixed(0)} $_currency',
+                  '${formatMoney(rep.expenses, 0)} $_currency',
                   AppColors.accent,
                 ),
               ),
@@ -424,7 +425,7 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
               Expanded(
                 child: _kpiTile(
                   'مديونية عملائه',
-                  '${rep.debt.toStringAsFixed(0)} $_currency',
+                  '${formatMoney(rep.debt, 0)} $_currency',
                   AppColors.black,
                 ),
               ),

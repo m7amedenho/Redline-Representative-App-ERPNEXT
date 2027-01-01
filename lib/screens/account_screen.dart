@@ -6,11 +6,12 @@ import '../widgets/company_setting.dart';
 import '../utils/companies.dart';
 import '../services/auth_service.dart';
 import '../services/calendar_service.dart';
-import '../services/erp_service.dart';
 import '../local_db/app_database.dart';
 import '../local_db/sync_job_type.dart';
 import '../theme/app_theme.dart';
+import '../utils/due_reminders.dart';
 import '../widgets/pin_pad.dart';
+import '../widgets/reminder_sheet.dart';
 
 /// Account screen — real logout flow, plus the biometric-lock preference
 /// that gates whether the fingerprint option shows up on the login screen
@@ -29,51 +30,21 @@ class _AccountScreenState extends State<AccountScreen> {
   bool _biometricSupported = true;
   bool _loadingBiometricSetting = true;
   bool _pinEnabled = false;
-  bool _calendarSync = false;
-  bool _calendarBusy = false;
+  DueReminders? _reminders;
 
   @override
   void initState() {
     super.initState();
     Companies.instance.refresh();
     _loadBiometricSetting();
-    CalendarService.isDueSyncEnabled().then((on) {
-      if (mounted) setState(() => _calendarSync = on);
+    CalendarService.reminders().then((saved) {
+      if (mounted) setState(() => _reminders = saved);
     });
   }
 
-  /// Due dates go into the phone calendar with a reminder two days before.
-  /// Turning on needs the server once (the due list) and calendar permission.
-  Future<void> _toggleCalendarSync(bool value) async {
-    setState(() => _calendarBusy = true);
-    String message;
-    try {
-      final rows = value
-          ? (await ErpService.callMethodList(
-              '${ErpService.operations}due',
-            )).map((x) => Map<String, dynamic>.from(x as Map)).toList()
-          : const <Map<String, dynamic>>[];
-      final count = await CalendarService.setDueSyncEnabled(value, rows);
-      if (count == null) {
-        message =
-            'تعذر الوصول للتقويم: ${CalendarService.lastError ?? 'راجع صلاحية التقويم'}';
-      } else {
-        message = value
-            ? 'تمت إضافة $count موعد استحقاق للتقويم، والتنبيه قبلها بيومين.'
-            : 'تم إيقاف المزامنة وحذف مواعيد الاستحقاق من التقويم.';
-      }
-    } catch (e) {
-      message = 'السيرفر غير متاح الآن. حاول تفعيل المزامنة لاحقًا.';
-    }
-    final on = await CalendarService.isDueSyncEnabled();
-    if (!mounted) return;
-    setState(() {
-      _calendarSync = on;
-      _calendarBusy = false;
-    });
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+  Future<void> _chooseReminders() async {
+    final chosen = await showReminderSheet(context);
+    if (chosen != null && mounted) setState(() => _reminders = chosen);
   }
 
   Future<void> _togglePin(bool value) async {
@@ -119,10 +90,9 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Future<void> _confirmLogout() async {
-    final jobs =
-        await (AppDatabase.instance.jobsOf(await AuthService.owners())
-              ..where((t) => t.status.isNotIn([SyncJobStatus.success.name])))
-            .get();
+    final jobs = await (AppDatabase.instance.jobsOf(
+      await AuthService.owners(),
+    )..where((t) => t.status.isNotIn([SyncJobStatus.success.name]))).get();
     if (!mounted) return;
     // Files stay on the phone until their owner signs in again; documents
     // must be sent first.
@@ -133,7 +103,7 @@ class _AccountScreenState extends State<AccountScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'عندك عمليات لم يكتمل رفعها. ارفعها أو راجعها من قائمة الرفع قبل تسجيل الخروج.',
+            'لديك عمليات لم يكتمل رفعها. ارفعها أو راجعها من قائمة الرفع قبل تسجيل الخروج.',
           ),
         ),
       );
@@ -304,7 +274,7 @@ class _AccountScreenState extends State<AccountScreen> {
                       ),
                     ),
                     subtitle: const Text(
-                      'رقم من 4 أرقام يعمل حتى لو السيرفر أو الإنترنت غير متاح',
+                      'رقم من 4 أرقام يعمل حتى عند انقطاع الخادم أو الإنترنت',
                       style: TextStyle(color: AppColors.midGray, fontSize: 12),
                     ),
                     secondary: Icon(Icons.pin_rounded, color: AppColors.accent),
@@ -319,34 +289,44 @@ class _AccountScreenState extends State<AccountScreen> {
                       trailing: const Icon(Icons.chevron_left_rounded),
                       onTap: () => _togglePin(true),
                     ),
-                  const Divider(height: 1),
-                  SwitchListTile(
-                    value: _calendarSync,
-                    onChanged: _calendarBusy ? null : _toggleCalendarSync,
-                    activeThumbColor: AppColors.accent,
-                    title: const Text(
-                      'مواعيد الاستحقاق في التقويم',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                      ),
-                    ),
-                    subtitle: const Text(
-                      'تتضاف تلقائيًا باسم العميل وتاريخ الاستحقاق، مع تنبيه قبلها بيومين',
-                      style: TextStyle(color: AppColors.midGray, fontSize: 12),
-                    ),
-                    secondary: _calendarBusy
-                        ? const SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Icon(
-                            Icons.event_available_rounded,
-                            color: AppColors.accent,
-                          ),
-                  ),
                 ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                'التنبيهات',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Material(
+              color: AppColors.white,
+              borderRadius: BorderRadius.circular(AppRadius.card),
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                leading: Icon(
+                  Icons.event_available_rounded,
+                  color: AppColors.accent,
+                ),
+                title: const Text(
+                  'تنبيهات الاستحقاق',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                ),
+                subtitle: Text(
+                  _reminders == null
+                      ? ''
+                      : _reminders!.auto
+                      ? 'جميع الفواتير: ${_reminders!.label}'
+                      : 'غير مفعّلة. اختر الأيام والوقت المناسبين لك',
+                  style: const TextStyle(
+                    color: AppColors.midGray,
+                    fontSize: 12,
+                  ),
+                ),
+                trailing: const Icon(Icons.chevron_left_rounded),
+                onTap: _chooseReminders,
               ),
             ),
             const SizedBox(height: 24),

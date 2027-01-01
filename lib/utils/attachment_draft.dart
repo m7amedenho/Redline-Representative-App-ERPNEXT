@@ -108,6 +108,21 @@ class AttachmentDraft extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Files chosen before the app was closed, those still there.
+  void restore(Iterable<String> kept) {
+    _paths = [
+      for (final path in kept)
+        if (File(path).existsSync()) path,
+    ];
+    notifyListeners();
+  }
+
+  void clear() {
+    unawaited(_delete(_paths));
+    _paths = [];
+    notifyListeners();
+  }
+
   void remove(String path) {
     _paths = _paths.where((other) => other != path).toList();
     unawaited(_delete([path]));
@@ -175,9 +190,9 @@ class AttachmentDraft extends ChangeNotifier {
   }
 
   @override
-  void dispose() {
+  void dispose({bool keepFiles = false}) {
     _disposed = true;
-    unawaited(_delete(_paths));
+    if (!keepFiles) unawaited(_delete(_paths));
     super.dispose();
   }
 }

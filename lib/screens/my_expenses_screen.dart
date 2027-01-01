@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../utils/money.dart';
 import '../widgets/document_attachments.dart';
 import '../local_db/app_database.dart';
 import '../local_db/sync_job_type.dart';
@@ -371,7 +372,7 @@ class _MyExpensesScreenState extends State<MyExpensesScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                '${total.toStringAsFixed(2)} ج.م',
+                '${formatMoney(total)} ج.م',
                 style: const TextStyle(
                   color: AppColors.white,
                   fontSize: 22,
@@ -507,7 +508,7 @@ class _ExpenseTile extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                '${row.amount.toStringAsFixed(2)} ج.م',
+                '${formatMoney(row.amount)} ج.م',
                 style: const TextStyle(
                   fontWeight: FontWeight.w800,
                   fontSize: 14,

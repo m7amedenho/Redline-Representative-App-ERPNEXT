@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/money.dart';
 import '../utils/companies.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
@@ -21,7 +22,7 @@ Map<String, num> treasuryTotals(Iterable<Map<String, dynamic>> treasuries) {
 String _money(Map<String, num> totals) => totals.isEmpty
     ? '0.00'
     : totals.entries
-          .map((e) => '${e.value.toStringAsFixed(2)} ${e.key}'.trim())
+          .map((e) => '${formatMoney(e.value)} ${e.key}'.trim())
           .join(' + ');
 
 List<Map<String, dynamic>> _treasuriesOf(Map<String, dynamic> rep) =>
@@ -158,7 +159,7 @@ class TeamTreasuriesList extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'إجمالي اللي مع المناديب',
+                  'إجمالي ما لدى المناديب',
                   style: TextStyle(color: AppColors.white, fontSize: 12.5),
                 ),
                 const SizedBox(height: 6),
@@ -245,7 +246,7 @@ class _RepCard extends StatelessWidget {
                   style: const TextStyle(fontSize: 13),
                 ),
                 trailing: Text(
-                  '${(t['balance'] as num).toStringAsFixed(2)} ${t['currency'] ?? ''}'
+                  '${formatMoney(t['balance'] as num)} ${t['currency'] ?? ''}'
                       .trim(),
                   style: TextStyle(
                     fontSize: 13,

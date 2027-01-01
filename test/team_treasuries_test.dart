@@ -51,7 +51,7 @@ void main() {
     double y(String text) => tester.getTopLeft(find.text(text)).dy;
     expect(y('مندوب كبير'), lessThan(y('مندوب صغير')));
     expect(y('محفظة'), lessThan(y('بنك')));
-    expect(find.text('1234667.50 EGP'), findsOneWidget);
+    expect(find.text('1,234,667.50 EGP'), findsOneWidget);
     expect(find.text('لا توجد خزائن مربوطة بهذا المندوب'), findsOneWidget);
     expect(find.textContaining('2026-12-23 09:05'), findsOneWidget);
   });

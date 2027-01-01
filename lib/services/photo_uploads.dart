@@ -268,9 +268,14 @@ class PhotoUploads {
 
   /// Removes copies in [folder] that no job knows and that are over a day
   /// old: of forms that were left without saving.
-  static Future<void> sweep(AppDatabase db, Directory folder) async {
+  static Future<void> sweep(
+    AppDatabase db,
+    Directory folder, {
+    Set<String> keep = const {},
+  }) async {
     if (!await folder.exists()) return;
     final known = {
+      ...keep,
       for (final job in await db.select(db.syncJobs).get())
         if (job.localPhotoPath case final path?) p.basename(path),
     };

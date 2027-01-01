@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/erp_error_handling.dart';
 import '../utils/companies.dart';
 import '../utils/arabic_search.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/doc_status.dart';
+import '../utils/money.dart';
+import '../utils/older_documents.dart';
 import '../widgets/loading_indicator.dart';
 import '../widgets/row_sync_icon.dart';
 import 'document_detail_screen.dart';
@@ -32,7 +35,23 @@ class AllSalesOrdersScreen extends StatefulWidget {
   State<AllSalesOrdersScreen> createState() => _AllSalesOrdersScreenState();
 }
 
-class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen> {
+class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen>
+    with OlderDocuments {
+  @override
+  String get listDoctype => 'Sales Order';
+
+  @override
+  List<String> get listFields => const [
+    'name',
+    'customer_name',
+    'customer',
+    'grand_total',
+    'workflow_state',
+    'status',
+    'docstatus',
+    'modified',
+  ];
+
   List<Map<String, dynamic>> _orders = [];
   bool _loading = true;
   String? _error;
@@ -50,6 +69,7 @@ class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen> {
     _loadWorkflowStates();
     _searchController.addListener(() {
       setState(() => _query = _searchController.text.trim());
+      lookFor(_query, _stateFilter);
     });
   }
 
@@ -96,16 +116,7 @@ class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen> {
         fetch: () => ErpService.getList(
           'Sales Order',
           filters: Companies.filter,
-          fields: const [
-            'name',
-            'customer_name',
-            'customer',
-            'grand_total',
-            'workflow_state',
-            'status',
-            'docstatus',
-            'modified',
-          ],
+          fields: listFields,
           orderBy: 'modified desc',
           limit: 100,
         ),
@@ -120,14 +131,19 @@ class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen> {
       // A cache hit already painted the list above — a failed live refresh
       // on top of that just leaves the cached copy showing, not an error.
       if (_orders.isNotEmpty) return;
-      setState(() => _error = 'تعذر جلب الطلبيات: $e');
+      setState(() => _error = 'تعذر جلب الطلبيات: ${errorText(e)}');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
+  void _filterBy(String? state) {
+    setState(() => _stateFilter = state);
+    lookFor(_query, state);
+  }
+
   List<Map<String, dynamic>> get _filteredOrders {
-    return _orders.where((doc) {
+    return withOlder(_orders).where((doc) {
       if (_stateFilter != null && doc['workflow_state'] != _stateFilter) {
         return false;
       }
@@ -182,14 +198,14 @@ class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen> {
                     _filterChip(
                       label: 'الكل',
                       selected: _stateFilter == null,
-                      onTap: () => setState(() => _stateFilter = null),
+                      onTap: () => _filterBy(null),
                     ),
                     for (final state in _workflowStates) ...[
                       const SizedBox(width: 6),
                       _filterChip(
                         label: state,
                         selected: _stateFilter == state,
-                        onTap: () => setState(() => _stateFilter = state),
+                        onTap: () => _filterBy(state),
                       ),
                     ],
                   ],
@@ -213,6 +229,8 @@ class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen> {
                   ),
                 ),
               )
+            else if (orders.isEmpty && isLookingForOlder)
+              const SizedBox.shrink()
             else if (orders.isEmpty)
               const Padding(
                 padding: EdgeInsets.all(40),
@@ -315,7 +333,9 @@ class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen> {
                                 if (amount != null) ...[
                                   const SizedBox(height: 6),
                                   Text(
-                                    '$amount',
+                                    amount is num
+                                        ? '${formatMoney(amount)} ج.م'
+                                        : '$amount',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w700,
                                       fontSize: 13,
@@ -331,6 +351,7 @@ class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen> {
                   ),
                 );
               }),
+            if (!_loading && _error == null) olderFooter(_orders),
           ],
         ),
       ),

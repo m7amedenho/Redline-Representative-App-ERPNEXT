@@ -174,7 +174,7 @@ class ErpService {
       response = e.response!;
     } on TimeoutException {
       throw const ErpException(
-        'انتهت مهلة الاتصال بالسيرفر، تأكد من الشبكة وحاول مرة أخرى.',
+        'انتهت مهلة الاتصال بالخادم، تأكد من الشبكة وحاول مرة أخرى.',
       );
     }
 
@@ -350,10 +350,7 @@ class ErpService {
     Duration timeout = const Duration(seconds: 3),
   }) async {
     try {
-      final response = await _send(
-        'GET',
-        '/api/method/ping',
-      ).timeout(timeout);
+      final response = await _send('GET', '/api/method/ping').timeout(timeout);
       return response.statusCode == 200;
     } catch (_) {
       return false;
@@ -623,12 +620,14 @@ class ErpService {
   static Future<List<Map<String, dynamic>>> getList(
     String doctype, {
     List<List<dynamic>>? filters,
+    List<List<dynamic>>? orFilters,
     List<String>? fields,
     int limit = 50,
     String? orderBy,
   }) async {
     final query = <String, dynamic>{'limit_page_length': limit};
     if (filters != null) query['filters'] = jsonEncode(filters);
+    if (orFilters != null) query['or_filters'] = jsonEncode(orFilters);
     if (fields != null) query['fields'] = jsonEncode(fields);
     if (orderBy != null) query['order_by'] = orderBy;
 
@@ -688,7 +687,7 @@ class ErpService {
         String.fromCharCodes(data.take(4)) == '%PDF') {
       return Uint8List.fromList(data);
     }
-    throw const ErpException('لم يُرجع السيرفر ملف PDF صالحًا.');
+    throw const ErpException('لم يُرجع الخادم ملف PDF صالحًا.');
   }
 
   /// The content of an attached file, by its `file_url`.
@@ -1441,11 +1440,12 @@ class ErpService {
     required String doctype,
     required String docname,
   }) async {
-    final receipt = await _postFile(
-      '/api/method/red_app.mobile_files.upload',
-      {'key': key, 'sha256': sha256, 'doctype': doctype, 'docname': docname},
-      filePath,
-    );
+    final receipt = await _postFile('/api/method/red_app.mobile_files.upload', {
+      'key': key,
+      'sha256': sha256,
+      'doctype': doctype,
+      'docname': docname,
+    }, filePath);
     if (receipt['saved'] != true || receipt['key'] != key) {
       throw const ErpException('لم يؤكد الخادم حفظ الملف، وستُعاد المحاولة.');
     }
@@ -1555,7 +1555,7 @@ class ErpService {
     } on TimeoutException {
       cancel.cancel();
       throw const ErpException(
-        'انتهت مهلة الاتصال بالسيرفر، تأكد من الشبكة وحاول مرة أخرى.',
+        'انتهت مهلة الاتصال بالخادم، تأكد من الشبكة وحاول مرة أخرى.',
       );
     }
 
@@ -1848,7 +1848,7 @@ class ErpService {
     }
 
     return ErpException(
-      'رفض السيرفر الطلب (HTTP ${response.statusCode ?? "غير معروف"}) ولم يُرجع سببًا قابلًا للعرض. راجع سجل الأخطاء لدى الإدارة.',
+      'رفض الخادم الطلب (HTTP ${response.statusCode ?? "غير معروف"}) ولم يُرجع سببًا قابلًا للعرض. راجع سجل الأخطاء لدى الإدارة.',
       serverRejected: true,
     );
   }
@@ -1863,11 +1863,11 @@ class ErpService {
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
         return const ErpException(
-          'انتهت مهلة الاتصال بالسيرفر، تأكد من الشبكة وحاول مرة أخرى.',
+          'انتهت مهلة الاتصال بالخادم، تأكد من الشبكة وحاول مرة أخرى.',
         );
       case DioExceptionType.connectionError:
         return const ErpException(
-          'تعذر الاتصال بالسيرفر، تأكد من اتصالك بالإنترنت.',
+          'تعذر الاتصال بالخادم، تأكد من اتصالك بالإنترنت.',
         );
       default:
         return const ErpException('حدث خطأ غير متوقع، حاول مرة أخرى لاحقًا.');

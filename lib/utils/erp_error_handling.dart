@@ -3,6 +3,10 @@ import 'package:go_router/go_router.dart';
 
 import '../services/erp_service.dart';
 
+/// What went wrong, in words a user can read: never a raw exception.
+String errorText(Object error) =>
+    error is ErpException ? error.message : 'حدث خطأ غير متوقع. حاول مرة أخرى.';
+
 /// Shared handling for errors thrown by [ErpService] calls across screens.
 ///
 /// If the session actually expired (access token rejected and the silent

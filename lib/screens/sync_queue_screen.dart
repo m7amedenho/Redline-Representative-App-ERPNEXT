@@ -147,7 +147,7 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
         ),
         title: const Text('حذف العملية'),
         content: const Text(
-          'قد تكون العملية وصلت للسيرفر رغم فقدان الرد. راجع المستندات أولًا؛ الحذف يمسح الطلب المحلي فقط ولا يلغي أي مستند أو دفع على السيرفر. وتُحذف معه مرفقاته التي لم تُرفع.',
+          'قد تكون العملية وصلت للخادم رغم فقدان الرد. راجع المستندات أولًا؛ الحذف يمسح الطلب المحلي فقط ولا يلغي أي مستند أو دفع على الخادم. وتُحذف معه مرفقاته التي لم تُرفع.',
         ),
         actions: [
           TextButton(
@@ -258,7 +258,7 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
             if (jobs.isEmpty) {
               return const Center(
                 child: Text(
-                  'لا توجد عمليات معلّقة — كل حاجة اترسلت',
+                  'لا توجد عمليات معلّقة — أُرسل كل شيء',
                   style: TextStyle(color: AppColors.midGray),
                 ),
               );

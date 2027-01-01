@@ -218,7 +218,7 @@ class SiteSettings extends ChangeNotifier {
       );
       final value = answer['field_operations'];
       if (value is! bool) {
-        throw const ErpException('لم يُرجع السيرفر ردًا مفهومًا.');
+        throw const ErpException('لم يُرجع الخادم ردًا مفهومًا.');
       }
       enabled = value;
     } on ErpException catch (e) {

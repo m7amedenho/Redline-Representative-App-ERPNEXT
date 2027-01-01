@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../utils/money.dart';
 import '../utils/companies.dart';
 import '../local_db/app_database.dart';
 import '../local_db/sync_job_type.dart';
@@ -230,7 +231,7 @@ class ActivityReportState extends State<ActivityReport>
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Text(
-                '$_waiting زيارة محفوظة على الموبايل ولسه ما اترفعتش، ومش محسوبة هنا.',
+                '$_waiting زيارة محفوظة على الهاتف ولم تُرفع بعد، وهي غير محسوبة هنا.',
                 style: const TextStyle(color: AppColors.danger, fontSize: 12.5),
               ),
             ),
@@ -370,7 +371,7 @@ class _ActivityViewState extends State<ActivityView> {
           const Padding(
             padding: EdgeInsets.only(bottom: 8),
             child: Text(
-              'الفترة كبيرة، والمعروض جزء منها بس. اختر فترة أقصر أو مندوب واحد.',
+              'الفترة كبيرة، والمعروض جزء منها فقط. اختر فترة أقصر أو مندوب واحد.',
               style: TextStyle(color: AppColors.danger, fontSize: 12.5),
             ),
           ),
@@ -412,8 +413,8 @@ class _ActivityViewState extends State<ActivityView> {
               children: [
                 tile('إجمالي الزيارات', '${data.visits.length}'),
                 tile('عملاء تمت زيارتهم', '${data.customers}'),
-                tile('التحصيلات', data.total('collections').toStringAsFixed(0)),
-                tile('المبيعات', data.total('sales').toStringAsFixed(0)),
+                tile('التحصيلات', formatMoney(data.total('collections'), 0)),
+                tile('المبيعات', formatMoney(data.total('sales'), 0)),
                 for (final t in data.visitTypes)
                   tile('زيارات $t', '${data.ofType(t)}'),
               ],
@@ -620,7 +621,7 @@ class _ActivityViewState extends State<ActivityView> {
       return '';
     }
     final a = pointOf(before), b = pointOf(visit);
-    final from = 'جاي من: ${customerOf(before)}';
+    final from = 'قادم من: ${customerOf(before)}';
     if (a == null || b == null) return from;
     final km = const Distance()(a, b) / 1000;
     return '$from (حوالي ${km.toStringAsFixed(1)} كم خط مستقيم)';
@@ -651,7 +652,7 @@ class _ActivityViewState extends State<ActivityView> {
               row['name'],
             ].join(' · '),
             if (row['pending'] == true)
-              'لم تُعتمد بعد، ومش داخلة في الإجمالي${row['state'] == null ? '' : ' (${row['state']})'}',
+              'لم تُعتمد بعد، ولا تدخل في الإجمالي${row['state'] == null ? '' : ' (${row['state']})'}',
           ],
           trailing: money(row['amount'] as num),
           onTap: () => showCustomerCard(

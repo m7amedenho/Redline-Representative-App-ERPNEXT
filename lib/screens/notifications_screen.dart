@@ -125,14 +125,22 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
   }
 
-  Future<void> _markRead(_NotificationItem item) async {
-    if (!await _saveRead(item) || !mounted) return;
-    final docType = item.documentType;
-    final docName = item.documentName;
-    if (docType != null && docName != null) {
+  bool _opening = false;
+
+  Future<void> _open(_NotificationItem item) async {
+    // A second tap while the first is still opening.
+    if (_opening) return;
+    _opening = true;
+    try {
+      if (!await _saveRead(item) || !mounted) return;
+      final docType = item.documentType;
+      final docName = item.documentName;
+      if (docType == null || docName == null) return;
       await context.push(resolveNotificationRoute(docType, docName));
-      if (mounted) await _load();
+    } finally {
+      _opening = false;
     }
+    if (mounted) await _load();
   }
 
   Future<void> _markAllRead() async {
@@ -296,7 +304,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               borderRadius: BorderRadius.circular(AppRadius.card),
               child: InkWell(
                 borderRadius: BorderRadius.circular(AppRadius.card),
-                onTap: () => _markRead(item),
+                onTap: () => _open(item),
                 child: Container(
                   constraints: const BoxConstraints(minHeight: 48),
                   padding: const EdgeInsets.all(14),

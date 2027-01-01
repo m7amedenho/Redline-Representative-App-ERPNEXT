@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:printing/printing.dart';
 
+import '../utils/money.dart';
 import '../utils/arabic_search.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/auth_service.dart';
@@ -17,6 +18,7 @@ import '../theme/app_theme.dart';
 import '../utils/doc_status.dart';
 import '../utils/erp_error_handling.dart';
 import '../utils/html_text.dart';
+import '../widgets/reminder_sheet.dart';
 import '../widgets/loading_indicator.dart';
 import '../widgets/log_visit_prompt.dart';
 import '../utils/display_name.dart';
@@ -874,7 +876,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       final createdName = created['name'] as String?;
       if (createdName == null) {
         throw const ErpException(
-          'تم إنشاء التحصيل لكن لم يرجع السيرفر رقم السند.',
+          'تم إنشاء التحصيل لكن لم يُرجع الخادم رقم السند.',
           serverRejected: true,
         );
       }
@@ -945,16 +947,26 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         documentName: widget.name,
         amount: amount,
         dueDate: dueDate,
+        currency: _doc?['currency'] as String?,
       );
+      final when = (await CalendarService.reminders()).label;
       if (!mounted) return added;
       if (!_addingAllReminders) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               added
-                  ? 'تمت إضافة التذكير للتقويم'
+                  ? 'سيصلك التنبيه: $when'
                   : (CalendarService.lastError ?? 'تعذر إضافة التذكير للتقويم'),
             ),
+            action: added
+                ? SnackBarAction(
+                    label: 'تغيير الموعد',
+                    onPressed: () {
+                      if (mounted) showReminderSheet(context);
+                    },
+                  )
+                : null,
           ),
         );
       }
@@ -962,9 +974,9 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     } catch (e) {
       if (!mounted) return false;
       if (!_addingAllReminders) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('تعذر إضافة التذكير: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر إضافة التذكير: ${errorText(e)}')),
+        );
       }
       return false;
     } finally {
@@ -1366,7 +1378,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   Future<void> _pickMention() async {
     final result = await showSearchPicker(
       context: context,
-      title: 'منشن مستخدم',
+      title: 'الإشارة إلى مستخدم',
       hintText: 'ابحث باسم المستخدم...',
       search: (query) async {
         final list = await ErpService.getList(
@@ -1677,9 +1689,9 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                 if (_customerCredit != null) ...[
                   const SizedBox(height: 4),
                   Text(
-                    'سقف الدين: ${((_customerCredit!['credit_limit'] as num?) ?? 0).toStringAsFixed(2)} ج.م  •  '
-                    'المديونية: ${((_customerCredit!['outstanding'] as num?) ?? 0).toStringAsFixed(2)} ج.م  •  '
-                    'المتاح: ${((_customerCredit!['available'] as num?) ?? 0).toStringAsFixed(2)} ج.م',
+                    'سقف الدين: ${formatMoney(((_customerCredit!['credit_limit'] as num?) ?? 0))} ج.م  •  '
+                    'المديونية: ${formatMoney(((_customerCredit!['outstanding'] as num?) ?? 0))} ج.م  •  '
+                    'المتاح: ${formatMoney(((_customerCredit!['available'] as num?) ?? 0))} ج.م',
                     style: const TextStyle(
                       color: AppColors.danger,
                       fontWeight: FontWeight.w700,
@@ -2405,7 +2417,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                           ),
                         if (amount != null)
                           Text(
-                            '${amount.toStringAsFixed(2)} ج.م',
+                            '${formatMoney(amount)} ج.م',
                             style: const TextStyle(
                               color: AppColors.midGray,
                               fontSize: 12,
@@ -2601,7 +2613,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
               onPressed: _pickMention,
               icon: const Icon(Icons.alternate_email_rounded),
               color: AppColors.midGray,
-              tooltip: 'منشن مستخدم',
+              tooltip: 'الإشارة إلى مستخدم',
             ),
             Expanded(
               child: TextField(

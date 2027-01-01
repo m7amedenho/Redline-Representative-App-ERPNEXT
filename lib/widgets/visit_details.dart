@@ -8,6 +8,7 @@ import '../services/cache_service.dart';
 import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/activity_report.dart';
+import '../utils/money.dart';
 import 'visit_map.dart';
 
 /// [latitude, longitude] of an ERPNext Geolocation value, or null.
@@ -152,7 +153,7 @@ class VisitDetailsView extends StatelessWidget {
           ),
           if (more != null)
             _line('ترتيبها في يوم المندوب', 'الزيارة رقم ${more['number']}'),
-          _line('جاي من', more?['came_from']),
+          _line('قادم من', more?['came_from']),
           _line('خط السير', doc['territory']),
           _line('رقم الوصل', doc['receipt_number']),
           _line('ملاحظات', doc['notes']),
@@ -266,7 +267,10 @@ class VisitDetailsView extends StatelessWidget {
   Widget _document(BuildContext context, Map<String, dynamic> row) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      _line('المبلغ', '${money(row['amount'] as num)} ${more?['currency']}'),
+      _line(
+        'المبلغ',
+        '${formatMoney(row['amount'] as num)} ${more?['currency']}',
+      ),
       _line('طريقة الدفع', row['mode']),
       _line('رقم الوصل', row['paper']),
       _line('التاريخ', row['date']),

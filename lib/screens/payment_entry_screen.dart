@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/money.dart';
+import '../widgets/leave_guard.dart';
 import '../widgets/attachment_field.dart';
 import '../utils/attachment_draft.dart';
 import '../utils/arabic_search.dart';
@@ -187,7 +189,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
               IconButton(
                 icon: const Icon(Icons.tune_rounded),
                 tooltip: territoryFilter == null
-                    ? 'فلترة بخط السير'
+                    ? 'تصفية بخط السير'
                     : 'خط السير: $territoryFilter',
                 onPressed: () async {
                   final picked = await showSearchPicker(
@@ -341,7 +343,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
           // مش هيوقف تسجيل التحصيل (المندوب لسه يقدر يدخل مبلغ ويحصّله)،
           // بس لازم يبان — سكوت هنا هو بالظبط اللي خلى عطل حقيقي (نقص
           // party_account) يتفسّر غلط كـ"مفيش فواتير مستحقة" لفترة طويلة.
-          outstandingError = 'تعذر تحميل الفواتير المستحقة: $e';
+          outstandingError = 'تعذر تحميل الفواتير المستحقة: ${errorText(e)}';
         }
       }
 
@@ -507,7 +509,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
       final createdName = created['name'] as String?;
       if (createdName == null) {
         throw const ErpException(
-          'تم إنشاء التحصيل لكن لم يرجع السيرفر رقم السند.',
+          'تم إنشاء التحصيل لكن لم يُرجع الخادم رقم السند.',
           serverRejected: true,
         );
       }
@@ -618,128 +620,53 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
               .fold<num>(0, (sum, i) => sum + i.outstandingAmount);
     final fromOthers = unallocated < otherDebt ? unallocated : otherDebt;
 
-    return Scaffold(
-      backgroundColor: AppColors.lightGray,
-      appBar: AppBar(title: const Text('تحصيل من عميل')),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  Material(
-                    color: AppColors.white,
-                    borderRadius: BorderRadius.circular(AppRadius.card),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(AppRadius.card),
-                      onTap: _pickCustomer,
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.storefront_rounded,
-                              color: AppColors.accent,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                _customer?.label ?? 'اختر العميل',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            if (_loadingDraft)
-                              const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                            const Icon(
-                              Icons.chevron_left_rounded,
-                              color: AppColors.midGray,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (_draftDoc != null) ...[
-                    const SizedBox(height: 24),
-                    const Text(
-                      'المبلغ المحصّل',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      controller: _amountController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: const InputDecoration(hintText: '0.00'),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    const SizedBox(height: 24),
-                    const Text(
-                      'رقم الإيصال الورقي *',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      controller: _receiptNumberController,
-                      decoration: const InputDecoration(
-                        hintText: 'رقم الإيصال في الدفتر الورقي',
-                      ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    const SizedBox(height: 24),
-                    const Text(
-                      'الخزنة ',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
+    return LeaveGuard(
+      hasUnsaved: () =>
+          !_submitting &&
+          (_amountController.text.trim().isNotEmpty ||
+              _receiptNumberController.text.trim().isNotEmpty ||
+              _attachments.paths.isNotEmpty),
+      child: Scaffold(
+        backgroundColor: AppColors.lightGray,
+        appBar: AppBar(title: const Text('تحصيل من عميل')),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(20),
+                  children: [
                     Material(
                       color: AppColors.white,
                       borderRadius: BorderRadius.circular(AppRadius.card),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(AppRadius.card),
-                        onTap: () async {
-                          final picked = await pickTreasury(context);
-                          if (picked != null) {
-                            setState(() => _treasury = picked);
-                          }
-                        },
+                        onTap: _pickCustomer,
                         child: Padding(
                           padding: const EdgeInsets.all(16),
                           child: Row(
                             children: [
                               Icon(
-                                Icons.account_balance_wallet_rounded,
+                                Icons.storefront_rounded,
                                 color: AppColors.accent,
                               ),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Text(
-                                  _treasury?.treasuryName ??
-                                      'حدد أي خزنة استلمت المبلغ',
+                                  _customer?.label ?? 'اختر العميل',
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ),
+                              if (_loadingDraft)
+                                const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
                               const Icon(
                                 Icons.chevron_left_rounded,
                                 color: AppColors.midGray,
@@ -749,225 +676,312 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 24),
-                    Material(
-                      color: AppColors.white,
-                      borderRadius: BorderRadius.circular(AppRadius.card),
-                      clipBehavior: Clip.antiAlias,
-                      child: CheckboxListTile(
-                        value: _advance,
-                        onChanged: (value) => _setAdvance(value ?? false),
-                        activeColor: AppColors.accent,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        title: const Text(
-                          'دفعة مقدمة',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13.5,
-                          ),
+                    if (_draftDoc != null) ...[
+                      const SizedBox(height: 24),
+                      const Text(
+                        'المبلغ المحصّل',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
                         ),
-                        subtitle: const Text(
-                          'لا يُخصم المبلغ من المديونية الحالية',
-                          style: TextStyle(
-                            color: AppColors.midGray,
-                            fontSize: 11.5,
+                      ),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        controller: _amountController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(hintText: '0.00'),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                      const SizedBox(height: 24),
+                      const Text(
+                        'رقم الإيصال الورقي *',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        controller: _receiptNumberController,
+                        decoration: const InputDecoration(
+                          hintText: 'رقم الإيصال في الدفتر الورقي',
+                        ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                      const SizedBox(height: 24),
+                      const Text(
+                        'الخزنة ',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Material(
+                        color: AppColors.white,
+                        borderRadius: BorderRadius.circular(AppRadius.card),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(AppRadius.card),
+                          onTap: () async {
+                            final picked = await pickTreasury(context);
+                            if (picked != null) {
+                              setState(() => _treasury = picked);
+                            }
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.account_balance_wallet_rounded,
+                                  color: AppColors.accent,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    _treasury?.treasuryName ??
+                                        'حدد أي خزنة استلمت المبلغ',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.chevron_left_rounded,
+                                  color: AppColors.midGray,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 24),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'الفواتير المستحقة',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        if (_outstanding.isNotEmpty)
-                          TextButton(
-                            onPressed: _selectAll,
-                            child: const Text('تحديد الكل'),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    if (_outstandingError != null)
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: AppColors.danger.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(AppRadius.card),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.error_outline_rounded,
-                              color: AppColors.danger,
-                              size: 18,
+                      const SizedBox(height: 24),
+                      Material(
+                        color: AppColors.white,
+                        borderRadius: BorderRadius.circular(AppRadius.card),
+                        clipBehavior: Clip.antiAlias,
+                        child: CheckboxListTile(
+                          value: _advance,
+                          onChanged: (value) => _setAdvance(value ?? false),
+                          activeColor: AppColors.accent,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: const Text(
+                            'دفعة مقدمة',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _outstandingError!,
-                                style: const TextStyle(
-                                  color: AppColors.danger,
-                                  fontSize: 12.5,
+                          ),
+                          subtitle: const Text(
+                            'لا يُخصم المبلغ من المديونية الحالية',
+                            style: TextStyle(
+                              color: AppColors.midGray,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'الفواتير المستحقة',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          if (_outstanding.isNotEmpty)
+                            TextButton(
+                              onPressed: _selectAll,
+                              child: const Text('تحديد الكل'),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (_outstandingError != null)
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: AppColors.danger.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(AppRadius.card),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                color: AppColors.danger,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _outstandingError!,
+                                  style: const TextStyle(
+                                    color: AppColors.danger,
+                                    fontSize: 12.5,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                      )
-                    else if (_outstanding.isEmpty)
-                      Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          color: AppColors.white,
-                          borderRadius: BorderRadius.circular(AppRadius.card),
-                        ),
-                        child: const Center(
-                          child: Text(
-                            'لا توجد مستحقات — يُسجَّل المبلغ دفعة مقدمة',
-                            style: TextStyle(color: AppColors.midGray),
+                            ],
                           ),
-                        ),
-                      )
-                    else
-                      ..._outstanding.map((invoice) {
-                        final selected = _selectedKeys.contains(invoice.key);
-                        final allocated = allocations[invoice.key];
-                        final overdue = invoice.isOverdue;
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 8),
+                        )
+                      else if (_outstanding.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(20),
                           decoration: BoxDecoration(
-                            color: overdue
-                                ? AppColors.danger.withValues(alpha: 0.06)
-                                : AppColors.white,
+                            color: AppColors.white,
                             borderRadius: BorderRadius.circular(AppRadius.card),
-                            border: selected
-                                ? Border.all(
-                                    color: AppColors.accent,
-                                    width: 1.5,
-                                  )
-                                : (overdue
-                                      ? Border.all(
-                                          color: AppColors.danger.withValues(
-                                            alpha: 0.4,
-                                          ),
-                                        )
-                                      : null),
                           ),
-                          child: Material(
-                            type: MaterialType.transparency,
-                            child: CheckboxListTile(
-                              value: selected,
-                              onChanged: (_) => _toggleInvoice(invoice.key),
-                              activeColor: AppColors.accent,
-                              controlAffinity: ListTileControlAffinity.leading,
-                              title: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      invoice.paymentTerm != null
-                                          ? '${invoice.voucherNo} — ${invoice.paymentTerm}'
-                                          : invoice.voucherNo,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 13.5,
-                                      ),
-                                    ),
-                                  ),
-                                  if (overdue)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.accent,
-                                        borderRadius: BorderRadius.circular(20),
-                                      ),
-                                      child: const Text(
-                                        'متأخرة',
-                                        style: TextStyle(
-                                          color: AppColors.white,
-                                          fontSize: 10.5,
+                          child: const Center(
+                            child: Text(
+                              'لا توجد مستحقات — يُسجَّل المبلغ دفعة مقدمة',
+                              style: TextStyle(color: AppColors.midGray),
+                            ),
+                          ),
+                        )
+                      else
+                        ..._outstanding.map((invoice) {
+                          final selected = _selectedKeys.contains(invoice.key);
+                          final allocated = allocations[invoice.key];
+                          final overdue = invoice.isOverdue;
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            decoration: BoxDecoration(
+                              color: overdue
+                                  ? AppColors.danger.withValues(alpha: 0.06)
+                                  : AppColors.white,
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.card,
+                              ),
+                              border: selected
+                                  ? Border.all(
+                                      color: AppColors.accent,
+                                      width: 1.5,
+                                    )
+                                  : (overdue
+                                        ? Border.all(
+                                            color: AppColors.danger.withValues(
+                                              alpha: 0.4,
+                                            ),
+                                          )
+                                        : null),
+                            ),
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: CheckboxListTile(
+                                value: selected,
+                                onChanged: (_) => _toggleInvoice(invoice.key),
+                                activeColor: AppColors.accent,
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
+                                title: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        invoice.paymentTerm != null
+                                            ? '${invoice.voucherNo} — ${invoice.paymentTerm}'
+                                            : invoice.voucherNo,
+                                        style: const TextStyle(
                                           fontWeight: FontWeight.w700,
+                                          fontSize: 13.5,
                                         ),
                                       ),
                                     ),
-                                ],
-                              ),
-                              subtitle: Text(
-                                'المستحق: ${invoice.outstandingAmount}'
-                                '${invoice.dueDate != null ? ' — الاستحقاق: ${invoice.dueDate}' : ''}'
-                                '${allocated != null ? '\nالمخصوم: ${allocated.toStringAsFixed(2)}' : ''}',
-                                style: const TextStyle(
-                                  color: AppColors.midGray,
-                                  fontSize: 11.5,
+                                    if (overdue)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.accent,
+                                          borderRadius: BorderRadius.circular(
+                                            20,
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          'متأخرة',
+                                          style: TextStyle(
+                                            color: AppColors.white,
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                subtitle: Text(
+                                  'المستحق: ${invoice.outstandingAmount}'
+                                  '${invoice.dueDate != null ? ' — الاستحقاق: ${invoice.dueDate}' : ''}'
+                                  '${allocated != null ? '\nالمخصوم: ${formatMoney(allocated)}' : ''}',
+                                  style: const TextStyle(
+                                    color: AppColors.midGray,
+                                    fontSize: 11.5,
+                                  ),
                                 ),
                               ),
                             ),
+                          );
+                        }),
+                      if (_enteredAmount > 0) ...[
+                        const SizedBox(height: 8),
+                        _AllocationSummary(
+                          allocated: totalAllocated,
+                          fromOthers: fromOthers > 0.005 ? fromOthers : 0,
+                          advance: unallocated - fromOthers > 0.005
+                              ? unallocated - fromOthers
+                              : 0,
+                          debtUnknown: _outstandingError != null && !_advance,
+                        ),
+                      ],
+                    ],
+                    AttachmentField(draft: _attachments),
+                    if (_error != null) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.error_outline_rounded,
+                            color: AppColors.danger,
+                            size: 16,
                           ),
-                        );
-                      }),
-                    if (_enteredAmount > 0) ...[
-                      const SizedBox(height: 8),
-                      _AllocationSummary(
-                        allocated: totalAllocated,
-                        fromOthers: fromOthers > 0.005 ? fromOthers : 0,
-                        advance: unallocated - fromOthers > 0.005
-                            ? unallocated - fromOthers
-                            : 0,
-                        debtUnknown: _outstandingError != null && !_advance,
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              _error!,
+                              style: const TextStyle(
+                                color: AppColors.danger,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ],
-                  AttachmentField(draft: _attachments),
-                  if (_error != null) ...[
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.error_outline_rounded,
-                          color: AppColors.danger,
-                          size: 16,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            _error!,
-                            style: const TextStyle(
-                              color: AppColors.danger,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-              child: Opacity(
-                opacity: _canSubmit ? 1 : 0.4,
-                child: IgnorePointer(
-                  ignoring: !_canSubmit,
-                  child: SwipeToConfirmButton(
-                    label: 'اسحب لتأكيد التحصيل',
-                    confirmedLabel: 'تم التحصيل',
-                    onConfirmed: _submit,
-                    wasQueued: () => _lastSubmitWasQueued,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                child: Opacity(
+                  opacity: _canSubmit ? 1 : 0.4,
+                  child: IgnorePointer(
+                    ignoring: !_canSubmit,
+                    child: SwipeToConfirmButton(
+                      label: 'اسحب لتأكيد التحصيل',
+                      confirmedLabel: 'تم التحصيل',
+                      onConfirmed: _submit,
+                      wasQueued: () => _lastSubmitWasQueued,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1038,7 +1052,7 @@ class _AllocationSummary extends StatelessWidget {
           ),
         ),
         Text(
-          value.toStringAsFixed(2),
+          formatMoney(value),
           style: TextStyle(
             fontWeight: FontWeight.w800,
             fontSize: 13.5,

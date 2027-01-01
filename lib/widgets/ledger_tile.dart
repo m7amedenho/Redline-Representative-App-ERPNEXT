@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../utils/money.dart';
 import '../theme/app_theme.dart';
 
 /// One movement of a treasury. Shows who it was with; a tap opens the rest
@@ -80,7 +81,7 @@ class LedgerTile extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                '${isIn ? '+' : '-'}${(isIn ? debit : credit).toStringAsFixed(2)}',
+                '${isIn ? '+' : '-'}${formatMoney(isIn ? debit : credit)}',
                 textDirection: TextDirection.ltr,
                 style: TextStyle(
                   color: color,
@@ -92,7 +93,7 @@ class LedgerTile extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'الرصيد: ${balance.toStringAsFixed(2)}',
+                    'الرصيد: ${formatMoney(balance)}',
                     style: const TextStyle(
                       color: AppColors.midGray,
                       fontSize: 10.5,

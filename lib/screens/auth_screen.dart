@@ -149,7 +149,7 @@ class _AuthScreenState extends State<AuthScreen> {
       messenger.showSnackBar(
         const SnackBar(
           content: Text(
-            'السيرفر غير متاح حاليًا. تم الدخول بالبيانات المحفوظة، وسيتم رفع أي عمليات عند عودة الاتصال.',
+            'الخادم غير متاح حاليًا. تم الدخول بالبيانات المحفوظة، وسيتم رفع أي عمليات عند عودة الاتصال.',
           ),
           duration: Duration(seconds: 5),
         ),
@@ -176,7 +176,7 @@ class _AuthScreenState extends State<AuthScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('الدخول السريع بالرقم السري'),
         content: const Text(
-          'فعّل رقمًا سريًا من 4 أرقام للدخول بسرعة، حتى لو السيرفر أو الإنترنت غير متاح.',
+          'فعّل رقمًا سريًا من 4 أرقام للدخول بسرعة، حتى عند انقطاع الخادم أو الإنترنت.',
         ),
         actions: [
           TextButton(
@@ -299,7 +299,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     _buildQuickOption(
                       icon: Icons.pin_rounded,
                       title: 'الدخول بالرقم السري',
-                      subtitle: 'يعمل حتى لو السيرفر أو الإنترنت غير متاح',
+                      subtitle: 'يعمل حتى عند انقطاع الخادم أو الإنترنت',
                       onTap: _handlePinLogin,
                     ),
                     const SizedBox(height: 12),

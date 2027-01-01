@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/leave_guard.dart';
 import '../widgets/attachment_field.dart';
 import '../utils/attachment_draft.dart';
 import '../local_db/sync_job_type.dart';
@@ -15,31 +16,9 @@ import '../services/sync_engine.dart';
 import '../services/sync_status_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
+import '../utils/phone.dart';
 import '../widgets/swipe_to_confirm_button.dart';
 import 'document_detail_screen.dart';
-
-/// Formats a locally-entered Egyptian mobile number (`01xxxxxxxxx`) into the
-/// `+20xxxxxxxxxx` E.164-ish form the server's `custom_رقم_الهاتف` Phone
-/// field actually requires — confirmed live: a plain `01xxxxxxxxx` value is
-/// rejected with `InvalidPhoneNumberError` ("Please select a country code").
-/// Leaves an already-prefixed value (`+...`) untouched.
-String _formatPhone(String raw) {
-  final trimmed = raw.trim();
-  if (trimmed.isEmpty) return trimmed;
-  final digits = trimmed.replaceAll(RegExp(r'[^0-9]'), '');
-  if (digits.startsWith('0020')) {
-    final national = digits.substring(4);
-    return '+20${national.startsWith('0') ? national.substring(1) : national}';
-  }
-  if (digits.startsWith('20') && digits.length == 12) return '+$digits';
-  if (digits.startsWith('200') && digits.length == 13) {
-    return '+20${digits.substring(3)}';
-  }
-  if (digits.startsWith('0')) return '+20${digits.substring(1)}';
-  if (digits.length == 10 && digits.startsWith('1')) return '+20$digits';
-  if (trimmed.startsWith('+')) return '+$digits';
-  return '+$digits';
-}
 
 /// New-customer registration AND editing — `POST`/`PUT
 /// /api/resource/Customer`. Every field name below is confirmed from a real
@@ -106,6 +85,7 @@ class _CustomerRegistrationScreenState
     } else {
       _resolveTerritory();
     }
+    _before = _entered();
   }
 
   void _loadFromEditDoc(Map<String, dynamic> doc) {
@@ -186,7 +166,7 @@ class _CustomerRegistrationScreenState
   Future<String?> _captureLocationGeoJson() async {
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
-        _locationStatus = 'خدمة الموقع (GPS) مقفولة على الجهاز';
+        _locationStatus = 'خدمة الموقع (GPS) مغلقة على الجهاز';
         _locationFix = Geolocator.openLocationSettings;
         return null;
       }
@@ -232,7 +212,7 @@ class _CustomerRegistrationScreenState
         ],
       });
     } catch (e) {
-      _locationStatus = 'خطأ أثناء تحديد الموقع: $e';
+      _locationStatus = 'خطأ أثناء تحديد الموقع: ${errorText(e)}';
       _locationFix = null;
       return null;
     }
@@ -343,8 +323,8 @@ class _CustomerRegistrationScreenState
         'customer_type': _isEditing
             ? (widget.editDoc?['customer_type'] as String? ?? 'Individual')
             : 'Individual',
-        'mobile_no': _formatPhone(_phone1Controller.text),
-        'custom_رقم_الهاتف': _formatPhone(_phone1Controller.text),
+        'mobile_no': formatPhone(_phone1Controller.text),
+        'custom_رقم_الهاتف': formatPhone(_phone1Controller.text),
         'custom_الضمانات': _guaranteesController.text.trim(),
       };
 
@@ -352,7 +332,7 @@ class _CustomerRegistrationScreenState
         body['custom_الرقم_القومى'] = _nationalIdController.text.trim();
       }
       if (_phone2Controller.text.trim().isNotEmpty) {
-        body['custom_رقم_الهاتف_اخر'] = _formatPhone(_phone2Controller.text);
+        body['custom_رقم_الهاتف_اخر'] = formatPhone(_phone2Controller.text);
       }
       if (_addressController.text.trim().isNotEmpty) {
         body['custom_العنوان'] = _addressController.text.trim();
@@ -527,202 +507,228 @@ class _CustomerRegistrationScreenState
     }
   }
 
+  /// What was entered, to tell whether leaving would lose anything.
+  String _entered() => [
+    for (final field in [
+      _nameController,
+      _phone1Controller,
+      _phone2Controller,
+      _addressController,
+      _guaranteesController,
+      _creditLimitController,
+      _nationalIdController,
+    ])
+      field.text.trim(),
+    ..._attachments.paths,
+  ].join('|');
+
+  late final String _before;
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.lightGray,
-      appBar: AppBar(
-        title: Text(_isEditing ? 'تعديل بيانات العميل' : 'تسجيل عميل جديد'),
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  _label('اسم العميل'),
-                  TextFormField(
-                    controller: _nameController,
-                    decoration: const InputDecoration(
-                      hintText: 'اسم العميل / المحل',
+    return LeaveGuard(
+      hasUnsaved: () => !_submitting && _entered() != _before,
+      child: Scaffold(
+        backgroundColor: AppColors.lightGray,
+        appBar: AppBar(
+          title: Text(_isEditing ? 'تعديل بيانات العميل' : 'تسجيل عميل جديد'),
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    _label('اسم العميل'),
+                    TextFormField(
+                      controller: _nameController,
+                      decoration: const InputDecoration(
+                        hintText: 'اسم العميل / المحل',
+                      ),
+                      onChanged: (_) => setState(() {}),
                     ),
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const SizedBox(height: 16),
-                  _label('نوع العميل'),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 14,
+                    const SizedBox(height: 16),
+                    _label('نوع العميل'),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 14,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.white,
+                        borderRadius: BorderRadius.circular(AppRadius.field),
+                      ),
+                      child: const Text(
+                        '\u0641\u0631\u062f',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
                     ),
-                    decoration: BoxDecoration(
+                    const SizedBox(height: 16),
+                    _label('الرقم القومي'),
+                    TextFormField(
+                      controller: _nationalIdController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        hintText: 'الرقم القومي للعميل المكون من 14 رقم',
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _label('رقم الهاتف'),
+                    TextFormField(
+                      controller: _phone1Controller,
+                      textDirection: TextDirection.ltr,
+                      textAlign: TextAlign.left,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        hintText: '01xxxxxxxxx',
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    const SizedBox(height: 16),
+                    _label('رقم هاتف آخر'),
+                    TextFormField(
+                      controller: _phone2Controller,
+                      textDirection: TextDirection.ltr,
+                      textAlign: TextAlign.left,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        hintText: '01xxxxxxxxx',
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _label('العنوان '),
+                    TextFormField(
+                      controller: _addressController,
+                      decoration: const InputDecoration(
+                        hintText: 'العنوان بالتفصيل',
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _label('الموقع'),
+                    Material(
                       color: AppColors.white,
                       borderRadius: BorderRadius.circular(AppRadius.field),
-                    ),
-                    child: const Text(
-                      '\u0641\u0631\u062f',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  _label('الرقم القومي'),
-                  TextFormField(
-                    controller: _nationalIdController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      hintText: 'الرقم القومي للعميل المكون من 14 رقم',
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  _label('رقم الموبايل'),
-                  TextFormField(
-                    controller: _phone1Controller,
-                    textDirection: TextDirection.ltr,
-                    textAlign: TextAlign.left,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(hintText: '01xxxxxxxxx'),
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const SizedBox(height: 16),
-                  _label('رقم موبايل آخر '),
-                  TextFormField(
-                    controller: _phone2Controller,
-                    textDirection: TextDirection.ltr,
-                    textAlign: TextAlign.left,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(hintText: '01xxxxxxxxx'),
-                  ),
-                  const SizedBox(height: 16),
-                  _label('العنوان '),
-                  TextFormField(
-                    controller: _addressController,
-                    decoration: const InputDecoration(
-                      hintText: 'العنوان بالتفصيل',
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  _label('الموقع'),
-                  Material(
-                    color: AppColors.white,
-                    borderRadius: BorderRadius.circular(AppRadius.field),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(AppRadius.field),
-                      onTap: _capturingLocation ? null : _onCaptureLocationTap,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 14,
-                        ),
-                        child: Row(
-                          children: [
-                            if (_capturingLocation)
-                              const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(AppRadius.field),
+                        onTap: _capturingLocation
+                            ? null
+                            : _onCaptureLocationTap,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 14,
+                          ),
+                          child: Row(
+                            children: [
+                              if (_capturingLocation)
+                                const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              else
+                                Icon(
+                                  _capturedLocationGeoJson != null
+                                      ? Icons.location_on_rounded
+                                      : Icons.location_searching_rounded,
+                                  color: AppColors.accent,
                                 ),
-                              )
-                            else
-                              Icon(
-                                _capturedLocationGeoJson != null
-                                    ? Icons.location_on_rounded
-                                    : Icons.location_searching_rounded,
-                                color: AppColors.accent,
-                              ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                _capturedLocationGeoJson != null
-                                    ? (_locationStatus ?? 'تم تحديد الموقع')
-                                    : 'تسجيل الموقع',
-                                style: TextStyle(
-                                  color: _capturedLocationGeoJson != null
-                                      ? AppColors.black
-                                      : AppColors.midGray,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13.5,
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  _capturedLocationGeoJson != null
+                                      ? (_locationStatus ?? 'تم تحديد الموقع')
+                                      : 'تسجيل الموقع',
+                                  style: TextStyle(
+                                    color: _capturedLocationGeoJson != null
+                                        ? AppColors.black
+                                        : AppColors.midGray,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13.5,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  _label('الضمانات'),
-                  TextFormField(
-                    controller: _guaranteesController,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      hintText: 'تفاصيل الضمانات...',
+                    const SizedBox(height: 16),
+                    _label('الضمانات'),
+                    TextFormField(
+                      controller: _guaranteesController,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        hintText: 'تفاصيل الضمانات...',
+                      ),
+                      onChanged: (_) => setState(() {}),
                     ),
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const SizedBox(height: 16),
-                  _label('سقف الدين المقترح '),
-                  TextFormField(
-                    controller: _creditLimitController,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
+                    const SizedBox(height: 16),
+                    _label('سقف الدين المقترح '),
+                    TextFormField(
+                      controller: _creditLimitController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(hintText: '0.00'),
                     ),
-                    decoration: const InputDecoration(hintText: '0.00'),
-                  ),
-                  const SizedBox(height: 16),
+                    const SizedBox(height: 16),
 
-                  _label('المنطقة'),
-                  if (_resolvingTerritory)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                    _label('المنطقة'),
+                    if (_resolvingTerritory)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    else if (_territoryChoices.isEmpty)
+                      Text(
+                        _territory ?? 'سيتم تحديدها لاحقًا',
+                        style: const TextStyle(
+                          color: AppColors.midGray,
+                          fontSize: 13,
+                        ),
+                      )
+                    else
+                      _buildPickerField(
+                        label: _territory,
+                        hint: 'اختر المنطقة',
+                        onTap: _pickTerritory,
                       ),
-                    )
-                  else if (_territoryChoices.isEmpty)
-                    Text(
-                      _territory ?? 'سيتم تحديدها لاحقًا',
-                      style: const TextStyle(
-                        color: AppColors.midGray,
-                        fontSize: 13,
-                      ),
-                    )
-                  else
-                    _buildPickerField(
-                      label: _territory,
-                      hint: 'اختر المنطقة',
-                      onTap: _pickTerritory,
-                    ),
-                  if (!_isEditing) AttachmentField(draft: _attachments),
-                  if (_error != null) ...[
-                    const SizedBox(height: 12),
-                    _errorRow(),
+                    if (!_isEditing) AttachmentField(draft: _attachments),
+                    if (_error != null) ...[
+                      const SizedBox(height: 12),
+                      _errorRow(),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-              child: Opacity(
-                opacity: _canSubmit ? 1 : 0.4,
-                child: IgnorePointer(
-                  ignoring: !_canSubmit,
-                  child: SwipeToConfirmButton(
-                    label: _isEditing
-                        ? 'اسحب لحفظ التعديلات'
-                        : 'اسحب لتسجيل العميل',
-                    confirmedLabel: 'تم الحفظ',
-                    onConfirmed: _submit,
-                    wasQueued: () => _lastSubmitWasQueued,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                child: Opacity(
+                  opacity: _canSubmit ? 1 : 0.4,
+                  child: IgnorePointer(
+                    ignoring: !_canSubmit,
+                    child: SwipeToConfirmButton(
+                      label: _isEditing
+                          ? 'اسحب لحفظ التعديلات'
+                          : 'اسحب لتسجيل العميل',
+                      confirmedLabel: 'تم الحفظ',
+                      onConfirmed: _submit,
+                      wasQueued: () => _lastSubmitWasQueued,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

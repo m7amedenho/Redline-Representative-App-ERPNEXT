@@ -82,6 +82,18 @@ class AuthService {
   static const _sessionUserKey = 'red_erp_session_user';
 
   static SecureStore _store = const RealSecureStore();
+
+  /// Runs before the cached documents of a user are removed, set in `main`.
+  static Future<void> Function()? beforeClear;
+
+  static Future<void> _runBeforeClear() async {
+    try {
+      await beforeClear?.call().timeout(const Duration(seconds: 15));
+    } catch (e) {
+      debugPrint('Before signing out: $e');
+    }
+  }
+
   static Dio? _dio;
 
   /// Swaps in a test double. Only for widget/unit tests.
@@ -166,7 +178,7 @@ class AuthService {
     if (refresh == null) return null;
     if (!await _local.verifyPassword(scope, password)) {
       throw const AuthException(
-        'السيرفر غير متاح حاليًا، وكلمة المرور لا تطابق آخر دخول محفوظ على هذا الجهاز.',
+        'الخادم غير متاح حاليًا، وكلمة المرور لا تطابق آخر دخول محفوظ على هذا الجهاز.',
       );
     }
     return AuthResult(
@@ -247,6 +259,7 @@ class AuthService {
         await _store.delete(_cachedProfileKey);
         await _local.clearAll();
         try {
+          await _runBeforeClear();
           await AppDatabase.instance.clearAllUserData(
             owner: previousOwners.firstOrNull,
           );
@@ -272,7 +285,7 @@ class AuthService {
       throw _mapDioException(e);
     } on TimeoutException {
       throw const AuthException(
-        'انتهت مهلة الاتصال بالسيرفر، تأكد من الشبكة وحاول مرة أخرى.',
+        'انتهت مهلة الاتصال بالخادم، تأكد من الشبكة وحاول مرة أخرى.',
       );
     }
   }
@@ -353,7 +366,7 @@ class AuthService {
       throw _mapDioException(e);
     } on TimeoutException {
       throw const AuthException(
-        'انتهت مهلة الاتصال بالسيرفر، تأكد من الشبكة وحاول مرة أخرى.',
+        'انتهت مهلة الاتصال بالخادم، تأكد من الشبكة وحاول مرة أخرى.',
       );
     }
   }
@@ -419,7 +432,7 @@ class AuthService {
         } catch (_) {}
       }
       throw const AuthException(
-        'انتهت مهلة الاتصال بالسيرفر، تأكد من الشبكة وحاول مرة أخرى.',
+        'انتهت مهلة الاتصال بالخادم، تأكد من الشبكة وحاول مرة أخرى.',
       );
     }
   }
@@ -543,6 +556,7 @@ class AuthService {
     sessionEpoch++;
     _refresh = null;
     try {
+      await _runBeforeClear();
       await AppDatabase.instance.clearAllUserData(
         owner: (await owners()).firstOrNull,
       );
@@ -619,7 +633,7 @@ class AuthService {
       if (excType == 'PermissionError' ||
           exception.contains('PermissionError')) {
         return const AuthException(
-          'حسابك غير مصرح له باستخدام تطبيق الموبايل حاليًا. تواصل مع الإدارة.',
+          'حسابك غير مصرح له باستخدام تطبيق الهاتف حاليًا. تواصل مع الإدارة.',
           serverRejected: true,
           accessRestricted: true,
         );
@@ -649,7 +663,7 @@ class AuthService {
 
     if ((response.statusCode ?? 0) >= 500) {
       return const AuthException(
-        'خدمة تسجيل الدخول غير متاحة مؤقتًا على السيرفر. حاول بعد دقائق.',
+        'خدمة تسجيل الدخول غير متاحة مؤقتًا على الخادم. حاول بعد دقائق.',
       );
     }
 
@@ -669,7 +683,7 @@ class AuthService {
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
         return const AuthException(
-          'انتهت مهلة الاتصال بالسيرفر، تأكد من الشبكة وحاول مرة أخرى.',
+          'انتهت مهلة الاتصال بالخادم، تأكد من الشبكة وحاول مرة أخرى.',
         );
       case DioExceptionType.connectionError:
         final detail = '${e.message ?? ''} ${e.error ?? ''}'.toLowerCase();
@@ -677,16 +691,16 @@ class AuthService {
             detail.contains('name or service not known') ||
             detail.contains('nodename nor servname')) {
           return const AuthException(
-            'تعذر العثور على عنوان السيرفر (DNS). بدّل الشبكة أو أعد المحاولة.',
+            'تعذر العثور على عنوان الخادم (DNS). بدّل الشبكة أو أعد المحاولة.',
           );
         }
         if (detail.contains('certificate') || detail.contains('handshake')) {
           return const AuthException(
-            'تعذر تأمين الاتصال بالسيرفر. تأكد من تاريخ الهاتف وشهادة HTTPS.',
+            'تعذر تأمين الاتصال بالخادم. تأكد من تاريخ الهاتف وشهادة HTTPS.',
           );
         }
         return const AuthException(
-          'تعذر الاتصال بالسيرفر. تأكد من الدومين والإنترنت أو جرب شبكة أخرى.',
+          'تعذر الاتصال بالخادم. تأكد من الدومين والإنترنت أو استخدم شبكة أخرى.',
         );
       default:
         return const AuthException('حدث خطأ غير متوقع، حاول مرة أخرى لاحقًا.');

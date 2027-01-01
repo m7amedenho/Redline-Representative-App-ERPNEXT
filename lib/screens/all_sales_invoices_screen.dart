@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/erp_error_handling.dart';
 import '../utils/companies.dart';
 import '../utils/arabic_search.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/doc_status.dart';
+import '../utils/money.dart';
+import '../utils/older_documents.dart';
 import '../widgets/loading_indicator.dart';
 import '../widgets/row_sync_icon.dart';
 import 'document_detail_screen.dart';
@@ -25,7 +28,24 @@ class AllSalesInvoicesScreen extends StatefulWidget {
   State<AllSalesInvoicesScreen> createState() => _AllSalesInvoicesScreenState();
 }
 
-class _AllSalesInvoicesScreenState extends State<AllSalesInvoicesScreen> {
+class _AllSalesInvoicesScreenState extends State<AllSalesInvoicesScreen>
+    with OlderDocuments {
+  @override
+  String get listDoctype => 'Sales Invoice';
+
+  @override
+  List<String> get listFields => const [
+    'name',
+    'customer_name',
+    'customer',
+    'grand_total',
+    'outstanding_amount',
+    'workflow_state',
+    'status',
+    'docstatus',
+    'modified',
+  ];
+
   List<Map<String, dynamic>> _invoices = [];
   bool _loading = true;
   String? _error;
@@ -43,6 +63,7 @@ class _AllSalesInvoicesScreenState extends State<AllSalesInvoicesScreen> {
     _loadWorkflowStates();
     _searchController.addListener(() {
       setState(() => _query = _searchController.text.trim());
+      lookFor(_query, _stateFilter);
     });
   }
 
@@ -89,17 +110,7 @@ class _AllSalesInvoicesScreenState extends State<AllSalesInvoicesScreen> {
         fetch: () => ErpService.getList(
           'Sales Invoice',
           filters: Companies.filter,
-          fields: const [
-            'name',
-            'customer_name',
-            'customer',
-            'grand_total',
-            'outstanding_amount',
-            'workflow_state',
-            'status',
-            'docstatus',
-            'modified',
-          ],
+          fields: listFields,
           orderBy: 'modified desc',
           limit: 100,
         ),
@@ -112,14 +123,19 @@ class _AllSalesInvoicesScreenState extends State<AllSalesInvoicesScreen> {
     } catch (e) {
       if (!mounted) return;
       if (_invoices.isNotEmpty) return;
-      setState(() => _error = 'تعذر جلب الفواتير: $e');
+      setState(() => _error = 'تعذر جلب الفواتير: ${errorText(e)}');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
+  void _filterBy(String? state) {
+    setState(() => _stateFilter = state);
+    lookFor(_query, state);
+  }
+
   List<Map<String, dynamic>> get _filteredInvoices {
-    return _invoices.where((doc) {
+    return withOlder(_invoices).where((doc) {
       if (_stateFilter != null && doc['workflow_state'] != _stateFilter) {
         return false;
       }
@@ -174,14 +190,14 @@ class _AllSalesInvoicesScreenState extends State<AllSalesInvoicesScreen> {
                     _filterChip(
                       label: 'الكل',
                       selected: _stateFilter == null,
-                      onTap: () => setState(() => _stateFilter = null),
+                      onTap: () => _filterBy(null),
                     ),
                     for (final state in _workflowStates) ...[
                       const SizedBox(width: 6),
                       _filterChip(
                         label: state,
                         selected: _stateFilter == state,
-                        onTap: () => setState(() => _stateFilter = state),
+                        onTap: () => _filterBy(state),
                       ),
                     ],
                   ],
@@ -205,6 +221,8 @@ class _AllSalesInvoicesScreenState extends State<AllSalesInvoicesScreen> {
                   ),
                 ),
               )
+            else if (invoices.isEmpty && isLookingForOlder)
+              const SizedBox.shrink()
             else if (invoices.isEmpty)
               const Padding(
                 padding: EdgeInsets.all(40),
@@ -296,7 +314,9 @@ class _AllSalesInvoicesScreenState extends State<AllSalesInvoicesScreen> {
                                 if (amount != null) ...[
                                   const SizedBox(height: 6),
                                   Text(
-                                    '$amount',
+                                    amount is num
+                                        ? '${formatMoney(amount)} ج.م'
+                                        : '$amount',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w700,
                                       fontSize: 13,
@@ -312,6 +332,7 @@ class _AllSalesInvoicesScreenState extends State<AllSalesInvoicesScreen> {
                   ),
                 );
               }),
+            if (!_loading && _error == null) olderFooter(_invoices),
           ],
         ),
       ),

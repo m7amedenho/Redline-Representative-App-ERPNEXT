@@ -144,7 +144,7 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     expect(find.byType(VisitMap), findsOneWidget);
-    expect(find.textContaining('جاي من: عميل 1'), findsOneWidget);
+    expect(find.textContaining('قادم من: عميل 1'), findsOneWidget);
     await tester.tap(find.text('المناديب'));
     await tester.pump();
     await tester.tap(find.text('مندوب B').last);
@@ -159,7 +159,9 @@ void main() {
   testWidgets('a rep has no rep picker', (tester) async {
     await _pump(
       tester,
-      SingleChildScrollView(child: ActivityView(data: _data(), showTiles: false)),
+      SingleChildScrollView(
+        child: ActivityView(data: _data(), showTiles: false),
+      ),
     );
     expect(find.byType(DropdownButtonFormField<String?>), findsNothing);
   });

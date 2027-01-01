@@ -31,7 +31,7 @@ class LocationCaptureService {
 
   static Future<LocationCaptureResult> capture() async {
     if (!await Geolocator.isLocationServiceEnabled()) {
-      return const LocationCaptureResult(error: 'خدمة الموقع (GPS) مقفولة');
+      return const LocationCaptureResult(error: 'خدمة الموقع (GPS) مغلقة');
     }
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {

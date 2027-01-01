@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../firebase_options.dart';
 import '../main.dart' show openDocumentFromNotification;
+import '../utils/notification_taps.dart';
 import 'auth_service.dart';
 import 'erp_service.dart';
 import 'prefetch_service.dart';
@@ -16,6 +17,7 @@ class PushNotificationService {
   static const _local = MethodChannel('redline/notifications');
   static final List<StreamSubscription<dynamic>> _subscriptions = [];
   static final Set<String> _seen = {};
+  static final _taps = NotificationTaps();
   static bool _registering = false;
   static bool _listenersInstalled = false;
   static int _session = 0;
@@ -44,7 +46,7 @@ class PushNotificationService {
         const Duration(seconds: 8),
       );
       if (permission.authorizationStatus == AuthorizationStatus.denied) {
-        statusError.value = 'الإشعارات مقفولة من إعدادات الجهاز.';
+        statusError.value = 'الإشعارات متوقفة من إعدادات الجهاز.';
         return;
       }
       await messaging.setForegroundNotificationPresentationOptions(
@@ -113,6 +115,7 @@ class PushNotificationService {
   }
 
   static Future<void> _openMessage(RemoteMessage message) => _open({
+    '_message_id': ?message.messageId,
     ...message.data,
     if (message.notification?.title case final String title)
       '_display_title': title,
@@ -162,6 +165,8 @@ class PushNotificationService {
 
   static Future<void> _open(Map<String, dynamic> data) async {
     if (!await _belongsToSession(data)) return;
+    final id = data['event_id'] ?? data['_message_id'];
+    if (!await _taps.isNew(id?.toString())) return;
     unawaited(_markPushRead(data));
     final doctype = data['doctype'];
     final name = data['name'];
@@ -185,6 +190,7 @@ class PushNotificationService {
           'title': message.notification?.title ?? 'إشعار جديد',
           'body': message.notification?.body ?? '',
           'payload': jsonEncode({
+            '_message_id': ?message.messageId,
             ...message.data,
             if (message.notification?.title case final String title)
               '_display_title': title,

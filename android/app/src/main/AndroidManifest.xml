@@ -36,6 +36,12 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
 
+            <!-- app_links follows the links below; Flutter's own handling
+                 would follow each of them a second time. -->
+            <meta-data
+                android:name="flutter_deeplinking_enabled"
+                android:value="false" />
+
             <!-- Deep linking intent filter for custom scheme 'redapp' -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

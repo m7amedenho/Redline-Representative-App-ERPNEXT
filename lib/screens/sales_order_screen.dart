@@ -4,9 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../utils/money.dart';
+import '../widgets/leave_guard.dart';
 import '../widgets/attachment_field.dart';
 import '../utils/attachment_draft.dart';
 import '../utils/companies.dart';
+import '../utils/form_draft.dart';
+import '../utils/last_document.dart';
 import '../utils/arabic_search.dart';
 import '../utils/print_draft.dart';
 import '../local_db/sync_job_type.dart';
@@ -19,6 +23,7 @@ import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../utils/html_text.dart';
 import '../widgets/log_visit_prompt.dart';
+import '../widgets/draft_notice.dart';
 import '../widgets/editable_quantity.dart';
 import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
@@ -145,6 +150,12 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
 
     final editDoc = widget.editDoc;
     if (editDoc != null) _prefillFromExistingDoc(editDoc);
+    _before = _entered();
+    if (editDoc == null) {
+      _termsController.addListener(_draft.touch);
+      _attachments.addListener(_draft.touch);
+      unawaited(_restoreDraft());
+    }
   }
 
   /// Loads an existing Sales Order's fields into the (otherwise "create a
@@ -206,12 +217,134 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
 
   final _attachments = AttachmentDraft();
 
+  late final FormDraft _draft = FormDraft('sales-order', _toDraft);
+
+  /// When what the form was filled from was last kept; null if it was not.
+  DateTime? _restoredAt;
+
+  Map<String, dynamic>? _toDraft() => _entered() == _before
+      ? null
+      : {
+          'customer': pickedToJson(_customer),
+          'lines': [
+            for (final l in _lines)
+              {
+                'itemCode': l.itemCode,
+                'itemName': l.itemName,
+                'qty': l.qty,
+                'unitPrice': l.unitPrice,
+                'priceStatus': l.priceStatus,
+                'warehouse': l.warehouse,
+              },
+          ],
+          'deliveryDate': _deliveryDate?.toIso8601String(),
+          'paymentTerms': pickedToJson(_paymentTerms),
+          'termsTemplate': pickedToJson(_termsTemplate),
+          'terms': _termsController.text,
+          'files': _attachments.paths,
+        };
+
+  Future<void> _restoreDraft() async {
+    final kept = await _draft.load();
+    // Typed meanwhile: that is what the user is looking at.
+    if (kept == null || !mounted || _customer != null) return;
+    if (_entered() != _before) return;
+    final data = kept.data;
+    final customer = pickedFromJson(data['customer']);
+    final terms = pickedFromJson(data['paymentTerms']);
+    setState(() {
+      _restoredAt = kept.at;
+      _customer = customer;
+      for (final l in (data['lines'] as List).cast<Map>()) {
+        _lines.add(
+          _OrderLine(
+              itemCode: l['itemCode'] as String,
+              itemName: l['itemName'] as String,
+            )
+            ..qty = (l['qty'] as num).toDouble()
+            ..unitPrice = l['unitPrice'] as num?
+            ..priceStatus = l['priceStatus'] as String?
+            ..warehouse = l['warehouse'] as String?,
+        );
+      }
+      _deliveryDate = DateTime.tryParse('${data['deliveryDate']}');
+      _termsTemplate = pickedFromJson(data['termsTemplate']);
+      _termsController.text = data['terms'] as String;
+    });
+    _attachments.restore((data['files'] as List).cast<String>());
+    if (terms != null) unawaited(_applyPaymentTerms(terms));
+    if (customer != null) await _loadCustomerDetails(customer);
+  }
+
+  void _startOver() {
+    unawaited(_draft.finish());
+    _attachments.clear();
+    setState(_resetOrderForm);
+  }
+
+  bool _repeating = false;
+
+  /// The items of the customer's last آخر طلبية, at today's prices.
+  Future<void> _repeatLast() async {
+    final customer = _customer;
+    if (customer == null || _repeating) return;
+    setState(() => _repeating = true);
+    final messenger = ScaffoldMessenger.of(context);
+    String message;
+    try {
+      final last = await lastItems('Sales Order', customer.name);
+      if (!mounted || _customer?.name != customer.name) return;
+      if (last.items.isEmpty) {
+        message = 'لا توجد طلبية سابقة لهذا العميل.';
+      } else {
+        final added = [
+          for (final item in last.items)
+            _OrderLine(itemCode: item.code, itemName: item.name)
+              ..qty = item.qty,
+        ];
+        setState(() => _lines.addAll(added));
+        await Future.wait(_lines.where(added.contains).map(_fetchPriceForLine));
+        message =
+            'أُضيفت أصناف آخر طلبية بتاريخ ${last.date}. راجع الكميات قبل الحفظ.'
+            '${last.dropped > 0 ? ' لم تُضف أصناف لم تعد متاحة (${last.dropped}).' : ''}';
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final error = handleErpError(context, e);
+      if (error == null) return;
+      message = error;
+    } finally {
+      if (mounted) setState(() => _repeating = false);
+    }
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Widget _repeatButton() => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: OutlinedButton.icon(
+      onPressed: _repeating || _loadingPartyDetails ? null : _repeatLast,
+      icon: _repeating
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.replay_rounded, size: 18),
+      label: const Text('تكرار آخر طلبية للعميل'),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.black,
+        minimumSize: const Size.fromHeight(48),
+      ),
+    ),
+  );
+
   @override
   void dispose() {
+    _draft.dispose();
     _tabController.dispose();
     _termsController.dispose();
     // Still being saved: the files are on their way to the queue.
-    if (!_submitting) _attachments.dispose();
+    if (!_submitting) _attachments.dispose(keepFiles: _draft.isKept);
     super.dispose();
   }
 
@@ -322,7 +455,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
               IconButton(
                 icon: const Icon(Icons.tune_rounded),
                 tooltip: territoryFilter == null
-                    ? 'فلترة بخط السير'
+                    ? 'تصفية بخط السير'
                     : 'خط السير: $territoryFilter',
                 onPressed: () async {
                   final picked = await showSearchPicker(
@@ -371,7 +504,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
         result.name,
       ).timeout(const Duration(seconds: 2));
       if (customerDoc.isEmpty) {
-        _creditLimitStatus = 'تعذر جلب بيانات العميل من السيرفر';
+        _creditLimitStatus = 'تعذر جلب بيانات العميل من الخادم';
         _priceListStatus = _creditLimitStatus;
       } else {
         // Credit limit lives in the `credit_limits` child table (rows of
@@ -408,7 +541,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
               'لا يوجد سقف دين مسجّل لهذا العميل (جدول الحدود فارغ)';
         } else {
           _creditLimitStatus =
-              'حقل حدود الائتمان غير ظاهر لحسابك (على الأغلب محمي بصلاحية على السيرفر)';
+              'حقل حدود الائتمان غير ظاهر لحسابك (على الأغلب محمي بصلاحية على الخادم)';
         }
 
         _priceList = customerDoc['default_price_list'] as String?;
@@ -421,7 +554,8 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
         }
       }
     } catch (e) {
-      _creditLimitStatus = 'فشل الاتصال بالسيرفر أثناء جلب بيانات العميل: $e';
+      _creditLimitStatus =
+          'فشل الاتصال بالخادم أثناء جلب بيانات العميل: ${errorText(e)}';
       _priceListStatus = _creditLimitStatus;
     }
 
@@ -528,7 +662,10 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
       }
     } catch (e) {
       if (mounted) {
-        setState(() => line.priceStatus = 'فشل الاتصال أثناء جلب السعر: $e');
+        setState(
+          () =>
+              line.priceStatus = 'فشل الاتصال أثناء جلب السعر: ${errorText(e)}',
+        );
       }
     }
   }
@@ -658,7 +795,10 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
             .toList();
       },
     );
-    if (result == null) return;
+    if (result != null) await _applyPaymentTerms(result);
+  }
+
+  Future<void> _applyPaymentTerms(PickedRecord result) async {
     setState(() {
       _paymentTerms = result;
       _paymentScheduleTerms = [];
@@ -676,10 +816,10 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
         result.name,
       );
       if (template.isEmpty) {
-        _paymentScheduleStatus = 'تعذر جلب تفاصيل القالب من السيرفر';
+        _paymentScheduleStatus = 'تعذر جلب تفاصيل القالب من الخادم';
       } else if (!template.containsKey('terms')) {
         _paymentScheduleStatus =
-            'حقل تفاصيل الدفعات غير ظاهر لحسابك (على الأغلب محمي بصلاحية على السيرفر)';
+            'حقل تفاصيل الدفعات غير ظاهر لحسابك (على الأغلب محمي بصلاحية على الخادم)';
       } else {
         final terms = template['terms'];
         if (terms is List && terms.isNotEmpty) {
@@ -693,7 +833,8 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
         }
       }
     } catch (e) {
-      _paymentScheduleStatus = 'فشل الاتصال أثناء جلب تفاصيل القالب: $e';
+      _paymentScheduleStatus =
+          'فشل الاتصال أثناء جلب تفاصيل القالب: ${errorText(e)}';
     }
     if (mounted) setState(() => _loadingPaymentSchedule = false);
   }
@@ -863,10 +1004,10 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
           ),
           title: const Text('تخطي سقف الدين'),
           content: Text(
-            'سقف الدين المسموح: ${creditLimit.toStringAsFixed(0)} ج.م\n'
-            'مديونية العميل الحالية: ${currentOutstanding.toStringAsFixed(0)} ج.م\n'
-            'إجمالي هذه الطلبية: ${grandTotal.toStringAsFixed(2)} ج.م\n'
-            'الإجمالي بعد الطلبية: ${projected.toStringAsFixed(2)} ج.م\n\n'
+            'سقف الدين المسموح: ${formatMoney(creditLimit, 0)} ج.م\n'
+            'مديونية العميل الحالية: ${formatMoney(currentOutstanding, 0)} ج.م\n'
+            'إجمالي هذه الطلبية: ${formatMoney(grandTotal)} ج.م\n'
+            'الإجمالي بعد الطلبية: ${formatMoney(projected)} ج.م\n\n'
             'لا يمكن إرسال الطلبية لأنها ستتجاوز سقف الدين المسموح لهذا العميل.',
           ),
           actions: [
@@ -896,7 +1037,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
   Future<String?> _captureLocationUrl() async {
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
-        _locationStatus = 'خدمة الموقع (GPS) مقفولة على الجهاز';
+        _locationStatus = 'خدمة الموقع (GPS) مغلقة على الجهاز';
         _locationFix = Geolocator.openLocationSettings;
         return null;
       }
@@ -930,7 +1071,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
       _locationFix = null;
       return 'https://www.google.com/maps?q=${position.latitude},${position.longitude}';
     } catch (e) {
-      _locationStatus = 'خطأ أثناء تحديد الموقع: $e';
+      _locationStatus = 'خطأ أثناء تحديد الموقع: ${errorText(e)}';
       _locationFix = null;
       return null;
     }
@@ -961,7 +1102,9 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
       final retry = Completer<void>();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(_locationStatus ?? 'لازم تفعيل الموقع (GPS) عشان ترسل'),
+          content: Text(
+            _locationStatus ?? 'يجب تفعيل الموقع (GPS) قبل الإرسال',
+          ),
           duration: const Duration(seconds: 12),
           action: SnackBarAction(
             label: 'أعد المحاولة',
@@ -984,6 +1127,8 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
   /// Extracted so both the live-success path and the offline-queued path
   /// reset the form identically.
   void _resetOrderForm() {
+    _draft.restart();
+    _restoredAt = null;
     _customer = null;
     _lines.clear();
     _priceList = null;
@@ -1087,6 +1232,11 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
         return true;
       }
 
+      fields['_mobileKey'] = await _draft.requestKey({
+        ...fields,
+        'custom_location_url': null,
+      });
+
       if (!SyncStatusService().isOnline) {
         await _attachments.handOver(
           (files) => SyncEngine().enqueue(
@@ -1095,6 +1245,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
             attachments: files,
           ),
         );
+        await _draft.finish();
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
         setState(_resetOrderForm);
@@ -1113,6 +1264,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
         ];
       }
       final created = await ErpService.createDoc('Sales Order', fields);
+      await _draft.finish();
       await _attachments.attachTo('Sales Order', created['name'] as String?);
       final submittedCustomer = _customer;
 
@@ -1170,6 +1322,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
             attachments: files,
           ),
         );
+        await _draft.finish();
         _lastSubmitWasQueued = true;
         if (!mounted) return true;
         setState(_resetOrderForm);
@@ -1186,167 +1339,335 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
       setState(() => _error = message);
       return false;
     } finally {
+      _draft.sent();
       if (mounted) setState(() => _submitting = false);
     }
   }
 
+  /// What was entered, to tell whether leaving would lose anything.
+  String _entered() => [
+    for (final l in _lines) '${l.itemCode}:${l.qty}',
+    _deliveryDate,
+    _paymentTerms?.name,
+    _termsController.text,
+    ..._attachments.paths,
+  ].join('|');
+
+  late final String _before;
+
   @override
   Widget build(BuildContext context) {
+    _draft.touch();
     final canSubmit = _customer != null && _lines.isNotEmpty && !_submitting;
     final grandTotal = _grandTotal;
     final onCreateTab = _tabController.index == 0;
 
-    return Scaffold(
-      backgroundColor: AppColors.lightGray,
-      appBar: AppBar(
-        title: Text(_isEditing ? 'تعديل الطلبية' : 'طلبية جديدة'),
-        bottom: _isEditing
-            ? null
-            : TabBar(
-                controller: _tabController,
-                labelColor: AppColors.accent,
-                unselectedLabelColor: AppColors.midGray,
-                indicatorColor: AppColors.accent,
-                tabs: const [
-                  Tab(text: 'طلبية جديدة'),
-                  Tab(text: 'كل الطلبيات'),
-                ],
-              ),
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: TabBarView(
-                controller: _tabController,
-                children: [
-                  ListView(
-                    padding: const EdgeInsets.all(20),
-                    children: [
-                      _sectionTitle('العميل'),
-                      const SizedBox(height: 8),
-                      _pickerCard(
-                        label: _customer?.label ?? 'اختر العميل',
-                        icon: Icons.storefront_rounded,
-                        onTap: _pickCustomer,
-                        trailing: _loadingPartyDetails
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
+    return LeaveGuard(
+      hasUnsaved: () => !_submitting && _entered() != _before,
+      onDiscard: _isEditing ? null : _draft.finish,
+      child: Scaffold(
+        backgroundColor: AppColors.lightGray,
+        appBar: AppBar(
+          title: Text(_isEditing ? 'تعديل الطلبية' : 'طلبية جديدة'),
+          bottom: _isEditing
+              ? null
+              : TabBar(
+                  controller: _tabController,
+                  labelColor: AppColors.accent,
+                  unselectedLabelColor: AppColors.midGray,
+                  indicatorColor: AppColors.accent,
+                  tabs: const [
+                    Tab(text: 'طلبية جديدة'),
+                    Tab(text: 'كل الطلبيات'),
+                  ],
+                ),
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    ListView(
+                      padding: const EdgeInsets.all(20),
+                      children: [
+                        if (_restoredAt case final at?)
+                          RestoredNotice(at: at, onRestart: _startOver),
+                        _sectionTitle('العميل'),
+                        const SizedBox(height: 8),
+                        _pickerCard(
+                          label: _customer?.label ?? 'اختر العميل',
+                          icon: Icons.storefront_rounded,
+                          onTap: _pickCustomer,
+                          trailing: _loadingPartyDetails
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : null,
+                        ),
+                        if (_customer != null && !_loadingPartyDetails) ...[
+                          if (_customer!.subtitle != null) ...[
+                            const SizedBox(height: 6),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                              child: Text(
+                                'المنطقة: ${_customer!.subtitle}',
+                                style: const TextStyle(
+                                  color: AppColors.midGray,
+                                  fontSize: 12,
                                 ),
-                              )
-                            : null,
-                      ),
-                      if (_customer != null && !_loadingPartyDetails) ...[
-                        if (_customer!.subtitle != null) ...[
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 6),
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 4),
                             child: Text(
-                              'المنطقة: ${_customer!.subtitle}',
+                              _creditLimit != null
+                                  ? 'سقف الدين: ${formatMoney(_creditLimit!, 0)} ج.م'
+                                  : (_creditLimitStatus ??
+                                        'سقف الدين غير متاح'),
                               style: const TextStyle(
                                 color: AppColors.midGray,
                                 fontSize: 12,
                               ),
                             ),
                           ),
-                        ],
-                        const SizedBox(height: 6),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: Text(
-                            _creditLimit != null
-                                ? 'سقف الدين: ${_creditLimit!.toStringAsFixed(0)} ج.م'
-                                : (_creditLimitStatus ?? 'سقف الدين غير متاح'),
-                            style: const TextStyle(
-                              color: AppColors.midGray,
-                              fontSize: 12,
+                          const SizedBox(height: 4),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Text(
+                              _currentOutstanding != null
+                                  ? 'المديونية الحالية: ${formatMoney(_currentOutstanding!, 0)} ج.م'
+                                  : (_outstandingStatus ??
+                                        'المديونية الحالية غير متاحة'),
+                              style: const TextStyle(
+                                color: AppColors.midGray,
+                                fontSize: 12,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: Text(
-                            _currentOutstanding != null
-                                ? 'المديونية الحالية: ${_currentOutstanding!.toStringAsFixed(0)} ج.م'
-                                : (_outstandingStatus ??
-                                      'المديونية الحالية غير متاحة'),
-                            style: const TextStyle(
-                              color: AppColors.midGray,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: _priceList != null
-                              ? Text(
-                                  'قائمة الأسعار: $_priceList',
-                                  style: const TextStyle(
-                                    color: AppColors.midGray,
-                                    fontSize: 12,
-                                  ),
-                                )
-                              : Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        _priceListStatus ??
-                                            'قائمة الأسعار غير متاحة',
-                                        style: const TextStyle(
-                                          color: AppColors.midGray,
-                                          fontSize: 12,
+                          const SizedBox(height: 4),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: _priceList != null
+                                ? Text(
+                                    'قائمة الأسعار: $_priceList',
+                                    style: const TextStyle(
+                                      color: AppColors.midGray,
+                                      fontSize: 12,
+                                    ),
+                                  )
+                                : Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          _priceListStatus ??
+                                              'قائمة الأسعار غير متاحة',
+                                          style: const TextStyle(
+                                            color: AppColors.midGray,
+                                            fontSize: 12,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                    TextButton(
-                                      onPressed: _pickPriceList,
-                                      child: const Text(
-                                        'اختيار يدوي',
-                                        style: TextStyle(fontSize: 12),
+                                      TextButton(
+                                        onPressed: _pickPriceList,
+                                        child: const Text(
+                                          'اختيار يدوي',
+                                          style: TextStyle(fontSize: 12),
+                                        ),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                        ),
-                      ],
-                      const SizedBox(height: 24),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          _sectionTitle('الأصناف'),
-                          TextButton.icon(
-                            onPressed: _addItem,
-                            icon: const Icon(Icons.add_rounded, size: 18),
-                            label: const Text('إضافة صنف'),
+                                    ],
+                                  ),
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 8),
-                      if (_lines.isEmpty)
-                        Container(
-                          padding: const EdgeInsets.all(20),
-                          decoration: BoxDecoration(
-                            color: AppColors.white,
-                            borderRadius: BorderRadius.circular(AppRadius.card),
-                          ),
-                          child: const Center(
+                        if (_customer != null &&
+                            !_isEditing &&
+                            (_lines.isEmpty || _repeating))
+                          _repeatButton(),
+                        const SizedBox(height: 24),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _sectionTitle('الأصناف'),
+                            TextButton.icon(
+                              onPressed: _addItem,
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                              label: const Text('إضافة صنف'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (_lines.isEmpty)
+                          Container(
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              color: AppColors.white,
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.card,
+                              ),
+                            ),
+                            child: const Center(
+                              child: Text(
+                                'لم تُضف أي أصناف بعد',
+                                style: TextStyle(color: AppColors.midGray),
+                              ),
+                            ),
+                          )
+                        else
+                          ..._lines.asMap().entries.map((entry) {
+                            final index = entry.key;
+                            final line = entry.value;
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: AppColors.white,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.card,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          line.itemName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            icon: const Icon(
+                                              Icons
+                                                  .remove_circle_outline_rounded,
+                                              size: 20,
+                                            ),
+                                            color: AppColors.danger,
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            onPressed: line.qty > 1
+                                                ? () => setState(
+                                                    () => line.qty -= 1,
+                                                  )
+                                                : null,
+                                          ),
+                                          EditableQuantity(
+                                            value: line.qty,
+                                            onChanged: (qty) =>
+                                                setState(() => line.qty = qty),
+                                          ),
+                                          IconButton(
+                                            icon: const Icon(
+                                              Icons.add_circle_outline_rounded,
+                                              size: 20,
+                                            ),
+                                            color: AppColors.accent,
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            onPressed: () =>
+                                                setState(() => line.qty += 1),
+                                          ),
+                                        ],
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(
+                                          Icons.close_rounded,
+                                          color: AppColors.midGray,
+                                        ),
+                                        onPressed: () => setState(
+                                          () => _lines.removeAt(index),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    line.unitPrice != null
+                                        ? 'السعر: ${line.unitPrice} × ${formatQuantity(line.qty)} = ${(line.unitPrice! * line.qty).toStringAsFixed(2)} ج.م'
+                                        : (line.priceStatus ??
+                                              'السعر غير متاح'),
+                                    style: const TextStyle(
+                                      color: AppColors.midGray,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  InkWell(
+                                    onTap: () => _pickWarehouseForLine(line),
+                                    child: Text(
+                                      'المخزن: ${line.warehouse ?? 'افتراضي (تلقائي)'}',
+                                      style: TextStyle(
+                                        color: AppColors.accent,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }),
+                        if (_lines.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
                             child: Text(
-                              'لم تُضف أي أصناف بعد',
-                              style: TextStyle(color: AppColors.midGray),
+                              grandTotal != null
+                                  ? 'الإجمالي التقديري: ${formatMoney(grandTotal)} ج.م'
+                                  : 'الإجمالي غير مكتمل (أسعار ناقصة)',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
                             ),
                           ),
-                        )
-                      else
-                        ..._lines.asMap().entries.map((entry) {
-                          final index = entry.key;
-                          final line = entry.value;
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 10),
+                        ],
+                        const SizedBox(height: 24),
+                        _sectionTitle('تاريخ التسليم'),
+                        const SizedBox(height: 8),
+                        _pickerCard(
+                          label: _deliveryDate != null
+                              ? _formatDate(_deliveryDate!)
+                              : 'اختر تاريخ التسليم',
+                          icon: Icons.event_rounded,
+                          onTap: _pickDeliveryDate,
+                        ),
+                        const SizedBox(height: 24),
+                        _sectionTitle('شروط الدفع'),
+                        const SizedBox(height: 8),
+                        _pickerCard(
+                          label: _paymentTerms?.label ?? 'اختر شروط الدفع ',
+                          icon: Icons.receipt_long_rounded,
+                          onTap: _pickPaymentTerms,
+                          trailing: _loadingPaymentSchedule
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : null,
+                        ),
+                        if (_paymentScheduleTerms.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Container(
                             padding: const EdgeInsets.all(14),
                             decoration: BoxDecoration(
                               color: AppColors.white,
@@ -1357,293 +1678,160 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        line.itemName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
+                                const Text(
+                                  'معاينة الدفعات (تقديرية)',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                ..._paymentScheduleTerms.map((t) {
+                                  final portion = t['invoice_portion'] as num?;
+                                  final description =
+                                      t['description'] as String?;
+                                  final baseDate =
+                                      _deliveryDate ?? DateTime.now();
+                                  final dueDate = _dueDateForTerm(t, baseDate);
+                                  final amount =
+                                      (portion != null && grandTotal != null)
+                                      ? grandTotal * portion / 100
+                                      : null;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 6),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
-                                        IconButton(
-                                          icon: const Icon(
-                                            Icons.remove_circle_outline_rounded,
-                                            size: 20,
+                                        Expanded(
+                                          child: Text(
+                                            'استحقاق ${_formatDate(dueDate)} — ${portion ?? '—'}%'
+                                            '${description != null && description.isNotEmpty ? ' — $description' : ''}',
+                                            style: const TextStyle(
+                                              color: AppColors.midGray,
+                                              fontSize: 12,
+                                            ),
                                           ),
-                                          color: AppColors.danger,
-                                          visualDensity: VisualDensity.compact,
-                                          onPressed: line.qty > 1
-                                              ? () => setState(
-                                                  () => line.qty -= 1,
-                                                )
-                                              : null,
                                         ),
-                                        EditableQuantity(
-                                          value: line.qty,
-                                          onChanged: (qty) =>
-                                              setState(() => line.qty = qty),
-                                        ),
-                                        IconButton(
-                                          icon: const Icon(
-                                            Icons.add_circle_outline_rounded,
-                                            size: 20,
+                                        if (amount != null)
+                                          Text(
+                                            '${formatMoney(amount)} ج.م',
+                                            style: const TextStyle(
+                                              color: AppColors.black,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
                                           ),
-                                          color: AppColors.accent,
-                                          visualDensity: VisualDensity.compact,
-                                          onPressed: () =>
-                                              setState(() => line.qty += 1),
-                                        ),
                                       ],
                                     ),
-                                    IconButton(
-                                      icon: const Icon(
-                                        Icons.close_rounded,
-                                        color: AppColors.midGray,
-                                      ),
-                                      onPressed: () => setState(
-                                        () => _lines.removeAt(index),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  line.unitPrice != null
-                                      ? 'السعر: ${line.unitPrice} × ${formatQuantity(line.qty)} = ${(line.unitPrice! * line.qty).toStringAsFixed(2)} ج.م'
-                                      : (line.priceStatus ?? 'السعر غير متاح'),
-                                  style: const TextStyle(
-                                    color: AppColors.midGray,
-                                    fontSize: 11.5,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                InkWell(
-                                  onTap: () => _pickWarehouseForLine(line),
-                                  child: Text(
-                                    'المخزن: ${line.warehouse ?? 'افتراضي (تلقائي)'}',
-                                    style: TextStyle(
-                                      color: AppColors.accent,
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
+                                  );
+                                }),
                               ],
                             ),
-                          );
-                        }),
-                      if (_lines.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: Text(
-                            grandTotal != null
-                                ? 'الإجمالي التقديري: ${grandTotal.toStringAsFixed(2)} ج.م'
-                                : 'الإجمالي غير مكتمل (أسعار ناقصة)',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13,
+                          ),
+                        ] else if (_paymentScheduleStatus != null &&
+                            !_loadingPaymentSchedule) ...[
+                          const SizedBox(height: 6),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Text(
+                              _paymentScheduleStatus!,
+                              style: const TextStyle(
+                                color: AppColors.midGray,
+                                fontSize: 12,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                      const SizedBox(height: 24),
-                      _sectionTitle('تاريخ التسليم'),
-                      const SizedBox(height: 8),
-                      _pickerCard(
-                        label: _deliveryDate != null
-                            ? _formatDate(_deliveryDate!)
-                            : 'اختر تاريخ التسليم',
-                        icon: Icons.event_rounded,
-                        onTap: _pickDeliveryDate,
-                      ),
-                      const SizedBox(height: 24),
-                      _sectionTitle('شروط الدفع'),
-                      const SizedBox(height: 8),
-                      _pickerCard(
-                        label: _paymentTerms?.label ?? 'اختر شروط الدفع ',
-                        icon: Icons.receipt_long_rounded,
-                        onTap: _pickPaymentTerms,
-                        trailing: _loadingPaymentSchedule
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : null,
-                      ),
-                      if (_paymentScheduleTerms.isNotEmpty) ...[
+                        ],
+                        const SizedBox(height: 24),
+                        _sectionTitle('الشروط والأحكام'),
                         const SizedBox(height: 8),
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: AppColors.white,
-                            borderRadius: BorderRadius.circular(AppRadius.card),
+                        _pickerCard(
+                          label: _termsTemplate?.label ?? 'اختر قالبًا ',
+                          icon: Icons.description_rounded,
+                          onTap: _pickTermsTemplate,
+                          trailing: _loadingTermsText
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : null,
+                        ),
+                        const SizedBox(height: 8),
+                        TextFormField(
+                          controller: _termsController,
+                          minLines: 3,
+                          maxLines: 8,
+                          decoration: const InputDecoration(
+                            hintText:
+                                'اكتب الشروط والأحكام يدويًا، أو عدّل النص بعد اختيار قالب',
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                        ),
+                        if (!_isEditing) AttachmentField(draft: _attachments),
+                        if (_error != null) ...[
+                          const SizedBox(height: 12),
+                          Row(
                             children: [
-                              const Text(
-                                'معاينة الدفعات (تقديرية)',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 12.5,
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                color: AppColors.danger,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  _error!,
+                                  style: const TextStyle(
+                                    color: AppColors.danger,
+                                    fontSize: 13,
+                                  ),
                                 ),
                               ),
-                              const SizedBox(height: 8),
-                              ..._paymentScheduleTerms.map((t) {
-                                final portion = t['invoice_portion'] as num?;
-                                final description = t['description'] as String?;
-                                final baseDate =
-                                    _deliveryDate ?? DateTime.now();
-                                final dueDate = _dueDateForTerm(t, baseDate);
-                                final amount =
-                                    (portion != null && grandTotal != null)
-                                    ? grandTotal * portion / 100
-                                    : null;
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 6),
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          'استحقاق ${_formatDate(dueDate)} — ${portion ?? '—'}%'
-                                          '${description != null && description.isNotEmpty ? ' — $description' : ''}',
-                                          style: const TextStyle(
-                                            color: AppColors.midGray,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                      ),
-                                      if (amount != null)
-                                        Text(
-                                          '${amount.toStringAsFixed(2)} ج.م',
-                                          style: const TextStyle(
-                                            color: AppColors.black,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                );
-                              }),
                             ],
                           ),
-                        ),
-                      ] else if (_paymentScheduleStatus != null &&
-                          !_loadingPaymentSchedule) ...[
-                        const SizedBox(height: 6),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: Text(
-                            _paymentScheduleStatus!,
-                            style: const TextStyle(
-                              color: AppColors.midGray,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
+                        ],
                       ],
-                      const SizedBox(height: 24),
-                      _sectionTitle('الشروط والأحكام'),
-                      const SizedBox(height: 8),
-                      _pickerCard(
-                        label: _termsTemplate?.label ?? 'اختر قالبًا ',
-                        icon: Icons.description_rounded,
-                        onTap: _pickTermsTemplate,
-                        trailing: _loadingTermsText
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : null,
-                      ),
-                      const SizedBox(height: 8),
-                      TextFormField(
-                        controller: _termsController,
-                        minLines: 3,
-                        maxLines: 8,
-                        decoration: const InputDecoration(
-                          hintText:
-                              'اكتب الشروط والأحكام يدويًا، أو عدّل النص بعد اختيار قالب',
-                        ),
-                      ),
-                      if (!_isEditing) AttachmentField(draft: _attachments),
-                      if (_error != null) ...[
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.error_outline_rounded,
-                              color: AppColors.danger,
-                              size: 16,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                _error!,
-                                style: const TextStyle(
-                                  color: AppColors.danger,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
-                  if (!_isEditing) const AllSalesOrdersScreen(),
-                ],
+                    ),
+                    if (!_isEditing) const AllSalesOrdersScreen(),
+                  ],
+                ),
               ),
-            ),
-            if (onCreateTab) ...[
-              if (!canSubmit && !_submitting)
+              if (onCreateTab) ...[
+                if (!canSubmit && !_submitting)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                    child: Text(
+                      _customer == null
+                          ? 'اختر عميل أولاً'
+                          : 'أضف صنف واحد على الأقل',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: AppColors.midGray,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  child: Text(
-                    _customer == null
-                        ? 'اختر عميل أولاً'
-                        : 'أضف صنف واحد على الأقل',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: AppColors.midGray,
-                      fontSize: 12,
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                  child: Opacity(
+                    opacity: canSubmit ? 1 : 0.4,
+                    child: IgnorePointer(
+                      ignoring: !canSubmit,
+                      child: SwipeToConfirmButton(
+                        label: 'اسحب لحفظ الطلبية',
+                        confirmedLabel: 'تم الحفظ',
+                        onConfirmed: _submit,
+                        wasQueued: () => _lastSubmitWasQueued,
+                      ),
                     ),
                   ),
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                child: Opacity(
-                  opacity: canSubmit ? 1 : 0.4,
-                  child: IgnorePointer(
-                    ignoring: !canSubmit,
-                    child: SwipeToConfirmButton(
-                      label: 'اسحب لحفظ الطلبية',
-                      confirmedLabel: 'تم الحفظ',
-                      onConfirmed: _submit,
-                      wasQueued: () => _lastSubmitWasQueued,
-                    ),
-                  ),
-                ),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

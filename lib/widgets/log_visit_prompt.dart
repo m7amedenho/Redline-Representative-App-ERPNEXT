@@ -160,7 +160,7 @@ Future<void> promptLogVisit(
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('تعذر تسجيل الزيارة، لكن المستند اتحفظ بنجاح'),
+          content: Text('تعذر تسجيل الزيارة، لكن المستند حُفظ بنجاح'),
         ),
       );
     }

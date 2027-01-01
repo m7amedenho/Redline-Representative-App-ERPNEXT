@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
+import '../utils/money.dart';
 import '../widgets/ledger_period.dart';
 import '../services/erp_service.dart';
 import '../services/print_service.dart';
@@ -261,7 +262,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                '${currentBalance.toStringAsFixed(2)} ج.م',
+                '${formatMoney(currentBalance)} ج.م',
                 style: const TextStyle(
                   color: AppColors.white,
                   fontSize: 22,
@@ -321,7 +322,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
           children: [
             if (row.debit > 0)
               Text(
-                '+${row.debit.toStringAsFixed(2)}',
+                '+${formatMoney(row.debit)}',
                 style: const TextStyle(
                   color: AppColors.danger,
                   fontWeight: FontWeight.w700,
@@ -330,7 +331,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
               ),
             if (row.credit > 0)
               Text(
-                '-${row.credit.toStringAsFixed(2)}',
+                '-${formatMoney(row.credit)}',
                 style: const TextStyle(
                   color: AppColors.success,
                   fontWeight: FontWeight.w700,
@@ -339,7 +340,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
               ),
             const SizedBox(height: 2),
             Text(
-              'الرصيد: ${row.balance.toStringAsFixed(2)}',
+              'الرصيد: ${formatMoney(row.balance)}',
               style: const TextStyle(color: AppColors.midGray, fontSize: 11),
             ),
           ],

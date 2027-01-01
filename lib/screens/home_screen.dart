@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../utils/money.dart';
 import '../utils/companies.dart';
 import '../services/sync_status_service.dart';
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import '../services/erp_service.dart';
 import '../services/prefetch_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/staff_orders.dart';
+import '../widgets/draft_notice.dart';
 import '../widgets/home_orders.dart';
 import '../widgets/server_status_icon.dart';
 import '../widgets/update_banner.dart';
@@ -218,7 +220,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadTreasuries() async {
-    setState(() => _loadingTreasuries = true);
+    if (_treasuries.isEmpty) setState(() => _loadingTreasuries = true);
     try {
       final list = await fetchTreasuries();
       if (!mounted) return;
@@ -257,7 +259,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// If the user can't be resolved the feed stays empty rather than
   /// falling back to everyone's documents.
   Future<void> _loadRecentActivities() async {
-    setState(() => _loadingActivities = true);
+    if (_activities.isEmpty) setState(() => _loadingActivities = true);
 
     final owner = await AuthService.currentUserId();
     if (owner == null || owner.isEmpty) {
@@ -304,7 +306,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (!mounted) return;
     setState(() {
-      _activities = combined.take(6).toList();
+      // Nothing at all after there was something: the connection was lost.
+      if (combined.isNotEmpty) _activities = combined.take(6).toList();
       _loadingActivities = false;
     });
   }
@@ -343,7 +346,7 @@ class _HomeScreenState extends State<HomeScreen> {
           icon: icon,
           title: title,
           subtitle: subtitle,
-          amount: amount != null ? '$amount ج.م' : '—',
+          amount: amount is num ? '${formatMoney(amount)} ج.م' : '—',
           creation: DateTime.tryParse((d['creation'] as String?) ?? ''),
         );
       }).toList();
@@ -392,14 +395,36 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  DateTime _loadedAt = DateTime.now();
+
+  Future<void> _reload() async {
+    _loadedAt = DateTime.now();
+    StaffOrders.changed.value++;
+    await Future.wait([
+      _loadUnreadNotifications(),
+      _loadTreasuries(),
+      _loadRecentActivities(),
+      _loadPerformance(),
+    ]);
+  }
+
+  /// Opens a screen. What was done there shows here on the way back.
+  Future<void> _open(String route, {Object? extra}) async {
+    await context.push(route, extra: extra);
+    if (!mounted || !SyncStatusService().isOnline) return;
+    if (DateTime.now().difference(_loadedAt) > const Duration(seconds: 20)) {
+      await _reload();
+    } else {
+      await _loadUnreadNotifications();
+    }
+  }
+
   Future<void> _openNotifications() async {
-    await context.push('/notifications');
-    if (!mounted) return;
-    await _loadUnreadNotifications();
+    await _open('/notifications');
   }
 
   Future<void> _openAccount() async {
-    await context.push('/account');
+    await _open('/account');
   }
 
   void _showComingSoon() {
@@ -409,7 +434,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openActivity(_Activity activity) {
-    context.push(documentDetailRoute(activity.doctype, activity.name));
+    _open(documentDetailRoute(activity.doctype, activity.name));
   }
 
   @override
@@ -417,38 +442,43 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       backgroundColor: AppColors.lightGray,
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-          children: [
-            _buildHeader(),
-            const SizedBox(height: 20),
-            const UpdateBanner(),
-            const HomeOrders(),
-            _buildTreasurySection(),
-            const SizedBox(height: 24),
-            _buildSectionTitle('إجراءات سريعة'),
-            const SizedBox(height: 12),
-            _resolvingRole
-                ? const SizedBox(
-                    height: 80,
-                    child: Center(
-                      child: SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ),
-                  )
-                : _buildQuickActions(),
-            if (!_isRegionManager) ...[
+        child: RefreshIndicator(
+          onRefresh: _reload,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+            children: [
+              _buildHeader(),
+              const SizedBox(height: 20),
+              const UpdateBanner(),
+              const DraftCards(),
+              const HomeOrders(),
+              _buildTreasurySection(),
               const SizedBox(height: 24),
-              _buildPerformanceCard(),
+              _buildSectionTitle('إجراءات سريعة'),
+              const SizedBox(height: 12),
+              _resolvingRole
+                  ? const SizedBox(
+                      height: 80,
+                      child: Center(
+                        child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                    )
+                  : _buildQuickActions(),
+              if (!_isRegionManager) ...[
+                const SizedBox(height: 24),
+                _buildPerformanceCard(),
+              ],
+              const SizedBox(height: 24),
+              _buildSectionTitle('آخر النشاطات'),
+              const SizedBox(height: 12),
+              _buildRecentActivities(),
             ],
-            const SizedBox(height: 24),
-            _buildSectionTitle('آخر النشاطات'),
-            const SizedBox(height: 12),
-            _buildRecentActivities(),
-          ],
+          ),
         ),
       ),
       bottomNavigationBar: BottomNavigationBar(
@@ -457,9 +487,9 @@ class _HomeScreenState extends State<HomeScreen> {
           if (i == 0) {
             setState(() => _navIndex = 0);
           } else if (i == 1) {
-            context.push('/sales-order');
+            _open('/sales-order');
           } else if (i == 2) {
-            context.push('/treasury');
+            _open('/treasury');
           } else if (i == 3) {
             _openNotifications();
           } else if (i == 4) {
@@ -642,8 +672,8 @@ class _HomeScreenState extends State<HomeScreen> {
           final treasury = _treasuries[i];
           return GestureDetector(
             onTap: () => treasury.account == null
-                ? context.push('/treasury')
-                : context.push(
+                ? _open('/treasury')
+                : _open(
                     '/treasury-statement',
                     extra: {
                       'name': treasury.treasuryName,
@@ -677,7 +707,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         builder: (context) {
                           final balance = _treasuryBalances[treasury.name];
                           return Text(
-                            balance != null ? balance.toStringAsFixed(0) : '—',
+                            balance != null ? formatMoney(balance, 0) : '—',
                             style: const TextStyle(
                               color: AppColors.white,
                               fontSize: 17,
@@ -765,7 +795,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     borderRadius: BorderRadius.circular(20),
                     onTap: () => action.route == null
                         ? _showComingSoon()
-                        : context.push(action.route!),
+                        : _open(action.route!),
                     child: Ink(
                       width: 62,
                       height: 62,
@@ -844,7 +874,7 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 10),
           if (target == null) ...[
             Text(
-              'لا يوجد هدف محدد لهذا الشهر — المحقق: ${achieved.toStringAsFixed(0)} ج.م',
+              'لا يوجد هدف محدد لهذا الشهر — المحقق: ${formatMoney(achieved, 0)} ج.م',
               style: const TextStyle(color: AppColors.midGray, fontSize: 12.5),
             ),
           ] else ...[
@@ -852,14 +882,14 @@ class _HomeScreenState extends State<HomeScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  '${achieved.toStringAsFixed(0)} ج.م',
+                  '${formatMoney(achieved, 0)} ج.م',
                   style: const TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 15,
                   ),
                 ),
                 Text(
-                  'الهدف: ${target.toStringAsFixed(0)} ج.م',
+                  'الهدف: ${formatMoney(target, 0)} ج.م',
                   style: const TextStyle(
                     color: AppColors.midGray,
                     fontSize: 12,

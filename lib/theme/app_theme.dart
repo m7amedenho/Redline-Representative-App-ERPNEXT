@@ -10,13 +10,16 @@ class AppColors {
   static const Color black = Color(0xFF0D0D0D);
   static const Color white = Color(0xFFFFFFFF);
   static const Color lightGray = Color(0xFFF5F5F5);
-  static const Color midGray = Color(0xFF7A7A7A);
+  static const Color midGray = Color(0xFF666666);
   static const Color redline = Color(0xFFD62828);
   static Color accent = redline;
 
   /// Errors, refusals and money going out. Never the company colour.
   static const Color danger = Color(0xFFC62828);
   static const Color success = Color(0xFF1E7A3C);
+
+  /// Needs attention soon.
+  static const Color warning = Color(0xFFA85800);
 }
 
 class AppRadius {
@@ -96,7 +99,7 @@ class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: AppColors.midGray,
-          textStyle: GoogleFonts.ibmPlexSansArabic(fontWeight: FontWeight.w600),
+          textStyle: GoogleFonts.ibmPlexSansArabic(fontWeight: FontWeight.w700),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -137,7 +140,7 @@ class AppTheme {
         showUnselectedLabels: true,
         selectedLabelStyle: GoogleFonts.ibmPlexSansArabic(
           fontSize: 12,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
         ),
         unselectedLabelStyle: GoogleFonts.ibmPlexSansArabic(fontSize: 12),
         elevation: 8,

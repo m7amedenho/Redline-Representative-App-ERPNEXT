@@ -41,6 +41,7 @@ import 'screens/welcome_screen.dart';
 import 'local_db/app_database.dart';
 import 'services/auth_service.dart';
 import 'services/background_uploads.dart';
+import 'services/calendar_service.dart';
 import 'services/photo_uploads.dart';
 import 'services/site_settings.dart';
 import 'services/sync_engine.dart';
@@ -48,6 +49,7 @@ import 'services/notification_route_resolver.dart';
 import 'theme/app_theme.dart';
 import 'utils/attachment_draft.dart';
 import 'utils/companies.dart';
+import 'utils/form_draft.dart';
 import 'widgets/outage_notice.dart';
 import 'widgets/search_picker.dart';
 
@@ -70,6 +72,7 @@ Future<void> main() async {
   await BackgroundUploads.start();
   SyncEngine();
   SyncEngine.onQueued = () => unawaited(OutageNotice.show());
+  AuthService.beforeClear = CalendarService.forget;
   unawaited(_sweep());
   runApp(const RedErpApp());
 }
@@ -80,6 +83,7 @@ Future<void> _sweep() async {
     await PhotoUploads.sweep(
       AppDatabase.instance,
       await AttachmentDraft.folder(),
+      keep: await FormDraft.files(),
     );
   } catch (e) {
     debugPrint('Old attachments not removed: $e');
@@ -95,7 +99,13 @@ Future<void> openDocumentFromNotification(String doctype, String name) async {
     _router.go('/auth');
     return;
   }
-  _router.push(resolveNotificationRoute(doctype, name));
+  final route = resolveNotificationRoute(doctype, name);
+  // Already in front of the user.
+  if (_router.routerDelegate.currentConfiguration.isNotEmpty &&
+      _router.state.uri == Uri.parse(route)) {
+    return;
+  }
+  _router.push(route);
 }
 
 final _router = GoRouter(

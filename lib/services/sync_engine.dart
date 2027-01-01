@@ -14,12 +14,9 @@ import 'photo_uploads.dart';
 import 'sync_status_service.dart';
 
 class _ReplayResult {
-  const _ReplayResult(this.doctype, this.name, {this.attachTo});
+  const _ReplayResult(this.doctype, this.name);
   final String doctype;
   final String name;
-
-  /// Where the job's attachments belong, if not on [doctype]/[name].
-  final (String, String)? attachTo;
 }
 
 /// Uploads durable local jobs. Expense jobs use one atomic server operation
@@ -327,7 +324,7 @@ class SyncEngine {
     try {
       final payload = jsonDecode(job.payload) as Map<String, dynamic>;
       final result = await _replay(job, payload);
-      final (doctype, name) = result.attachTo ?? (result.doctype, result.name);
+      final _ReplayResult(:doctype, :name) = result;
       await _db.transaction(() async {
         await (_db.update(
           _db.syncJobs,
@@ -401,7 +398,7 @@ class SyncEngine {
         }
         if (!payload.containsKey('requestId')) {
           throw const ErpException(
-            'مصروف محفوظ بإصدار قديم: راجع عدم تسجيله بالسيرفر ثم أعد إدخاله بالإصدار الجديد.',
+            'مصروف محفوظ بإصدار قديم: راجع عدم تسجيله بالخادم ثم أعد إدخاله بالإصدار الجديد.',
             serverRejected: true,
           );
         }
@@ -409,14 +406,14 @@ class SyncEngine {
           '/api/method/red_app.mobile_expenses.record_expense',
           params: {'payload': jsonEncode(payload)},
         );
-        return _ReplayResult(
-          'Payment Entry',
-          result['payment_entry'] as String,
-          attachTo: switch (result['expense_claim']) {
-            final String claim => ('Expense Claim', claim),
-            _ => null,
-          },
-        );
+        // The expense itself: what the rep recorded and its files belong to.
+        return switch (result['expense_claim']) {
+          final String claim => _ReplayResult('Expense Claim', claim),
+          _ => _ReplayResult(
+            'Payment Entry',
+            result['payment_entry'] as String,
+          ),
+        };
       case 'genericApiCall':
         return _replayGenericApiCall(payload);
       default:

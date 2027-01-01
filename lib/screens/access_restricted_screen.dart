@@ -21,8 +21,7 @@ class AccessRestrictedScreen extends StatefulWidget {
   final String? message;
 
   @override
-  State<AccessRestrictedScreen> createState() =>
-      _AccessRestrictedScreenState();
+  State<AccessRestrictedScreen> createState() => _AccessRestrictedScreenState();
 }
 
 class _AccessRestrictedScreenState extends State<AccessRestrictedScreen> {
@@ -74,7 +73,7 @@ class _AccessRestrictedScreenState extends State<AccessRestrictedScreen> {
                   const SizedBox(height: 12),
                   Text(
                     widget.message ??
-                        'حسابك غير مصرح له باستخدام تطبيق الموبايل حاليًا.\n'
+                        'حسابك غير مصرح له باستخدام تطبيق الهاتف حاليًا.\n'
                             'تواصل مع الإدارة لتفعيل الدخول.',
                     style: const TextStyle(
                       fontSize: 14,

@@ -790,7 +790,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
     if (_selectedItem == null) {
       return const Center(
         child: Text(
-          'اختر صنف عشان تشوف حركته',
+          'اختر صنفًا لعرض حركته',
           style: TextStyle(color: AppColors.midGray),
         ),
       );

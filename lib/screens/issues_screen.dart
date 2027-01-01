@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/leave_guard.dart';
 import '../widgets/attachment_field.dart';
 import '../utils/attachment_draft.dart';
 import '../services/cache_service.dart';
@@ -68,6 +69,8 @@ class _IssuesScreenState extends State<IssuesScreen> {
     final created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      // Pulling it down would skip the question about unsaved text.
+      enableDrag: false,
       backgroundColor: AppColors.white,
       builder: (context) => const _CreateIssueSheet(),
     );
@@ -285,83 +288,97 @@ class _CreateIssueSheetState extends State<_CreateIssueSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          20,
-          20,
-          MediaQuery.viewInsetsOf(context).bottom + 20,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'تسجيل مذكرة',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _subject,
-                decoration: const InputDecoration(labelText: 'موضوع المذكرة *'),
-              ),
-              const SizedBox(height: 12),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(_customer?.label ?? 'اختر العميل (اختياري)'),
-                trailing: const Icon(Icons.search_rounded),
-                onTap: _pickCustomer,
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(_priority?.label ?? 'الأولوية'),
-                trailing: const Icon(Icons.expand_more_rounded),
-                onTap: () async {
-                  final value = await _pickLink(
-                    doctype: 'Issue Priority',
-                    title: 'اختر الأولوية',
-                  );
-                  if (value != null) setState(() => _priority = value);
-                },
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(_issueType?.label ?? 'نوع المذكرة'),
-                trailing: const Icon(Icons.expand_more_rounded),
-                onTap: () async {
-                  final value = await _pickLink(
-                    doctype: 'Issue Type',
-                    title: 'اختر نوع المذكرة',
-                  );
-                  if (value != null) setState(() => _issueType = value);
-                },
-              ),
-              TextField(
-                controller: _description,
-                minLines: 4,
-                maxLines: 8,
-                decoration: const InputDecoration(labelText: 'تفاصيل المذكرة'),
-              ),
-              AttachmentField(draft: _attachments),
-              if (_error != null) ...[
-                const SizedBox(height: 10),
-                Text(_error!, style: const TextStyle(color: AppColors.danger)),
+    return LeaveGuard(
+      hasUnsaved: () =>
+          !_submitting &&
+          (_subject.text.trim().isNotEmpty ||
+              _description.text.trim().isNotEmpty ||
+              _attachments.paths.isNotEmpty),
+      child: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            20,
+            20,
+            MediaQuery.viewInsetsOf(context).bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'تسجيل مذكرة',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _subject,
+                  decoration: const InputDecoration(
+                    labelText: 'موضوع المذكرة *',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(_customer?.label ?? 'اختر العميل (اختياري)'),
+                  trailing: const Icon(Icons.search_rounded),
+                  onTap: _pickCustomer,
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(_priority?.label ?? 'الأولوية'),
+                  trailing: const Icon(Icons.expand_more_rounded),
+                  onTap: () async {
+                    final value = await _pickLink(
+                      doctype: 'Issue Priority',
+                      title: 'اختر الأولوية',
+                    );
+                    if (value != null) setState(() => _priority = value);
+                  },
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(_issueType?.label ?? 'نوع المذكرة'),
+                  trailing: const Icon(Icons.expand_more_rounded),
+                  onTap: () async {
+                    final value = await _pickLink(
+                      doctype: 'Issue Type',
+                      title: 'اختر نوع المذكرة',
+                    );
+                    if (value != null) setState(() => _issueType = value);
+                  },
+                ),
+                TextField(
+                  controller: _description,
+                  minLines: 4,
+                  maxLines: 8,
+                  decoration: const InputDecoration(
+                    labelText: 'تفاصيل المذكرة',
+                  ),
+                ),
+                AttachmentField(draft: _attachments),
+                if (_error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _error!,
+                    style: const TextStyle(color: AppColors.danger),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _submitting ? null : _submit,
+                  icon: _submitting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.send_rounded),
+                  label: const Text('إرسال المذكرة'),
+                ),
               ],
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: _submitting ? null : _submit,
-                icon: _submitting
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.send_rounded),
-                label: const Text('إرسال المذكرة'),
-              ),
-            ],
+            ),
           ),
         ),
       ),
