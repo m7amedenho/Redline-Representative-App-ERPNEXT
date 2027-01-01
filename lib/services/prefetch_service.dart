@@ -4,19 +4,29 @@ import 'calendar_service.dart';
 import 'erp_service.dart';
 import 'site_settings.dart';
 import 'sync_status_service.dart';
+import '../screens/treasury_screen.dart'
+    show fetchTreasuries, fetchTreasuryBalances;
+import '../utils/activity_report.dart';
 import '../utils/companies.dart';
 import '../utils/staff_orders.dart';
 
 class PrefetchService {
   static bool _running = false;
 
+  /// Everything the app needs without a connection, read from the server as
+  /// soon as it answers. One part failing leaves the others to go on.
   static Future<void> warmCachesOnce() async {
     if (_running || !SyncStatusService().isOnline) return;
     _running = true;
     try {
       // First: the lists below are read and saved for this company.
-      await Companies.instance.refresh();
+      await _try(Companies.instance.refresh);
       await Future.wait([
+        // Company identity and print designs, for printing offline.
+        _try(SiteSettings.instance.refresh),
+        // ERPNext's visit types for offline visit logging.
+        _try(ErpService.visitTypes),
+        _try(warmTreasuryBalances),
         _warmCustomers(),
         _warmSalesOrders(),
         _warmSalesInvoices(),
@@ -24,16 +34,66 @@ class PrefetchService {
         _warmMasterCaches(),
         _warmDueInvoices(),
         _warmVehicles(),
-        // Company identity and print designs, for printing offline.
-        SiteSettings.instance.refresh(),
-        // Saves ERPNext's visit types for offline visit logging.
-        ErpService.visitTypes(),
       ]);
+      await _try(_warmReports);
       // Needs the customer list warmed above.
       await _warmCustomerBalances();
     } finally {
       _running = false;
     }
+  }
+
+  static Future<void> _try(Future<void> Function() part) async {
+    try {
+      await part();
+    } catch (_) {
+      // It is read again on the next round.
+    }
+  }
+
+  /// What each treasury holds, so an expense beyond it is refused even with
+  /// no connection.
+  static Future<void> warmTreasuryBalances() async => fetchTreasuryBalances([
+    for (final t in await fetchTreasuries(limit: 500)) t.name,
+  ]);
+
+  static DateTime? _reportsWarmedAt;
+  static int? _reportsOfSession;
+
+  /// The visit reports of the usual periods: the user's own, and the team's
+  /// for a manager.
+  static Future<void> _warmReports() async {
+    final epoch = AuthService.sessionEpoch;
+    final last = _reportsWarmedAt;
+    if (_reportsOfSession == epoch &&
+        last != null &&
+        DateTime.now().difference(last) < const Duration(minutes: 30)) {
+      return;
+    }
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final roles = await AuthService.currentUserRoles();
+    final manager = roles.any(
+      const {
+        'WF - Region Manager',
+        'Region Manager',
+        'WF - General Manager',
+        'System Manager',
+      }.contains,
+    );
+    for (final mine in [true, if (manager) false]) {
+      for (final from in {
+        today,
+        DateTime(today.year, today.month, today.day - 6),
+        DateTime(today.year, today.month),
+      }) {
+        if (epoch != AuthService.sessionEpoch) return;
+        await ActivityApi.saved(from: from, to: today, mine: mine);
+      }
+    }
+    await ActivityApi.savedDueVisits();
+    _reportsWarmedAt = DateTime.now();
+    _reportsOfSession = epoch;
   }
 
   static DateTime? _balancesWarmedAt;

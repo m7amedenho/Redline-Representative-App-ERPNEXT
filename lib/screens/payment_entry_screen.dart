@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -529,6 +530,9 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
         context.push(documentDetailRoute('Payment Entry', createdName));
         return false;
       }
+
+      // What was collected can be spent, even if the connection drops now.
+      if (treasury != null) unawaited(fetchTreasuryBalances([treasury.name]));
 
       if (!mounted) return true;
       setState(resetForm);

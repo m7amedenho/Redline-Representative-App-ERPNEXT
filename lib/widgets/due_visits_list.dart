@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../services/auth_service.dart';
 import '../services/cache_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/activity_report.dart';
@@ -35,12 +34,7 @@ class DueVisitsTabState extends State<DueVisitsTab>
 
   Future<void> reload() async {
     try {
-      final user = await AuthService.currentUserId();
-      final result = await CacheService.getListCached(
-        cacheDoctype: 'DueVisits',
-        cacheKey: '$user',
-        fetch: ActivityApi.dueVisits,
-      );
+      final result = await ActivityApi.savedDueVisits();
       if (!mounted) return;
       setState(() {
         _result = result;

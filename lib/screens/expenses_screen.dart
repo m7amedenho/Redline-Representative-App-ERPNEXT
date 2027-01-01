@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +15,8 @@ import '../services/sync_engine.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../utils/expense_input.dart';
+import '../utils/treasury_funds.dart';
+import '../widgets/low_balance_card.dart';
 import '../widgets/money_flight.dart';
 import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
@@ -344,7 +347,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   }
 
   Future<void> _pickTreasury() async {
-    final result = await pickTreasury(context);
+    final result = await pickTreasury(context, spending: true);
     if (result != null) setState(() => _treasury = result);
   }
 
@@ -365,15 +368,41 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       _treasury != null &&
       expenseNumber(_amountController.text) != null;
 
+  /// False, with the card that says so, when the treasury holds less than
+  /// [amount]. An unknown balance is left to the server.
+  Future<bool> _treasuryCovers(TreasuryInfo treasury, num amount) async {
+    final balance = await spendableBalance(treasury);
+    if (balance == null || fundsCover(balance, amount)) return true;
+    if (mounted) await _showLowBalance(treasury, amount, balance);
+    return false;
+  }
+
+  Future<void> _showLowBalance(
+    TreasuryInfo treasury,
+    num amount,
+    num? balance,
+  ) async {
+    final another = await showLowBalance(
+      context,
+      treasury: treasury.treasuryName,
+      amount: amount,
+      balance: balance,
+    );
+    if (another && mounted) await _pickTreasury();
+  }
+
   Future<bool> _queueExpense(
     SyncJobType type,
     Map<String, dynamic> payload,
   ) async {
+    final treasury = _treasury!;
+    final amount = payload['amount'] as num;
     setState(() {
       _submitting = true;
       _error = null;
     });
     try {
+      if (!await _treasuryCovers(treasury, amount)) return false;
       // A durable request key is generated once, before any network request.
       payload['requestId'] = List.generate(
         24,
@@ -393,6 +422,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       final messenger = ScaffoldMessenger.of(context);
       if (job?.status == SyncJobStatus.success.name) {
         _lastSubmitWasQueued = false;
+        // So that the next one, even offline, starts from what is left.
+        unawaited(fetchTreasuryBalances([treasury.name]));
         setState(_resetToStart);
         if (job case SyncJob(:final resultDoctype?, :final resultName?)) {
           context.push(documentDetailRoute(resultDoctype, resultName));
@@ -406,6 +437,11 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         await _attachments.takeBack(files);
         if (!mounted) return false;
         setState(() => _error = job?.lastError ?? 'رفض الخادم تسجيل المصروف.');
+        if (isLowBalance(job?.lastError)) {
+          // Nothing was recorded: the form is sent again once it is put right.
+          await engine.discard(job!);
+          if (mounted) await _showLowBalance(treasury, amount, null);
+        }
         return false;
       }
       _lastSubmitWasQueued = true;

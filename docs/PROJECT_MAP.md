@@ -112,3 +112,5 @@ Due reminders: lib/utils/due_reminders.dart holds the user's days and time, lib/
 Forms ask before Back drops what was typed: lib/widgets/leave_guard.dart. The invoice and order lists keep the latest 100 and look for the rest on the server: lib/utils/older_documents.dart. Amounts on screen: lib/utils/money.dart.
 
 Unfinished invoices and orders are kept while typed (lib/utils/form_draft.dart) and dropped once saved; the request key kept with them stops a second copy. Repeating the last one: lib/utils/last_document.dart. A notification tap opens once: lib/utils/notification_taps.dart.
+- An expense may not exceed its treasury: the app compares it with spendableBalance (the balance, live or last saved, with what waits in the queue) and shows LowBalanceCard; B/mobile_expenses.py refuse_overdraft is the authority, and its words «الرصيد لا يسمح» are what the app recognises. An unknown balance is left to the server.
+- The visits report has two tables in activity_report.dart: visitTable (every visit in full, per rep) and activityTable (visits, receipts and sales). The usual periods are saved by PrefetchService, the team's for managers.

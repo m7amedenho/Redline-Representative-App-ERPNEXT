@@ -2,17 +2,14 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:latlong2/latlong.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../utils/money.dart';
-import '../utils/companies.dart';
 import '../local_db/app_database.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/auth_service.dart';
-import '../services/cache_service.dart';
 import '../services/print_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/activity_report.dart';
@@ -86,23 +83,14 @@ class ActivityReportState extends State<ActivityReport>
   Future<void> reload() async {
     final request = ++_request;
     final range = _range;
-    final from = dayOf(range.start.toIso8601String());
-    final to = dayOf(range.end.toIso8601String());
     final rep = _rep;
     final waiting = widget.mine ? await _waitingVisits() : 0;
     try {
-      final user = await AuthService.currentUserId();
-      final result = await CacheService.getListCached(
-        cacheDoctype: 'ActivityReport',
-        cacheKey: Companies.key('$user|${widget.mine}|$rep|$from|$to'),
-        fetch: () async => [
-          await ActivityApi.report(
-            from: from,
-            to: to,
-            mine: widget.mine,
-            rep: rep,
-          ),
-        ],
+      final result = await ActivityApi.saved(
+        from: range.start,
+        to: range.end,
+        mine: widget.mine,
+        rep: rep,
       );
       if (!mounted || request != _request) return;
       setState(() {
@@ -166,27 +154,31 @@ class ActivityReportState extends State<ActivityReport>
     });
   }
 
-  Future<void> _export(ActivityData data, String format) async {
+  Future<void> _export(ActivityData data, ReportFile format) async {
     setState(() => _exporting = true);
     final from = data.json['from_date'], to = data.json['to_date'];
     final who = data.reps.length == 1
         ? data.reps.single['label']
         : 'كل المناديب';
-    final title = 'تقرير الزيارات والمبيعات - $who';
+    final title = '${format.title} - $who';
     final file = '$title $from - $to';
     try {
-      if (format == 'pdf') {
+      if (format.pdf) {
         final bytes = await PrintService.activity(
           title: title,
           start: '$from',
           end: '$to',
           data: data,
+          visitsOnly: format.visitsOnly,
         );
         await Printing.sharePdf(bytes: bytes, filename: '$file.pdf');
       } else {
         final dir = await getTemporaryDirectory();
         final csv = File('${dir.path}/$file.csv');
-        await csv.writeAsString(activityCsv(data), flush: true);
+        await csv.writeAsString(
+          format.visitsOnly ? visitCsv(data) : activityCsv(data),
+          flush: true,
+        );
         await SharePlus.instance.share(
           ShareParams(
             files: [XFile(csv.path, mimeType: 'text/csv')],
@@ -274,6 +266,21 @@ class ActivityReportState extends State<ActivityReport>
   }
 }
 
+/// What can be taken out of the report, and in which form.
+enum ReportFile {
+  visitsPdf('تفاصيل الزيارات (PDF)', pdf: true, visitsOnly: true),
+  visitsCsv('تفاصيل الزيارات (Excel)', pdf: false, visitsOnly: true),
+  allPdf('الحركة الكاملة (PDF)', pdf: true, visitsOnly: false),
+  allCsv('الحركة الكاملة (Excel)', pdf: false, visitsOnly: false);
+
+  const ReportFile(this.label, {required this.pdf, required this.visitsOnly});
+  final String label;
+  final bool pdf, visitsOnly;
+
+  String get title =>
+      visitsOnly ? 'تقرير الزيارات التفصيلي' : 'تقرير الزيارات والمبيعات';
+}
+
 enum _Section { visits, collections, sales, reps }
 
 /// The loaded report itself.
@@ -290,7 +297,7 @@ class ActivityView extends StatefulWidget {
   final ActivityData data;
   final String? rep;
   final void Function(String? rep)? onRep;
-  final void Function(String format)? onExport;
+  final void Function(ReportFile format)? onExport;
   final bool showTiles;
 
   @override
@@ -354,14 +361,14 @@ class _ActivityViewState extends State<ActivityView> {
                       onChanged: widget.onRep,
                     ),
             ),
-            PopupMenuButton<String>(
+            PopupMenuButton<ReportFile>(
               tooltip: 'إخراج التقرير',
               enabled: widget.onExport != null,
               icon: const Icon(Icons.ios_share_rounded),
               onSelected: widget.onExport,
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'pdf', child: Text('تقرير PDF')),
-                PopupMenuItem(value: 'csv', child: Text('تقرير Excel (CSV)')),
+              itemBuilder: (_) => [
+                for (final f in ReportFile.values)
+                  PopupMenuItem(value: f, child: Text(f.label)),
               ],
             ),
           ],
@@ -584,7 +591,7 @@ class _ActivityViewState extends State<ActivityView> {
         );
       }
       final cards = <Widget>[];
-      for (final (i, v) in own.indexed) {
+      for (final v in own) {
         if (_type != null && v['visit_type'] != _type) continue;
         cards.add(
           _card(
@@ -601,7 +608,9 @@ class _ActivityViewState extends State<ActivityView> {
             lines: [
               '${data.oneDay ? '' : '${dayOf(v['visit_datetime'])}  '}'
                   '${timeOf(v['visit_datetime'])} · ${v['visit_type']}',
-              if (i > 0) _from(own[i - 1], v),
+              joinDetails([v['territory'], v['phone']]),
+              if (data.before[v['name']] case final last?) _from(last, v),
+              for (final r in data.receiptsOf(v)) 'تحصيل: ${receiptLabel(r)}',
               '${v['notes'] ?? ''}',
             ],
             onTap: () => _openVisit(context, v),
@@ -617,13 +626,9 @@ class _ActivityViewState extends State<ActivityView> {
 
   /// Where the rep came from: the stop before, on the same day.
   String _from(Map<String, dynamic> before, Map<String, dynamic> visit) {
-    if (dayOf(before['visit_datetime']) != dayOf(visit['visit_datetime'])) {
-      return '';
-    }
-    final a = pointOf(before), b = pointOf(visit);
     final from = 'قادم من: ${customerOf(before)}';
-    if (a == null || b == null) return from;
-    final km = const Distance()(a, b) / 1000;
+    final km = data.kmFromLast(visit);
+    if (km == null) return from;
     return '$from (حوالي ${km.toStringAsFixed(1)} كم خط مستقيم)';
   }
 

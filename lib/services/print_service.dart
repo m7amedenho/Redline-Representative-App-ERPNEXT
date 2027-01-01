@@ -265,26 +265,29 @@ class PrintService {
     ),
   );
 
-  /// Visits, receipts and sales of a period; made in the app only.
+  /// The visits of a period in full or, without [visitsOnly], everything
+  /// done in it; made in the app only.
   static Future<Uint8List> activity({
     required String title,
     required String start,
     required String end,
     required ActivityData data,
+    bool visitsOnly = false,
   }) {
-    final rows = activityTable(data);
+    final columns = visitsOnly ? visitColumns : activityColumns;
+    final rows = visitsOnly ? visitTable(data) : activityTable(data);
     return _table(
       reportName: title,
-      columns: [
-        for (final c in activityColumns.entries) _column(c.key, c.value),
-      ],
+      columns: [for (final c in columns.entries) _column(c.key, c.value)],
       rows: rows,
       filters: {'from_date': start, 'to_date': end},
       neutral: () => PdfBuilderService.buildTablePdf(
         title: title,
         periodLabel: '$start — $end',
-        columns: activityColumns,
-        widths: const [2, 1.6, 1, 2.2, 2.6, 4, 1.6],
+        columns: columns,
+        widths: visitsOnly
+            ? const [1.9, 2.3, 2.3, 1.4, 1.3, 2, 2.3, 3.4]
+            : const [2, 1.6, 1, 2.2, 2.6, 4, 1.6],
         rows: rows,
       ),
     );

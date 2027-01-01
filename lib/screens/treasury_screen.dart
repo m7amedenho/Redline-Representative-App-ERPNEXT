@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../services/erp_service.dart';
+import '../services/sync_status_service.dart';
+import '../utils/treasury_funds.dart';
 import '../theme/app_theme.dart';
 import '../widgets/loading_indicator.dart';
 import '../widgets/search_picker.dart';
@@ -77,9 +79,18 @@ Future<List<TreasuryInfo>> fetchTreasuries({int limit = 50}) async {
 /// without an explicit `mode_of_payment`/`paid_to` override in that case —
 /// this is a convenience layered on top of the plain Payment Entry flow,
 /// not something every one of this app's DocTypes strictly requires).
-Future<TreasuryInfo?> pickTreasury(BuildContext context) async {
-  final treasuries = await fetchTreasuries();
+///
+/// [spending] shows what each one held last, the funded ones first.
+Future<TreasuryInfo?> pickTreasury(
+  BuildContext context, {
+  bool spending = false,
+}) async {
+  var treasuries = await fetchTreasuries();
   if (treasuries.isEmpty) return null;
+  final balances = spending
+      ? await savedTreasuryBalances([for (final t in treasuries) t.name])
+      : const <String, num>{};
+  if (spending) treasuries = fundedTreasuriesFirst(treasuries, balances);
   if (!context.mounted) return null;
 
   final byName = {for (final t in treasuries) t.name: t};
@@ -94,6 +105,8 @@ Future<TreasuryInfo?> pickTreasury(BuildContext context) async {
                 name: t.name,
                 label: t.treasuryName,
                 subtitle: [
+                  if (balances[t.name] case final balance?)
+                    'الرصيد ${formatMoney(balance, 2)}',
                   if (t.modeOfPayment != null) t.modeOfPayment!,
                   if (t.currency != null) t.currency!,
                 ].join(' · '),
@@ -110,9 +123,11 @@ Future<TreasuryInfo?> pickTreasury(BuildContext context) async {
 /// skips a name the caller lacks permission for, or the whole map if the
 /// call fails entirely — a missing balance is shown as "—" by callers, not
 /// as zero, so it's never mistaken for a genuine zero balance).
+///
+/// Each balance is saved under its own treasury, so whichever treasuries are
+/// asked for with no connection get the last one known.
 Future<Map<String, num>> fetchTreasuryBalances(List<String> names) async {
   if (names.isEmpty) return {};
-  final key = ([...names]..sort()).join('|');
   try {
     final result = await ErpService.callMethod(
       '/api/method/red_app.red_app.doctype.treasury.treasury.get_treasury_balances',
@@ -122,21 +137,45 @@ Future<Map<String, num>> fetchTreasuryBalances(List<String> names) async {
       (key, value) => MapEntry(key, (value as num?) ?? 0),
     );
     try {
-      await CacheService.put('TreasuryBalances', key, [balances]);
+      for (final entry in balances.entries) {
+        await CacheService.put('TreasuryBalance', entry.key, [
+          {'balance': entry.value},
+        ]);
+      }
     } catch (_) {}
     return balances;
   } catch (_) {
-    // Server unreachable: show the last balances saved on this device.
-    try {
-      final cached = await CacheService.read('TreasuryBalances', key);
-      if (cached != null && cached.rows.isNotEmpty) {
-        return cached.rows.first.map(
-          (key, value) => MapEntry(key, (value as num?) ?? 0),
-        );
-      }
-    } catch (_) {}
-    return {};
+    return savedTreasuryBalances(names);
   }
+}
+
+/// The last balances this phone was told, for those it knows.
+Future<Map<String, num>> savedTreasuryBalances(List<String> names) async {
+  final balances = <String, num>{};
+  try {
+    for (final name in names) {
+      final saved = await CacheService.read('TreasuryBalance', name);
+      final balance = saved?.rows.firstOrNull?['balance'];
+      if (balance is num) balances[name] = balance;
+    }
+  } catch (_) {}
+  return balances;
+}
+
+/// What can be spent from [treasury] now: its balance with what still waits
+/// on this phone. Null when the balance is not known; the server decides then.
+Future<num?> spendableBalance(TreasuryInfo treasury) async {
+  final names = [treasury.name];
+  final balances = SyncStatusService().isOnline
+      ? await fetchTreasuryBalances(names).timeout(
+          const Duration(seconds: 8),
+          onTimeout: () => savedTreasuryBalances(names),
+        )
+      : await savedTreasuryBalances(names);
+  final balance = balances[treasury.name];
+  final account = treasury.account;
+  if (balance == null || account == null) return balance;
+  return balance + await waitingFundsNow(account);
 }
 
 /// Treasuries holding money first, the largest balance leading. The rest

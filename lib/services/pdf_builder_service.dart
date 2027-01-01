@@ -360,7 +360,18 @@ class PdfBuilderService {
               ),
               for (final row in rows)
                 pw.TableRow(
-                  children: [for (final k in keys) _cell(row[k] ?? '', cell)],
+                  decoration: row.containsKey('row_kind')
+                      ? const pw.BoxDecoration(color: PdfColors.grey200)
+                      : null,
+                  children: [
+                    for (final k in keys)
+                      _cell(
+                        row[k] ?? '',
+                        row.containsKey('row_kind')
+                            ? cell.copyWith(font: bold)
+                            : cell,
+                      ),
+                  ],
                 ),
             ],
           ),

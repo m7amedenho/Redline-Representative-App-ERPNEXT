@@ -25,13 +25,6 @@ Color repColor(ActivityData data, Object? rep) {
   return _repColors[(i < 0 ? 0 : i) % _repColors.length];
 }
 
-LatLng? pointOf(Map<String, dynamic> visit) {
-  final point = visit['point'];
-  return point is List && point.length == 2
-      ? LatLng((point[0] as num).toDouble(), (point[1] as num).toDouble())
-      : null;
-}
-
 /// Streets or satellite pictures: one choice for every map, kept on the phone.
 class MapStyle {
   static const _store = RealSecureStore();

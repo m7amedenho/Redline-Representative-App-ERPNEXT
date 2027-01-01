@@ -97,7 +97,9 @@ def report(from_date, to_date, sales_person=None, mine=0):
 
     visits = frappe.db.sql("""select v.name, v.sales_person, v.owner, coalesce(v.customer,'') customer,
             coalesce(c.customer_name, v.customer_name) customer_name, v.territory, v.visit_type,
-            v.visit_datetime, v.notes, v.receipt_number, v.reference_doctype, v.reference_name, v.location
+            v.visit_datetime, v.notes, v.receipt_number, v.reference_doctype, v.reference_name, v.location,
+            coalesce(nullif(c.`custom_رقم_الهاتف`,''), nullif(c.mobile_no,''), c.`custom_رقم_الهاتف_اخر`) phone,
+            c.`custom_العنوان` address
         from `tabCustomer Visit` v left join tabCustomer c on c.name=v.customer
         where v.docstatus<2
         and (v.sales_person in %(reps)s or (coalesce(v.sales_person,'')='' and v.owner in %(owners)s))

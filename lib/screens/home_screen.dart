@@ -143,6 +143,8 @@ class _HomeScreenState extends State<HomeScreen> {
     // connection paints instantly instead of waiting on a live call.
     _online = SyncStatusService().isOnline;
     SyncStatusService().addListener(_onNetworkChange);
+    // Created here, or it would only start listening when disposed.
+    _lifecycle;
     unawaited(
       Companies.instance.load().whenComplete(PrefetchService.warmCachesOnce),
     );
@@ -162,11 +164,23 @@ class _HomeScreenState extends State<HomeScreen> {
       StaffOrders.changed.value++;
     }
     _online = online;
+    // Something saved on the phone has been sent: the balances changed.
+    final waiting = SyncStatusService().pendingCount;
+    if (waiting < _waiting) unawaited(_loadTreasuries());
+    _waiting = waiting;
   }
+
+  int _waiting = 0;
+
+  // The ten-minute timer sleeps with the phone.
+  late final _lifecycle = AppLifecycleListener(
+    onResume: () => unawaited(PrefetchService.warmCachesOnce()),
+  );
 
   @override
   void dispose() {
     _refresh.cancel();
+    _lifecycle.dispose();
     SyncStatusService().removeListener(_onNetworkChange);
     super.dispose();
   }

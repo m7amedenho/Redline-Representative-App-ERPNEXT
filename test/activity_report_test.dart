@@ -118,6 +118,45 @@ void main() {
     expect(rows[6]['time'], '');
   });
 
+  test('detailed visits: each under its rep, with what was collected', () {
+    final data = _data();
+    data.visits.first.addAll({
+      'phone': '0100',
+      'address': 'شارع 1',
+      'receipt_number': '77',
+      'notes': 'طلب عينات',
+    });
+    final rows = visitTable(data);
+    expect(rows.map((r) => r['who']), [
+      'مندوب A',
+      'عميل 1',
+      'عميل 2',
+      'مندوب B',
+      'عميل 1',
+    ]);
+    expect(rows[0][summaryKey], isNotNull);
+    expect(rows[1]['when'], 'الأحد 20-12-2026 09:00');
+    expect(rows[1]['contact'], '0100 · شارع 1');
+    expect(rows[1]['receipt'], '150.00 · نقدي · إيصال 77');
+    expect(rows[1]['remark'], 'طلب عينات');
+    expect(rows[2]['route'], 'الزيارة 2 · 11.1 كم عن السابقة');
+    // Another rep's visit to the same customer that day collected nothing.
+    expect(rows[4]['receipt'], '');
+    for (final row in rows) {
+      expect(row.keys.toSet()..remove(summaryKey), visitColumns.keys.toSet());
+    }
+  });
+
+  test('a receipt the visit points to wins over the paper number', () {
+    final data = _data();
+    data.visits.first.addAll({
+      'reference_doctype': 'Payment Entry',
+      'reference_name': 'PE-1',
+    });
+    expect(data.receiptsOf(data.visits.first).single['name'], 'PE-1');
+    expect(data.receiptsOf(data.visits.last), isEmpty);
+  });
+
   test('csv opens in Excel and escapes quotes', () {
     final csv = activityCsv(_data());
     expect(csv.startsWith('\uFEFF'), isTrue);
@@ -130,7 +169,8 @@ void main() {
   });
 
   testWidgets('manager sees all reps, can pick one and export', (tester) async {
-    String? picked, format;
+    String? picked;
+    ReportFile? format;
     await _pump(
       tester,
       SingleChildScrollView(
@@ -151,9 +191,9 @@ void main() {
     expect(picked, 'B');
     await tester.tap(find.byIcon(Icons.ios_share_rounded));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('تقرير PDF'));
+    await tester.tap(find.text('تفاصيل الزيارات (PDF)'));
     await tester.pumpAndSettle();
-    expect(format, 'pdf');
+    expect(format, ReportFile.visitsPdf);
   });
 
   testWidgets('a rep has no rep picker', (tester) async {
