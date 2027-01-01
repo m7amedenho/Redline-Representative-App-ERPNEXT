@@ -61,7 +61,7 @@ class DueReminders {
   /// 9:00 صباحًا
   String get timeLabel => clockLabel(hour, minute);
 
-  String get label => '${days.map(dayLabel).join('، ')} — $timeLabel';
+  String get label => '${days.map(dayLabel).join('، ')} | $timeLabel';
 
   static String dayLabel(int days) => switch (days) {
     0 => 'يوم الاستحقاق',

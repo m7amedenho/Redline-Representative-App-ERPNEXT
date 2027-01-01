@@ -187,7 +187,7 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('تعذر تحديد مناطقك — تحقق من الاتصال بالإنترنت'),
+          content: Text('تعذر تحديد مناطقك - تحقق من الاتصال بالإنترنت'),
         ),
       );
       return;
@@ -336,7 +336,7 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
         Navigator.of(context).pop(true);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('لا يوجد اتصال — تم حفظ الزيارة وستُرسل تلقائيًا'),
+            content: Text('لا يوجد اتصال - تم حفظ الزيارة وستُرسل تلقائيًا'),
           ),
         );
         return true;
@@ -372,7 +372,7 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
         Navigator.of(context).pop(true);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('تعذر الاتصال — تم حفظ الزيارة وستُرسل تلقائيًا'),
+            content: Text('تعذر الاتصال - تم حفظ الزيارة وستُرسل تلقائيًا'),
           ),
         );
         return true;

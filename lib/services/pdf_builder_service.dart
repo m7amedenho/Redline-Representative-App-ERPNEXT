@@ -208,7 +208,7 @@ class PdfBuilderService {
           children: [
             ..._identityHeader(regularFont, boldFont),
             pw.Text(
-              'كشف حساب — $customerLabel',
+              'كشف حساب - $customerLabel',
               style: pw.TextStyle(font: boldFont, fontSize: 16),
             ),
             if (periodLabel != null)
@@ -285,10 +285,10 @@ class PdfBuilderService {
                 return pw.TableRow(
                   children: [
                     _cell(_fmt(balance), cellStyle, pad: 6),
-                    _cell(credit > 0 ? _fmt(credit) : '—', cellStyle, pad: 6),
-                    _cell(debit > 0 ? _fmt(debit) : '—', cellStyle, pad: 6),
+                    _cell(credit > 0 ? _fmt(credit) : '-', cellStyle, pad: 6),
+                    _cell(debit > 0 ? _fmt(debit) : '-', cellStyle, pad: 6),
                     _cell(
-                      voucherType.isEmpty ? '—' : '$voucherType $voucherNo',
+                      voucherType.isEmpty ? '-' : '$voucherType $voucherNo',
                       cellStyle,
                       pad: 6,
                     ),
@@ -473,7 +473,7 @@ class PdfBuilderService {
                 (r) => pw.TableRow(
                   children: [
                     _cell(
-                      (r.note == null || r.note!.isEmpty) ? '—' : r.note!,
+                      (r.note == null || r.note!.isEmpty) ? '-' : r.note!,
                       cellStyle,
                       pad: 6,
                     ),
@@ -521,7 +521,7 @@ class PdfBuilderService {
           children: [
             ..._identityHeader(regularFont, boldFont),
             pw.Text(
-              'كشف حركة المخزن — $warehouseLabel',
+              'كشف حركة المخزن - $warehouseLabel',
               style: pw.TextStyle(font: boldFont, fontSize: 16),
             ),
             pw.SizedBox(height: 6),
@@ -687,7 +687,7 @@ class PdfBuilderService {
           ],
         ),
         ...rows.map((item) {
-          final baseName = (item['item_name'] ?? item['item_code'] ?? '—')
+          final baseName = (item['item_name'] ?? item['item_code'] ?? '-')
               .toString();
           final tracking = <String>[
             if ((item['batch_details']?.toString().trim().isNotEmpty ?? false))
@@ -794,7 +794,7 @@ class PdfBuilderService {
   }
 
   static String _fmt(dynamic value) {
-    if (value == null) return '—';
+    if (value == null) return '-';
     if (value is num) return value.toStringAsFixed(2);
     return value.toString();
   }

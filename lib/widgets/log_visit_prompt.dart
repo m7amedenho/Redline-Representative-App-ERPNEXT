@@ -151,7 +151,7 @@ Future<void> promptLogVisit(
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('تعذر الاتصال — تم حفظ الزيارة وستُرسل تلقائيًا'),
+            content: Text('تعذر الاتصال - تم حفظ الزيارة وستُرسل تلقائيًا'),
           ),
         );
       }

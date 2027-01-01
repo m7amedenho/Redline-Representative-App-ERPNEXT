@@ -26,7 +26,7 @@ class SwipeToConfirmButton extends StatefulWidget {
     required this.onConfirmed,
     this.confirmedLabel = 'تم التأكيد',
     this.failedLabel = 'حدث خطأ، حاول مرة أخرى',
-    this.queuedLabel = 'محفوظ محليًا — سيُرسل عند توفر الاتصال',
+    this.queuedLabel = 'محفوظ محليًا - سيُرسل عند توفر الاتصال',
     this.wasQueued,
     this.height = 64,
     this.autoResetAfter,

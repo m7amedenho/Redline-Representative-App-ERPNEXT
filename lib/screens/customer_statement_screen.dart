@@ -194,7 +194,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
     return Scaffold(
       backgroundColor: AppColors.lightGray,
       appBar: AppBar(
-        title: Text('كشف حساب — ${widget.customerLabel}'),
+        title: Text('كشف حساب - ${widget.customerLabel}'),
         actions: [
           if (!_loading && _error == null)
             IconButton(
@@ -409,7 +409,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
           const Divider(height: 1),
           const SizedBox(height: 8),
           ...items.whereType<Map>().map((item) {
-            final name = (item['item_name'] ?? item['item_code'] ?? '—')
+            final name = (item['item_name'] ?? item['item_code'] ?? '-')
                 .toString();
             final qty = item['qty'];
             final rate = item['rate'];
@@ -429,7 +429,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
                   Text(
                     qty != null && rate != null
                         ? '$qty × $rate = ${amount ?? ''}'
-                        : (amount?.toString() ?? '—'),
+                        : (amount?.toString() ?? '-'),
                     style: const TextStyle(
                       color: AppColors.midGray,
                       fontSize: 11.5,

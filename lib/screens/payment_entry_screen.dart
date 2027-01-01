@@ -109,7 +109,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('تعذر تحديد مناطقك — تحقق من الاتصال بالإنترنت'),
+          content: Text('تعذر تحديد مناطقك - تحقق من الاتصال بالإنترنت'),
         ),
       );
       return;
@@ -482,7 +482,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
         setState(resetForm);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('لا يوجد اتصال — تم حفظ التحصيل وسيُرسل تلقائيًا'),
+            content: Text('لا يوجد اتصال - تم حفظ التحصيل وسيُرسل تلقائيًا'),
           ),
         );
         if (submittedCustomer != null) {
@@ -578,7 +578,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
         });
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('تعذر الاتصال — تم حفظ التحصيل وسيُرسل تلقائيًا'),
+            content: Text('تعذر الاتصال - تم حفظ التحصيل وسيُرسل تلقائيًا'),
           ),
         );
         if (submittedCustomer != null) {
@@ -842,7 +842,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                           ),
                           child: const Center(
                             child: Text(
-                              'لا توجد مستحقات — يُسجَّل المبلغ دفعة مقدمة',
+                              'لا توجد مستحقات - يُسجَّل المبلغ دفعة مقدمة',
                               style: TextStyle(color: AppColors.midGray),
                             ),
                           ),
@@ -887,7 +887,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                                     Expanded(
                                       child: Text(
                                         invoice.paymentTerm != null
-                                            ? '${invoice.voucherNo} — ${invoice.paymentTerm}'
+                                            ? '${invoice.voucherNo} | ${invoice.paymentTerm}'
                                             : invoice.voucherNo,
                                         style: const TextStyle(
                                           fontWeight: FontWeight.w700,
@@ -920,7 +920,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                                 ),
                                 subtitle: Text(
                                   'المستحق: ${invoice.outstandingAmount}'
-                                  '${invoice.dueDate != null ? ' — الاستحقاق: ${invoice.dueDate}' : ''}'
+                                  '${invoice.dueDate != null ? ' | الاستحقاق: ${invoice.dueDate}' : ''}'
                                   '${allocated != null ? '\nالمخصوم: ${formatMoney(allocated)}' : ''}',
                                   style: const TextStyle(
                                     color: AppColors.midGray,

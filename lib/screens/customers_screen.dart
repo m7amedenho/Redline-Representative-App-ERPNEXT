@@ -81,7 +81,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'تعذر تحديد مناطقك — تحقق من الاتصال بالإنترنت وحاول مرة أخرى';
+        _error = 'تعذر تحديد مناطقك - تحقق من الاتصال بالإنترنت وحاول مرة أخرى';
       });
       return;
     }

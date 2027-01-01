@@ -91,7 +91,7 @@ class _VehicleState extends State<_Vehicle> {
               leading: const Icon(Icons.directions_car),
               title: Text(v['license_plate'] ?? name),
               subtitle: Text(
-                "${v['make'] ?? ''} • ${v['model'] ?? ''}\nالعداد ${v['last_odometer'] ?? '—'} كم • الوقود ${v['fuel_type'] ?? '—'}",
+                "${v['make'] ?? ''} • ${v['model'] ?? ''}\nالعداد ${v['last_odometer'] ?? '-'} كم • الوقود ${v['fuel_type'] ?? '-'}",
               ),
             ),
             FilledButton.icon(

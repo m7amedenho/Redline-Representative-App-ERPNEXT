@@ -26,10 +26,10 @@ class LedgerTile extends StatelessWidget {
     final credit = (entry['credit'] as num?) ?? 0;
     final isIn = debit > 0;
     final color = isIn ? AppColors.success : AppColors.danger;
-    final voucher = '${entry['voucher_no'] ?? '—'}';
+    final voucher = '${entry['voucher_no'] ?? '-'}';
     final party = info?['party_name'] as String?;
     final fallback = '${entry['remarks'] ?? entry['against'] ?? ''}'.trim();
-    final kind = '${info?['kind'] ?? entry['voucher_type'] ?? '—'}';
+    final kind = '${info?['kind'] ?? entry['voucher_type'] ?? '-'}';
     final lines = [
       if (party != null) ['${info!['party_label']}', party],
       if (info?['party'] != null && info!['party'] != party)
@@ -73,7 +73,7 @@ class LedgerTile extends StatelessWidget {
             style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
           ),
           subtitle: Text(
-            '$kind · ${entry['posting_date'] ?? '—'}',
+            '$kind · ${entry['posting_date'] ?? '-'}',
             style: gray,
           ),
           trailing: Column(

@@ -19,7 +19,7 @@ class RowSyncIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     return Tooltip(
       message: fromCache
-          ? 'بيانات محفوظة — غير محدّثة الآن'
+          ? 'بيانات محفوظة - غير محدّثة الآن'
           : 'محدّثة الآن من الخادم',
       child: Icon(
         fromCache ? Icons.cloud_queue_rounded : Icons.cloud_done_rounded,

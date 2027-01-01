@@ -135,7 +135,7 @@ class TeamTreasuriesList extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
-              'من غير اتصال — آخر تحديث محفوظ: ${savedAt!.toString().substring(0, 16)}',
+              'دون اتصال | آخر تحديث محفوظ: ${savedAt!.toString().substring(0, 16)}',
               style: const TextStyle(color: AppColors.midGray, fontSize: 12),
             ),
           ),

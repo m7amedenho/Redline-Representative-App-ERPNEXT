@@ -38,7 +38,7 @@ class ExpenseRow {
 
   /// From an `Expense Claim` list row (fields requested by the screen).
   factory ExpenseRow.fromClaim(Map<String, dynamic> row) {
-    final type = (row['expense_type'] as String?) ?? '—';
+    final type = (row['expense_type'] as String?) ?? '-';
     final log = row['vehicle_log'] as String?;
     final docstatus = row['docstatus'];
     return ExpenseRow(
@@ -62,7 +62,7 @@ class ExpenseRow {
 
   /// From a queued (offline) expense job payload.
   factory ExpenseRow.fromQueued(Map<String, dynamic> payload, String status) {
-    final type = (payload['expenseType'] as String?) ?? '—';
+    final type = (payload['expenseType'] as String?) ?? '-';
     final plate = payload['licensePlate'] as String?;
     return ExpenseRow(
       date: (payload['expenseDate'] as String?) ?? '',

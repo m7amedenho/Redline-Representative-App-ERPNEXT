@@ -27,7 +27,7 @@ class LedgerPeriod {
   final entries = <Map<String, dynamic>>[];
   bool more = false;
   bool busy = false;
-  String get label => '${dayKey(start)} — ${dayKey(end)}';
+  String get label => '${dayKey(start)} - ${dayKey(end)}';
 
   Future<void> load({bool next = false}) async {
     if (busy) return;

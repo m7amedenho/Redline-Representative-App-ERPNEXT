@@ -84,7 +84,7 @@ def plan(doc):
     else:
         what, detail, lines = _sent(doc)
     date = doc.get("posting_date") or doc.get("transaction_date") or doc.creation
-    body = " — ".join(p for p in (*lines, f"التاريخ: {formatdate(date, 'dd-MM-yyyy')}", doc.name) if p)
+    body = " | ".join(p for p in (*lines, f"التاريخ: {formatdate(date, 'dd-MM-yyyy')}", doc.name) if p)
     office = [u for u in frappe.get_all("Has Role", {"parenttype": "User", "role": ["in", ABOVE]}, pluck="parent")
               if _user_in_company(u, doc.get("company"))]
     actors = _actors(doc, doc.get("workflow_state")) if doc.doctype in SENT else set()

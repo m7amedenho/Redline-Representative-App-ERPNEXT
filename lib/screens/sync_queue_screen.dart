@@ -258,7 +258,7 @@ class _SyncQueueScreenState extends State<SyncQueueScreen> {
             if (jobs.isEmpty) {
               return const Center(
                 child: Text(
-                  'لا توجد عمليات معلّقة — أُرسل كل شيء',
+                  'لا توجد عمليات معلّقة - أُرسل كل شيء',
                   style: TextStyle(color: AppColors.midGray),
                 ),
               );

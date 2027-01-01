@@ -245,7 +245,7 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('تم: $succeeded — تجاهل: $skipped — فشل: $failed'),
+        content: Text('تم: $succeeded | تجاهل: $skipped | فشل: $failed'),
       ),
     );
     final state = _selectedState;

@@ -449,7 +449,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('تعذر تحديد مناطقك — تحقق من الاتصال بالإنترنت'),
+          content: Text('تعذر تحديد مناطقك - تحقق من الاتصال بالإنترنت'),
         ),
       );
       return;
@@ -741,7 +741,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                 const SizedBox(height: 2),
                 Text(
                   _advanceCachedAt != null
-                      ? 'آخر تحديث محفوظ: $_advanceCachedAt — ستختار قبل الحفظ خصمها أو الإبقاء عليها'
+                      ? 'آخر تحديث محفوظ: $_advanceCachedAt | ستختار قبل الحفظ خصمها أو الإبقاء عليها'
                       : 'ستختار قبل حفظ الفاتورة خصمها أو الإبقاء عليها',
                   style: const TextStyle(
                     color: AppColors.midGray,
@@ -886,7 +886,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(
-                  'اختر رقم اللوط — ${line.itemName}',
+                  'اختر رقم اللوط - ${line.itemName}',
                   style: const TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 15,
@@ -900,7 +900,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                     Icons.inventory_2_outlined,
                     color: AppColors.accent,
                   ),
-                  title: Text(b['batch_no'] as String? ?? '—'),
+                  title: Text(b['batch_no'] as String? ?? '-'),
                   subtitle: Text(
                     'الكمية المتاحة: ${formatQuantity(((b['qty'] as num?) ?? 0).toDouble())}'
                     '${expiry != null ? ' • صلاحية حتى $expiry' : ''}',
@@ -1514,7 +1514,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       }
       if (permission == LocationPermission.deniedForever) {
         _locationStatus =
-            'صلاحية الموقع مرفوضة نهائيًا — فعّلها من إعدادات التطبيق بالجهاز';
+            'صلاحية الموقع مرفوضة نهائيًا - فعّلها من إعدادات التطبيق بالجهاز';
         _locationFix = Geolocator.openAppSettings;
         return null;
       }
@@ -1617,7 +1617,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
           return PickedRecord(
             name: d['name'] as String,
             label:
-                '${d['name']} — ${(d['customer_name'] as String?) ?? (d['customer'] as String?) ?? ''}',
+                '${d['name']} | ${(d['customer_name'] as String?) ?? (d['customer'] as String?) ?? ''}',
             subtitle: remaining != null
                 ? (isOrder
                       ? 'المتبقي للفوترة: ${formatMoney(remaining)}'
@@ -1840,7 +1840,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
           if (!mounted) return true;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('لا يوجد اتصال — سيُحفظ التعديل تلقائيًا'),
+              content: Text('لا يوجد اتصال - سيُحفظ التعديل تلقائيًا'),
             ),
           );
           Navigator.of(context).pop();
@@ -1871,7 +1871,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         setState(_resetInvoiceForm);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('لا يوجد اتصال — تم الحفظ وستُرسل الفاتورة تلقائيًا'),
+            content: Text('لا يوجد اتصال - تم الحفظ وستُرسل الفاتورة تلقائيًا'),
           ),
         );
         return true;
@@ -1932,7 +1932,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
           if (!mounted) return true;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('تعذر الاتصال — سيُحفظ التعديل تلقائيًا'),
+              content: Text('تعذر الاتصال - سيُحفظ التعديل تلقائيًا'),
             ),
           );
           Navigator.of(context).pop();
@@ -1954,7 +1954,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         setState(_resetInvoiceForm);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('تعذر الاتصال — تم الحفظ وستُرسل الفاتورة تلقائيًا'),
+            content: Text('تعذر الاتصال - تم الحفظ وستُرسل الفاتورة تلقائيًا'),
           ),
         );
         return true;
@@ -2161,7 +2161,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
               borderRadius: BorderRadius.circular(AppRadius.card),
             ),
             child: Text(
-              'وضع المرتجع مفعّل — تُعاد الكميات فعليًا إلى المخزن، وتُسجَّل الفاتورة كإشعار دائن.',
+              'وضع المرتجع مفعّل - تُعاد الكميات فعليًا إلى المخزن، وتُسجَّل الفاتورة كإشعار دائن.',
               style: TextStyle(color: AppColors.accent, fontSize: 12),
             ),
           ),
@@ -2537,8 +2537,8 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                       children: [
                         Expanded(
                           child: Text(
-                            'استحقاق ${_formatDate(dueDate)} — ${portion ?? '—'}%'
-                            '${description != null && description.isNotEmpty ? ' — $description' : ''}',
+                            'استحقاق ${_formatDate(dueDate)} | ${portion ?? '-'}%'
+                            '${description != null && description.isNotEmpty ? ' | $description' : ''}',
                             style: const TextStyle(
                               color: AppColors.midGray,
                               fontSize: 12,

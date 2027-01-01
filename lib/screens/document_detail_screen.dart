@@ -419,7 +419,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'لا يوجد اتصال — سيُنفَّذ "$action" تلقائيًا عند توفر الاتصال',
+            'لا يوجد اتصال - سيُنفَّذ "$action" تلقائيًا عند توفر الاتصال',
           ),
         ),
       );
@@ -510,7 +510,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         }
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذر إرسال المستند — راجعه يدويًا')),
+          const SnackBar(content: Text('تعذر إرسال المستند - راجعه يدويًا')),
         );
       }
     }
@@ -653,7 +653,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('لا يوجد اتصال — سيُحفظ الخصم تلقائيًا'),
+            content: Text('لا يوجد اتصال - سيُحفظ الخصم تلقائيًا'),
           ),
         );
         return;
@@ -681,7 +681,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         );
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذر الاتصال — سيُحفظ الخصم تلقائيًا')),
+          const SnackBar(content: Text('تعذر الاتصال - سيُحفظ الخصم تلقائيًا')),
         );
         return;
       }
@@ -1246,7 +1246,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('لا يوجد اتصال — سيُحفظ خصم الصنف تلقائيًا'),
+            content: Text('لا يوجد اتصال - سيُحفظ خصم الصنف تلقائيًا'),
           ),
         );
         return;
@@ -1275,7 +1275,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('تعذر الاتصال — سيُحفظ خصم الصنف تلقائيًا'),
+            content: Text('تعذر الاتصال - سيُحفظ خصم الصنف تلقائيًا'),
           ),
         );
         return;
@@ -1449,7 +1449,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         _pickedMentions.clear();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('لا يوجد اتصال — سيُرسل التعليق تلقائيًا'),
+            content: Text('لا يوجد اتصال - سيُرسل التعليق تلقائيًا'),
           ),
         );
         return;
@@ -1482,7 +1482,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         _pickedMentions.clear();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('تعذر الاتصال — سيُرسل التعليق تلقائيًا'),
+            content: Text('تعذر الاتصال - سيُرسل التعليق تلقائيًا'),
           ),
         );
         return;
@@ -2050,7 +2050,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
             final tracking = _itemTracking[item['name']] as Map?;
             final batches = tracking?['batches'] as List? ?? const [];
             final serials = tracking?['serials'] as List? ?? const [];
-            final name = (item['item_name'] ?? item['item_code'] ?? '—')
+            final name = (item['item_name'] ?? item['item_code'] ?? '-')
                 .toString();
             final qty = item['qty'];
             final rate = item['rate'];
@@ -2081,7 +2081,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                         Text(
                           qty != null && rate != null
                               ? '$qty × $rate = ${amount ?? ''}'
-                              : (amount?.toString() ?? '—'),
+                              : (amount?.toString() ?? '-'),
                           style: const TextStyle(
                             color: AppColors.midGray,
                             fontSize: 12,
@@ -2275,7 +2275,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     'On Hold' => 'معلقة',
     'Resolved' => 'تم الحل',
     'Closed' => 'مغلقة',
-    _ => status ?? '—',
+    _ => status ?? '-',
   };
 
   /// Generic — shows up whenever any of the standard total fields are
@@ -2328,7 +2328,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         .map((r) => Map<String, dynamic>.from(r))
         .toList();
     final customerName =
-        (doc['customer_name'] ?? doc['customer'] ?? doc['party_name'] ?? '—')
+        (doc['customer_name'] ?? doc['customer'] ?? doc['party_name'] ?? '-')
             .toString();
 
     return Container(
@@ -2384,7 +2384,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          dueDate ?? '—',
+                          dueDate ?? '-',
                           style: const TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 13,
@@ -2486,7 +2486,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                 children: [
                   Expanded(
                     child: Text(
-                      (row['sales_person'] ?? '—').toString(),
+                      (row['sales_person'] ?? '-').toString(),
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
@@ -2557,7 +2557,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
                           Text(
-                            '${event['actor'] ?? '—'} • ${_relativeTime(event['timestamp']?.toString())}',
+                            '${event['actor'] ?? '-'} • ${_relativeTime(event['timestamp']?.toString())}',
                             style: const TextStyle(
                               color: AppColors.midGray,
                               fontSize: 11,

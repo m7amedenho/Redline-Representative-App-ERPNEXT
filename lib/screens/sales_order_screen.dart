@@ -368,7 +368,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('تعذر تحديد مناطقك — تحقق من الاتصال بالإنترنت'),
+          content: Text('تعذر تحديد مناطقك - تحقق من الاتصال بالإنترنت'),
         ),
       );
       return;
@@ -1053,7 +1053,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
       }
       if (permission == LocationPermission.deniedForever) {
         _locationStatus =
-            'صلاحية الموقع مرفوضة نهائيًا — فعّلها من إعدادات التطبيق بالجهاز';
+            'صلاحية الموقع مرفوضة نهائيًا - فعّلها من إعدادات التطبيق بالجهاز';
         _locationFix = Geolocator.openAppSettings;
         return null;
       }
@@ -1220,7 +1220,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
           if (!mounted) return true;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('لا يوجد اتصال — سيُحفظ التعديل تلقائيًا'),
+              content: Text('لا يوجد اتصال - سيُحفظ التعديل تلقائيًا'),
             ),
           );
           Navigator.of(context).pop();
@@ -1251,7 +1251,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
         setState(_resetOrderForm);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('لا يوجد اتصال — تم الحفظ وستُرسل الطلبية تلقائيًا'),
+            content: Text('لا يوجد اتصال - تم الحفظ وستُرسل الطلبية تلقائيًا'),
           ),
         );
         return true;
@@ -1306,7 +1306,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
           if (!mounted) return true;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('تعذر الاتصال — سيُحفظ التعديل تلقائيًا'),
+              content: Text('تعذر الاتصال - سيُحفظ التعديل تلقائيًا'),
             ),
           );
           Navigator.of(context).pop();
@@ -1328,7 +1328,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
         setState(_resetOrderForm);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('تعذر الاتصال — تم الحفظ وستُرسل الطلبية تلقائيًا'),
+            content: Text('تعذر الاتصال - تم الحفظ وستُرسل الطلبية تلقائيًا'),
           ),
         );
         return true;
@@ -1705,8 +1705,8 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
                                       children: [
                                         Expanded(
                                           child: Text(
-                                            'استحقاق ${_formatDate(dueDate)} — ${portion ?? '—'}%'
-                                            '${description != null && description.isNotEmpty ? ' — $description' : ''}',
+                                            'استحقاق ${_formatDate(dueDate)} | ${portion ?? '-'}%'
+                                            '${description != null && description.isNotEmpty ? ' | $description' : ''}',
                                             style: const TextStyle(
                                               color: AppColors.midGray,
                                               fontSize: 12,

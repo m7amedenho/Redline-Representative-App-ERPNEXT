@@ -56,7 +56,7 @@ void main() {
   test('expenses PDF renders', () async {
     final bytes = await PdfBuilderService.buildExpensesPdf(
       title: 'مصروفاتي الشخصية',
-      periodLabel: '2026-12-01 — 2026-12-21',
+      periodLabel: '2026-12-01 - 2026-12-21',
       rows: [personal, vehicle],
     );
     expect(String.fromCharCodes(bytes.take(4)), '%PDF');

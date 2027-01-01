@@ -182,7 +182,7 @@ class _CustomerRegistrationScreenState
       }
       if (permission == LocationPermission.deniedForever) {
         _locationStatus =
-            'صلاحية الموقع مرفوضة نهائيًا — فعّلها من إعدادات التطبيق بالجهاز';
+            'صلاحية الموقع مرفوضة نهائيًا - فعّلها من إعدادات التطبيق بالجهاز';
         _locationFix = Geolocator.openAppSettings;
         return null;
       }
@@ -366,7 +366,7 @@ class _CustomerRegistrationScreenState
           if (!mounted) return true;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('لا يوجد اتصال — سيُحفظ التعديل تلقائيًا'),
+              content: Text('لا يوجد اتصال - سيُحفظ التعديل تلقائيًا'),
             ),
           );
           Navigator.of(context).pop();
@@ -416,7 +416,7 @@ class _CustomerRegistrationScreenState
         if (!mounted) return true;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('لا يوجد اتصال — تم حفظ العميل وسيُرسل تلقائيًا'),
+            content: Text('لا يوجد اتصال - تم حفظ العميل وسيُرسل تلقائيًا'),
           ),
         );
         return true;
@@ -476,7 +476,7 @@ class _CustomerRegistrationScreenState
           if (!mounted) return true;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('تعذر الاتصال — سيُحفظ التعديل تلقائيًا'),
+              content: Text('تعذر الاتصال - سيُحفظ التعديل تلقائيًا'),
             ),
           );
           Navigator.of(context).pop();
@@ -493,7 +493,7 @@ class _CustomerRegistrationScreenState
         if (!mounted) return true;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('تعذر الاتصال — تم حفظ العميل وسيُرسل تلقائيًا'),
+            content: Text('تعذر الاتصال - تم حفظ العميل وسيُرسل تلقائيًا'),
           ),
         );
         return true;

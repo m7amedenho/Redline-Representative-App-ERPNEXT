@@ -364,7 +364,7 @@ class _HomeScreenState extends State<HomeScreen> {
           icon: icon,
           title: title,
           subtitle: subtitle,
-          amount: amount is num ? '${formatMoney(amount)} ج.م' : '—',
+          amount: amount is num ? '${formatMoney(amount)} ج.م' : '-',
           creation: DateTime.tryParse((d['creation'] as String?) ?? ''),
         );
       }).toList();
@@ -725,7 +725,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         builder: (context) {
                           final balance = _treasuryBalances[treasury.name];
                           return Text(
-                            balance != null ? formatMoney(balance, 0) : '—',
+                            balance != null ? formatMoney(balance, 0) : '-',
                             style: const TextStyle(
                               color: AppColors.white,
                               fontSize: 17,
@@ -892,7 +892,7 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 10),
           if (target == null) ...[
             Text(
-              'لا يوجد هدف محدد لهذا الشهر — المحقق: ${formatMoney(achieved, 0)} ج.م',
+              'لا يوجد هدف محدد لهذا الشهر - المحقق: ${formatMoney(achieved, 0)} ج.م',
               style: const TextStyle(color: AppColors.midGray, fontSize: 12.5),
             ),
           ] else ...[

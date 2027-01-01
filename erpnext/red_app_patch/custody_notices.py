@@ -128,7 +128,7 @@ def plan(doc, event, actor):
     for user, (mine, theirs, short, detail, to) in facts.items():
         if user == actor:
             continue  # The rep's own expense or transfer: nobody took anything.
-        body = " — ".join(p for p in (short if doc.doctype != "Stock Entry" else "", detail,
+        body = " | ".join(p for p in (short if doc.doctype != "Stock Entry" else "", detail,
                                       f"إلى: {to}" if to else "", f"التاريخ: {date}", doc.name) if p)
         messages.append((user, f"{mine} • {short} • {doc.name}", body, user))
         for manager in manager_users(user):

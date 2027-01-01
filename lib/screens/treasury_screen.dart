@@ -398,7 +398,7 @@ class _TreasuryCard extends StatelessWidget {
                     Text(
                       balance != null
                           ? '${formatMoney(balance!)} ${treasury.currency ?? ''}'
-                          : '—',
+                          : '-',
                       style: const TextStyle(
                         color: AppColors.black,
                         fontWeight: FontWeight.w800,

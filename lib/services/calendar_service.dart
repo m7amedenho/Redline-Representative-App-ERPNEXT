@@ -257,7 +257,7 @@ class CalendarService {
     final result = await _plugin.createOrUpdateEvent(
       Event(
         calendarId,
-        title: 'استحقاق — $customer',
+        title: 'استحقاق - $customer',
         description:
             'العميل: $customer\n'
             'المستند: $document\n'

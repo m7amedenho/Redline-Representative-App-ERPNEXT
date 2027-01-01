@@ -8,7 +8,7 @@ import '../theme/app_theme.dart';
 /// [DocumentDetailScreen] and any document-list screen (e.g. the "all
 /// orders" list) that needs the same status chip without re-deriving it.
 ({String label, Color color}) docStatusInfo(Map<String, dynamic>? doc) {
-  if (doc == null) return (label: '—', color: AppColors.midGray);
+  if (doc == null) return (label: '-', color: AppColors.midGray);
 
   final workflowState = doc['workflow_state'] as String?;
   if (workflowState != null && workflowState.isNotEmpty) {

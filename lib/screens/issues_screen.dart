@@ -153,7 +153,7 @@ String _statusLabel(String? status) => switch (status) {
   'On Hold' => 'معلقة',
   'Resolved' => 'تم الحل',
   'Closed' => 'مغلقة',
-  _ => status ?? '—',
+  _ => status ?? '-',
 };
 
 class _CreateIssueSheet extends StatefulWidget {

@@ -51,7 +51,7 @@ class _MyExpensesScreenState extends State<MyExpensesScreen> {
 
   static String _day(DateTime d) => d.toIso8601String().substring(0, 10);
 
-  String get _periodLabel => '${_day(_range.start)} — ${_day(_range.end)}';
+  String get _periodLabel => '${_day(_range.start)} - ${_day(_range.end)}';
 
   @override
   void initState() {

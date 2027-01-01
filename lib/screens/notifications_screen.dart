@@ -81,7 +81,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         _items = list.map((n) {
           return _NotificationItem(
             name: n['name'] as String,
-            subject: stripHtml((n['subject'] as String?) ?? 'إشعار'),
+            subject: stripHtml(
+              (n['subject'] as String?) ?? 'إشعار',
+            ).replaceAll('—', '-'),
             type: n['type'] as String?,
             creation: DateTime.tryParse((n['creation'] as String?) ?? ''),
             pending: n["custom_field_pending"] == 1,

@@ -75,16 +75,16 @@ class PrintService {
           ? null
           : () => PrintTemplateEngine(bundle).document(
               doctype: doctype,
-              doc: {...doc, 'name': name ?? '—'},
+              doc: {...doc, 'name': name ?? '-'},
               stamp: stamp.text,
               stampNote: stamp.note,
               batchExpiry: batchExpiry,
             ),
       neutral: () => PdfBuilderService.buildDocumentPdf(
         doctype: doctype,
-        name: name ?? '—',
+        name: name ?? '-',
         doc: doc,
-        stamp: '${stamp.text} — ${stamp.note}',
+        stamp: '${stamp.text} - ${stamp.note}',
       ),
     );
   }
@@ -166,7 +166,7 @@ class PrintService {
       filters: {'customer': customerLabel, 'from_date': start, 'to_date': end},
       neutral: () => PdfBuilderService.buildCustomerStatementPdf(
         customerLabel: customerLabel,
-        periodLabel: '$start — $end',
+        periodLabel: '$start - $end',
         opening: data.opening,
         debit: data.debit,
         credit: data.credit,
@@ -260,7 +260,7 @@ class PrintService {
     filters: {'from_date': start, 'to_date': end},
     neutral: () => PdfBuilderService.buildExpensesPdf(
       title: title,
-      periodLabel: '$start — $end',
+      periodLabel: '$start - $end',
       rows: rows,
     ),
   );
@@ -283,7 +283,7 @@ class PrintService {
       filters: {'from_date': start, 'to_date': end},
       neutral: () => PdfBuilderService.buildTablePdf(
         title: title,
-        periodLabel: '$start — $end',
+        periodLabel: '$start - $end',
         columns: columns,
         widths: visitsOnly
             ? const [1.9, 2.3, 2.3, 1.4, 1.3, 2, 2.3, 3.4]

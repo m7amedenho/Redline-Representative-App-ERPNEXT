@@ -899,7 +899,7 @@ class ErpService {
     }
 
     if (territories.isEmpty && hadConnectivityFailure) {
-      throw const ErpException('تعذر تحديد مناطقك — تحقق من الاتصال بالإنترنت');
+      throw const ErpException('تعذر تحديد مناطقك - تحقق من الاتصال بالإنترنت');
     }
 
     return territories.toList();

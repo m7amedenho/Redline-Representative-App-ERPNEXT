@@ -32,7 +32,7 @@ class ActivityData {
     for (final r in [...choices, ...reps])
       r['name'] as String: r['label'] as String,
   };
-  String repLabel(Object? name) => _labels[name] ?? (name as String? ?? '—');
+  String repLabel(Object? name) => _labels[name] ?? (name as String? ?? '-');
 
   num total(String key) => reps.fold<num>(0, (sum, r) => sum + (r[key] as num));
 
@@ -158,7 +158,7 @@ bool isNewCustomer(Map<String, dynamic> visit) =>
     (visit['customer'] as String? ?? '').isEmpty;
 
 String customerOf(Map<String, dynamic> row) =>
-    ((row['customer_name'] ?? row['customer']) as String?) ?? '—';
+    ((row['customer_name'] ?? row['customer']) as String?) ?? '-';
 
 String money(num value) => value.toStringAsFixed(2);
 

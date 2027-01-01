@@ -117,11 +117,11 @@ class _StockMovementScreenState extends State<StockMovementScreen>
           _loadingWarehouses = false;
           _warehousesError = userId != null
               ? 'لا يوجد سجل "مندوب مبيعات" (Sales Person) مرتبط بحسابك '
-                    '($userId) — افتح سجل مندوبك في Sales Person وتأكد إن '
+                    '($userId) - افتح سجل مندوبك في Sales Person وتأكد من أن '
                     'حقل "مستخدم التطبيق المرتبط" (custom_user) يساوي '
                     'هذا البريد بالضبط (بدون مسافات زيادة أو اختلاف في '
                     'الأحرف الكبيرة/الصغيرة).'
-              : 'تعذر تحديد هوية المستخدم الحالي — تحقق من الاتصال '
+              : 'تعذر تحديد هوية المستخدم الحالي - تحقق من الاتصال '
                     'بالإنترنت وحاول تسجيل الدخول من جديد.';
         });
         return;

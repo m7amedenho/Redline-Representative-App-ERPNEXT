@@ -366,7 +366,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
         setState(() => _lines.clear());
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('لا يوجد اتصال — تم الحفظ وسيُرسل تلقائيًا'),
+            content: Text('لا يوجد اتصال - تم الحفظ وسيُرسل تلقائيًا'),
           ),
         );
         return true;
@@ -401,7 +401,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
         setState(() => _lines.clear());
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('تعذر الاتصال — تم الحفظ وسيُرسل تلقائيًا'),
+            content: Text('تعذر الاتصال - تم الحفظ وسيُرسل تلقائيًا'),
           ),
         );
         return true;

@@ -101,7 +101,7 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
     final currentBalance = period.closing;
     return Scaffold(
       backgroundColor: AppColors.lightGray,
-      appBar: AppBar(title: Text('كشف حساب — ${widget.treasuryName}')),
+      appBar: AppBar(title: Text('كشف حساب - ${widget.treasuryName}')),
       body: SafeArea(
         child: _loading
             ? const LoadingIndicator()
