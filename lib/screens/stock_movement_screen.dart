@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
 import '../services/auth_service.dart';
+import '../services/cache_service.dart';
 import '../services/erp_service.dart';
 import '../services/print_service.dart';
 import '../theme/app_theme.dart';
@@ -126,7 +127,10 @@ class _StockMovementScreenState extends State<StockMovementScreen>
         return;
       }
 
-      final spDoc = await ErpService.getDoc('Sales Person', salesPerson);
+      final spDoc = (await ErpService.getDocSaved(
+        'Sales Person',
+        salesPerson,
+      )).doc;
       final candidates = <String>{};
       final car = spDoc['custom_car_warehouse'] as String?;
       final transit = spDoc['custom_transit_warehouse'] as String?;
@@ -141,7 +145,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
         return;
       }
 
-      final rows = await ErpService.getList(
+      final rows = await ErpService.getListSaved(
         'Warehouse',
         filters: [
           ['name', 'in', candidates.toList()],
@@ -185,7 +189,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
       final repSalesPersons = <String>{};
 
       if (territories.isNotEmpty) {
-        final territoryRows = await ErpService.getList(
+        final territoryRows = await ErpService.getListSaved(
           'Territory',
           filters: [
             ['name', 'in', territories],
@@ -210,7 +214,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
         return;
       }
 
-      final spRows = await ErpService.getList(
+      final spRows = await ErpService.getListSaved(
         'Sales Person',
         filters: [
           ['name', 'in', repSalesPersons.toList()],
@@ -239,7 +243,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
         return;
       }
 
-      final rows = await ErpService.getList(
+      final rows = await ErpService.getListSaved(
         'Warehouse',
         filters: [
           ['name', 'in', candidates.toList()],
@@ -278,7 +282,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
         .toSet();
     if (missing.isEmpty) return;
     try {
-      final rows = await ErpService.getList(
+      final rows = await ErpService.getListSaved(
         'Item',
         filters: [
           ['name', 'in', missing.toList()],
@@ -326,7 +330,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
         .toSet();
     if (bundleNames.isEmpty) return;
     try {
-      final entries = await ErpService.getList(
+      final entries = await ErpService.getListSaved(
         'Serial and Batch Entry',
         filters: [
           ['parent', 'in', bundleNames.toList()],
@@ -363,7 +367,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
       _warehouseMovementsError = null;
     });
     try {
-      final rows = await ErpService.getList(
+      final rows = await ErpService.getListSaved(
         'Stock Ledger Entry',
         filters: [
           ['warehouse', 'in', _activeWarehouseFilter],
@@ -427,7 +431,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
       _itemTotals = null;
     });
     try {
-      final rows = await ErpService.getList(
+      final rows = await ErpService.getListSaved(
         'Stock Ledger Entry',
         filters: [
           ['item_code', '=', item.name],
@@ -450,13 +454,19 @@ class _StockMovementScreenState extends State<StockMovementScreen>
         limit: 1000,
       );
       _itemNameCache[item.name] = item.label;
-      final totals = await ErpService.callMethod(
-        '/api/method/red_app.mobile_team.stock_totals',
-        params: {
-          'item_code': item.name,
-          'warehouses': jsonEncode(_activeWarehouseFilter),
-        },
-      );
+      final totals = (await CacheService.getListCached(
+        cacheDoctype: 'Stock_totals',
+        cacheKey: '${item.name}|${_activeWarehouseFilter.join('|')}',
+        fetch: () async => [
+          await ErpService.callMethod(
+            '/api/method/red_app.mobile_team.stock_totals',
+            params: {
+              'item_code': item.name,
+              'warehouses': jsonEncode(_activeWarehouseFilter),
+            },
+          ),
+        ],
+      )).rows.firstOrNull;
       await _resolveSerialBatchBundles(rows);
       if (!mounted) return;
       setState(() {
@@ -533,7 +543,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
     final days = _warehouseMovements.map((r) => r.postingDate).toList()..sort();
     if (warehouses.isEmpty || days.isEmpty || days.first.isEmpty) return null;
     try {
-      final rows = await ErpService.getList(
+      final rows = await ErpService.getListSaved(
         'Warehouse',
         filters: [
           ['name', 'in', warehouses],

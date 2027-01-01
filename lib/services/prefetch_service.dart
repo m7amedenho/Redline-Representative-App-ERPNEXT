@@ -38,7 +38,10 @@ class PrefetchService {
         // What an invoice needs from the car when there is no connection.
         _try(ErpService.keepCarBatches),
         _try(carStock),
+        _try(ErpService.inbox),
       ]);
+      // Needs the lists warmed above.
+      await _try(_warmDocuments);
       await _try(_warmReports);
       // Needs the customer list warmed above.
       await _warmCustomerBalances();
@@ -60,6 +63,53 @@ class PrefetchService {
   static Future<void> warmTreasuryBalances() async => fetchTreasuryBalances([
     for (final t in await fetchTreasuries(limit: 500)) t.name,
   ]);
+
+  /// The latest orders and invoices in full, so that they open with no
+  /// connection. Only what changed since it was saved is read again.
+  static Future<void> _warmDocuments() async {
+    final epoch = AuthService.sessionEpoch;
+    final wanted = <(String, String)>[];
+    for (final doctype in ['Sales Invoice', 'Sales Order']) {
+      await ErpService.getWorkflowDefinition(doctype);
+      final recent = await CacheService.read(
+        '${doctype}_list',
+        Companies.key('recent'),
+      );
+      for (final row in (recent?.rows ?? const []).take(40)) {
+        final name = row['name'] as String;
+        final saved = await CacheService.read(
+          ErpService.savedDocs,
+          '$doctype|$name',
+        );
+        if (saved?.rows.firstOrNull?['modified'] != row['modified'] ||
+            saved == null) {
+          wanted.add((doctype, name));
+        }
+      }
+    }
+    final terms = await CacheService.read(
+      'Payment Terms Template_master',
+      'master',
+    );
+    for (final row in terms?.rows ?? const <Map<String, dynamic>>[]) {
+      const doctype = 'Payment Terms Template';
+      final name = row['name'] as String;
+      if (await CacheService.read(ErpService.savedDocs, '$doctype|$name') ==
+          null) {
+        wanted.add((doctype, name));
+      }
+    }
+    const batch = 4;
+    for (var i = 0; i < wanted.length; i += batch) {
+      if (epoch != AuthService.sessionEpoch || !SyncStatusService().isOnline) {
+        return;
+      }
+      await Future.wait([
+        for (final (doctype, name) in wanted.skip(i).take(batch))
+          _try(() => ErpService.getDocSaved(doctype, name)),
+      ]);
+    }
+  }
 
   static DateTime? _reportsWarmedAt;
   static int? _reportsOfSession;

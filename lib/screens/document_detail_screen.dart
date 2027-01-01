@@ -24,7 +24,6 @@ import '../widgets/refusal_card.dart';
 import '../widgets/reminder_sheet.dart';
 import '../widgets/form_parts.dart';
 import '../widgets/loading_indicator.dart';
-import '../widgets/log_visit_prompt.dart';
 import '../utils/display_name.dart';
 import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
@@ -32,7 +31,6 @@ import '../widgets/approval_path.dart';
 import '../widgets/document_attachments.dart';
 import '../widgets/visit_details.dart';
 import 'payment_entry_screen.dart';
-import 'treasury_screen.dart';
 
 /// Route path for [DocumentDetailScreen] — doctype/name are URL-encoded
 /// since DocType names like "Sales Order" contain spaces.
@@ -73,6 +71,9 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   Map<String, dynamic> _itemTracking = {};
   bool _loadingDoc = true;
   String? _docError;
+
+  /// When the copy on the page was saved; null for what the server says now.
+  DateTime? _savedAt;
   Map<String, dynamic>? _customerCredit;
   final _attachments = GlobalKey<DocumentAttachmentsState>();
 
@@ -97,7 +98,6 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   bool _editingDiscount = false;
   int? _editingItemIndex;
   bool _sharingPdf = false;
-  bool _collectingPayment = false;
   final Set<int> _addingReminderIndices = {};
   bool _addingAllReminders = false;
   bool _closingIssue = false;
@@ -148,9 +148,15 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       _docError = null;
     });
     try {
-      final doc = await ErpService.getDoc(widget.doctype, widget.name);
+      final (:doc, :savedAt) = await ErpService.getDocSaved(
+        widget.doctype,
+        widget.name,
+      );
       if (!mounted) return;
-      setState(() => _doc = doc);
+      setState(() {
+        _doc = doc;
+        _savedAt = savedAt;
+      });
       await Future.wait([
         _loadItemTracking(),
         _loadTransitions(),
@@ -175,9 +181,15 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   /// already shows its own spinner while this runs.
   Future<void> _refresh() async {
     try {
-      final doc = await ErpService.getDoc(widget.doctype, widget.name);
+      final (:doc, :savedAt) = await ErpService.getDocSaved(
+        widget.doctype,
+        widget.name,
+      );
       if (!mounted) return;
-      setState(() => _doc = doc);
+      setState(() {
+        _doc = doc;
+        _savedAt = savedAt;
+      });
       await Future.wait([
         _loadItemTracking(),
         _loadTransitions(),
@@ -782,193 +794,22 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       doc['name'] is String &&
       !const {'مرفوض', 'Rejected'}.contains(doc['workflow_state']);
 
-  Future<void> _collectEarly(Map<String, dynamic> doc) =>
-      Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => PaymentEntryScreen(
-            presetCustomer: PickedRecord(
-              name: doc['customer'] as String,
-              label:
-                  doc['customer_name'] as String? ?? doc['customer'] as String,
-              subtitle: doc['territory'] as String?,
-            ),
-            presetInvoice: doc['name'] as String,
+  /// The screen of the collections, for this invoice: it works with no
+  /// connection, and the server takes the same receipt only once.
+  Future<void> _collect(Map<String, dynamic> doc) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => PaymentEntryScreen(
+          presetCustomer: PickedRecord(
+            name: doc['customer'] as String,
+            label: doc['customer_name'] as String? ?? doc['customer'] as String,
+            subtitle: doc['territory'] as String?,
           ),
+          presetInvoice: doc['name'] as String,
         ),
-      );
-
-  /// Collect a payment against THIS specific invoice — reuses the standard
-  /// ERPNext "Create > Payment" RPC (`ErpService.getPaymentEntryForDoc`,
-  /// same one Desk's own invoice view calls), which already returns a
-  /// draft with the reference row for this exact document pre-filled and
-  /// its amount already allocated. The rep still explicitly picks which
-  /// treasury (real, company-owned cash box/bank/e-wallet — never their
-  /// own personal account) the money went into, and can adjust the amount
-  /// down for a partial collection — never sent to the server without this
-  /// explicit confirmation step.
-  Future<void> _collectPayment() async {
-    if (_collectingPayment) return;
-    setState(() => _collectingPayment = true);
-    try {
-      final draft = await ErpService.getPaymentEntryForDoc(
-        widget.doctype,
-        widget.name,
-      );
-      if (!mounted) return;
-
-      final defaultAmount = (draft['paid_amount'] as num?) ?? 0;
-      final amountController = TextEditingController(
-        text: defaultAmount.toStringAsFixed(2),
-      );
-      final receiptNumberController = TextEditingController();
-      TreasuryInfo? treasury;
-
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadius.card),
-            ),
-            title: const Text('تحصيل دفعة'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextFormField(
-                  controller: amountController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'المبلغ المحصّل',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: receiptNumberController,
-                  decoration: const InputDecoration(
-                    labelText: 'رقم الإيصال الورقي *',
-                  ),
-                  onChanged: (_) => setDialogState(() {}),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final picked = await pickTreasury(context);
-                    if (picked != null) {
-                      setDialogState(() => treasury = picked);
-                    }
-                  },
-                  icon: const Icon(
-                    Icons.account_balance_wallet_rounded,
-                    size: 16,
-                  ),
-                  label: Text(treasury?.treasuryName ?? 'اختر الخزنة '),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('إلغاء'),
-              ),
-              TextButton(
-                onPressed: receiptNumberController.text.trim().isEmpty
-                    ? null
-                    : () => Navigator.of(context).pop(true),
-                child: Text(
-                  'تأكيد التحصيل',
-                  style: TextStyle(
-                    color: AppColors.accent,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-
-      final amount = double.tryParse(amountController.text.trim()) ?? 0;
-      final receiptNumber = receiptNumberController.text.trim();
-      amountController.dispose();
-      receiptNumberController.dispose();
-      if (confirmed != true || amount <= 0) return;
-
-      final payload = Map<String, dynamic>.from(draft);
-      payload['paid_amount'] = amount;
-      payload['received_amount'] = amount;
-      payload['custom_رقم_الإيصال_الورقي'] = receiptNumber;
-      final refs = payload['references'];
-      if (refs is List && refs.isNotEmpty) {
-        final firstRef = Map<String, dynamic>.from(refs.first as Map);
-        firstRef['allocated_amount'] = amount;
-        payload['references'] = [firstRef];
-      }
-      if (treasury != null) {
-        if (treasury!.modeOfPayment != null) {
-          payload['mode_of_payment'] = treasury!.modeOfPayment;
-        }
-        if (treasury!.account != null) payload['paid_to'] = treasury!.account;
-      }
-
-      final created = await ErpService.createDoc('Payment Entry', payload);
-      final createdName = created['name'] as String?;
-      if (createdName == null) {
-        throw const ErpException(
-          'تم إنشاء التحصيل لكن لم يُرجع الخادم رقم السند.',
-          serverRejected: true,
-        );
-      }
-      try {
-        await ErpService.submitDoc('Payment Entry', createdName);
-      } catch (e) {
-        if (!mounted) return;
-        final message = handleErpError(context, e);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'تم حفظ سند $createdName كمسودة، لكن تعذر ترحيله. ${message ?? ''}',
-            ),
-          ),
-        );
-        context.push(documentDetailRoute('Payment Entry', createdName));
-        return;
-      }
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم تسجيل وترحيل التحصيل بنجاح')),
-      );
-      final customer =
-          draft['party']?.toString() ?? _doc?['customer']?.toString();
-      if (customer != null && customer.isNotEmpty) {
-        await promptLogVisit(
-          context,
-          customer: customer,
-          territory: _doc?['territory']?.toString(),
-          referenceDoctype: 'Payment Entry',
-          referenceName: createdName,
-          visitType: 'تحصيل',
-          receiptNumber: receiptNumber,
-        );
-      }
-      if (!mounted) return;
-      await _loadDocument();
-      if (mounted) {
-        context.push(documentDetailRoute('Payment Entry', createdName));
-      }
-    } catch (e) {
-      if (!mounted) return;
-      final message = handleErpError(context, e);
-      if (message == null) return;
-      if (showServerRefusal(context, e)) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
-    } finally {
-      if (mounted) setState(() => _collectingPayment = false);
-    }
+      ),
+    );
+    if (mounted) await _refresh();
   }
 
   /// See [CalendarService.addPaymentReminder] — best-effort, tells the rep
@@ -1405,17 +1246,19 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   Future<void> _loadActivity() async {
     if (mounted) setState(() => _loadingActivity = true);
     try {
-      final rows = await ErpService.callMethodList(
-        '/api/method/red_app.api.get_document_activity',
-        params: {'doctype': widget.doctype, 'name': widget.name},
+      final saved = await CacheService.getListCached(
+        cacheDoctype: 'DocumentActivity',
+        cacheKey: '${widget.doctype}|${widget.name}',
+        fetch: () async => [
+          for (final row in (await ErpService.callMethodList(
+            '/api/method/red_app.api.get_document_activity',
+            params: {'doctype': widget.doctype, 'name': widget.name},
+          )).whereType<Map>())
+            Map<String, dynamic>.from(row),
+        ],
       );
       if (!mounted) return;
-      setState(() {
-        _activity = rows
-            .whereType<Map>()
-            .map((row) => Map<String, dynamic>.from(row))
-            .toList();
-      });
+      setState(() => _activity = saved.rows);
     } catch (_) {
       if (mounted) setState(() => _activity = []);
     } finally {
@@ -1633,6 +1476,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     final docstatus = (doc['docstatus'] as num?)?.toInt() ?? 0;
     final canSend =
         docstatus == 0 &&
+        _savedAt == null &&
         !_loadingTransitions &&
         (_transitions.length == 1 ||
             (widget.doctype == 'Payment Entry' && _transitions.isEmpty));
@@ -1643,6 +1487,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         doc['workflow_state'] == _workflowStates.first;
     final isWaitingOnSomeoneElse =
         !_isVisit &&
+        _savedAt == null &&
         docstatus == 0 &&
         _transitions.isEmpty &&
         !_loadingTransitions &&
@@ -1655,6 +1500,20 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          if (_savedAt case final saved?)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.warning.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(AppRadius.field),
+              ),
+              child: Text(
+                'لا يوجد اتصال. هذه نسخة محفوظة بتاريخ '
+                '${saved.toString().substring(0, 16)}، وقد تكون تغيرت.',
+                style: const TextStyle(fontSize: 13, color: AppColors.warning),
+              ),
+            ),
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -1825,25 +1684,17 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
               ((doc['outstanding_amount'] as num?) ?? 0) > 0) ...[
             const SizedBox(height: 12),
             OutlinedButton.icon(
-              onPressed: _collectingPayment ? null : _collectPayment,
-              icon: _collectingPayment
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.payments_rounded, size: 16),
+              onPressed: () => _collect(doc),
+              icon: const Icon(Icons.payments_rounded, size: 16),
               label: Text(
-                _collectingPayment
-                    ? 'جارٍ التسجيل...'
-                    : 'تحصيل دفعة (المستحق: ${formatMoney(doc['outstanding_amount'] as num)})',
+                'تحصيل دفعة (المستحق: ${formatMoney(doc['outstanding_amount'] as num)})',
               ),
             ),
           ],
           if (_canCollectEarly(doc)) ...[
             const SizedBox(height: 12),
             OutlinedButton.icon(
-              onPressed: () => _collectEarly(doc),
+              onPressed: () => _collect(doc),
               icon: const Icon(Icons.payments_rounded, size: 16),
               label: const Text('تحصيل قيمة هذه الفاتورة'),
             ),
@@ -2432,31 +2283,35 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'مواعيد الاستحقاق',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-              ),
-              TextButton.icon(
-                onPressed: _addingAllReminders
-                    ? null
-                    : () => _addAllCalendarReminders(rows, customerName),
-                icon: _addingAllReminders
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.event_available_rounded, size: 16),
-                label: Text(
-                  _addingAllReminders
-                      ? 'جارٍ الإضافة...'
-                      : 'إضافة الكل للتقويم',
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text(
+                  'مواعيد الاستحقاق',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
                 ),
-              ),
-            ],
+                TextButton.icon(
+                  onPressed: _addingAllReminders
+                      ? null
+                      : () => _addAllCalendarReminders(rows, customerName),
+                  icon: _addingAllReminders
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.event_available_rounded, size: 16),
+                  label: Text(
+                    _addingAllReminders
+                        ? 'جارٍ الإضافة...'
+                        : 'إضافة الكل للتقويم',
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 4),
           ...rows.asMap().entries.map((entry) {
@@ -2681,12 +2536,14 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              color: bold ? AppColors.black : AppColors.midGray,
-              fontWeight: bold ? FontWeight.w800 : FontWeight.w500,
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                color: bold ? AppColors.black : AppColors.midGray,
+                fontWeight: bold ? FontWeight.w800 : FontWeight.w500,
+              ),
             ),
           ),
           Text(

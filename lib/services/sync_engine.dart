@@ -687,6 +687,14 @@ class SyncEngine {
         final name = payload['name'] as String;
         await ErpService.submitDoc(doctype, name);
         return _ReplayResult(doctype, name);
+      // The server answers a receipt confirmed before with that receipt.
+      case 'receiveTransfer':
+        final name = payload['name'] as String;
+        await ErpService.confirmMaterialReceipt(
+          stockEntryName: name,
+          items: (payload['items'] as List).cast<Map<String, dynamic>>(),
+        );
+        return _ReplayResult('Stock Entry', name);
       case 'applyWorkflow':
         final doctype = payload['doctype'] as String;
         final name = payload['name'] as String;

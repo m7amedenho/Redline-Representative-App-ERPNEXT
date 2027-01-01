@@ -220,7 +220,14 @@ class ErpService {
     );
   }
 
-  static Future<List<Map<String, dynamic>>> inbox() async {
+  static Future<List<Map<String, dynamic>>> inbox() async =>
+      (await CacheService.getListCached(
+        cacheDoctype: 'Inbox',
+        cacheKey: 'mine',
+        fetch: _inbox,
+      )).rows;
+
+  static Future<List<Map<String, dynamic>>> _inbox() async {
     if (await isFieldSite) {
       return (await callMethodList(
         '/api/method/red_app.field_delivery.inbox',
@@ -427,20 +434,23 @@ class ErpService {
     String doctype,
   ) async {
     try {
-      final matches = await getList(
-        'Workflow',
-        filters: [
-          ['document_type', '=', doctype],
-          ['is_active', '=', 1],
-        ],
-        fields: const ['name'],
-        limit: 1,
-      );
-      if (matches.isEmpty) return null;
-      final workflowName = matches.first['name'] as String?;
-      if (workflowName == null) return null;
-      final doc = await getDoc('Workflow', workflowName);
-      return doc.isEmpty ? null : doc;
+      return (await CacheService.getListCached(
+        cacheDoctype: 'Workflow_active',
+        cacheKey: doctype,
+        fetch: () async {
+          final matches = await getList(
+            'Workflow',
+            filters: [
+              ['document_type', '=', doctype],
+              ['is_active', '=', 1],
+            ],
+            fields: const ['name'],
+            limit: 1,
+          );
+          final name = matches.firstOrNull?['name'] as String?;
+          return [if (name != null) await getDoc('Workflow', name)];
+        },
+      )).rows.firstOrNull;
     } catch (_) {
       return null;
     }
@@ -669,7 +679,47 @@ class ErpService {
     return const [];
   }
 
-  /// Files attached to one readable document, newest first. Used by the
+  /// [getDoc] for reading: with no connection, the copy saved on the phone
+  /// when it was last read, and when that was.
+  static Future<({Map<String, dynamic> doc, DateTime? savedAt})> getDocSaved(
+    String doctype,
+    String name,
+  ) async {
+    final result = await CacheService.getListCached(
+      cacheDoctype: savedDocs,
+      cacheKey: '$doctype|$name',
+      fetch: () async => [await getDoc(doctype, name)],
+    );
+    return (
+      doc: result.rows.firstOrNull ?? const <String, dynamic>{},
+      savedAt: result.fromCache ? result.cachedAt : null,
+    );
+  }
+
+  static const savedDocs = 'Saved_documents';
+
+  /// [getList] for reading: with no connection, what the same question was
+  /// answered last.
+  static Future<List<Map<String, dynamic>>> getListSaved(
+    String doctype, {
+    List<List<dynamic>>? filters,
+    List<String>? fields,
+    int limit = 50,
+    String? orderBy,
+  }) async => (await CacheService.getListCached(
+    cacheDoctype: 'Saved_$doctype',
+    cacheKey: jsonEncode([filters, fields, limit, orderBy]),
+    fetch: () => getList(
+      doctype,
+      filters: filters,
+      fields: fields,
+      limit: limit,
+      orderBy: orderBy,
+    ),
+  )).rows;
+
+  /// Always asked of the server: an upload cut off decides by it whether its
+  /// file arrived. Files attached to one readable document, newest first. Used by the
   /// document detail screen's shared attachment preview for invoices,
   /// customers, payments, and the rest of the app's document types.
   static Future<List<Map<String, dynamic>>> getAttachments(

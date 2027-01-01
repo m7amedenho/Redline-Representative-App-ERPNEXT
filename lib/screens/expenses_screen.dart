@@ -234,7 +234,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   Future<void> _fetchLastOdometer(String vehicleName) async {
     setState(() => _loadingLastOdometer = true);
     try {
-      final logs = await ErpService.getList(
+      final logs = await ErpService.getListSaved(
         'Vehicle Log',
         filters: [
           ['license_plate', '=', vehicleName],
@@ -250,7 +250,10 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         }
         return;
       }
-      final vehicleDoc = await ErpService.getDoc('Vehicle', vehicleName);
+      final vehicleDoc = (await ErpService.getDocSaved(
+        'Vehicle',
+        vehicleName,
+      )).doc;
       if (mounted && _vehicle?.name == vehicleName) {
         setState(() => _lastOdometer = vehicleDoc['last_odometer'] as num?);
       }

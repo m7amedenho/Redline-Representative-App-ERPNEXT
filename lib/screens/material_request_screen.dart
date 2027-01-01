@@ -220,10 +220,47 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
         return false;
       }
 
-      await ErpService.confirmMaterialReceipt(
-        stockEntryName: stockEntryName,
-        items: itemsToSubmit,
-      );
+      var queued = !SyncStatusService().isOnline;
+      if (!queued) {
+        try {
+          await ErpService.confirmMaterialReceipt(
+            stockEntryName: stockEntryName,
+            items: itemsToSubmit,
+          );
+        } on ErpException catch (e) {
+          if (!e.isConnectivityFailure) rethrow;
+          queued = true;
+        }
+      }
+      if (queued) {
+        await SyncEngine().enqueue(
+          type: SyncJobType.genericApiCall,
+          payload: {
+            'operation': 'receiveTransfer',
+            'name': stockEntryName,
+            'items': itemsToSubmit,
+          },
+        );
+        final left = [
+          for (final row in _pendingTransfers)
+            if (row['name'] != stockEntryName) row,
+        ];
+        final person = await ErpService.resolveCurrentSalesPerson();
+        if (person != null) {
+          await CacheService.put('Stock Entry_pending_transfers', person, left);
+        }
+        if (!mounted) return true;
+        setState(() {
+          _pendingTransfers = left;
+          _receivingName = null;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('لا يوجد اتصال - حُفظ الاستلام وسيُرسل تلقائيًا'),
+          ),
+        );
+        return true;
+      }
 
       if (!mounted) return false;
 

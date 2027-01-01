@@ -790,10 +790,10 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
     // Every branch sets a specific status string on failure/emptiness
     // instead of silently leaving the section blank.
     try {
-      final template = await ErpService.getDoc(
+      final template = (await ErpService.getDocSaved(
         'Payment Terms Template',
         result.name,
-      );
+      )).doc;
       if (template.isEmpty) {
         _paymentScheduleStatus = 'تعذّر تحميل تفاصيل الدفعات';
       } else if (!template.containsKey('terms')) {
@@ -812,7 +812,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
       }
     } catch (e) {
       _paymentScheduleStatus =
-          'فشل الاتصال أثناء جلب تفاصيل القالب: ${errorText(e)}';
+          'تفاصيل الدفعات غير متاحة الآن، وتُحسب المواعيد عند الإرسال.';
     }
     if (mounted) setState(() => _loadingPaymentSchedule = false);
   }
@@ -861,10 +861,10 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
     // whatever the rep already typed) if this fetch fails; picking a
     // template is never required to already have working terms text.
     try {
-      final template = await ErpService.getDoc(
+      final template = (await ErpService.getDocSaved(
         'Terms and Conditions',
         result.name,
-      );
+      )).doc;
       final terms = template['terms'] as String?;
       // `terms` is a Text Editor field on the server (stores HTML) — shown
       // here as plain text since this is a simple, single-line-styled

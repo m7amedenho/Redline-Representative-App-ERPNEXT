@@ -1258,10 +1258,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     });
 
     try {
-      final template = await ErpService.getDoc(
+      final template = (await ErpService.getDocSaved(
         'Payment Terms Template',
         result.name,
-      );
+      )).doc;
       if (template.isEmpty) {
         _paymentScheduleStatus = 'تعذّر تحميل تفاصيل الدفعات';
       } else if (!template.containsKey('terms')) {
@@ -1280,7 +1280,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       }
     } catch (e) {
       _paymentScheduleStatus =
-          'فشل الاتصال أثناء جلب تفاصيل القالب: ${errorText(e)}';
+          'تفاصيل الدفعات غير متاحة الآن، وتُحسب المواعيد عند الإرسال.';
     }
     if (mounted) setState(() => _loadingPaymentSchedule = false);
   }
@@ -1324,10 +1324,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       _loadingTermsText = true;
     });
     try {
-      final template = await ErpService.getDoc(
+      final template = (await ErpService.getDocSaved(
         'Terms and Conditions',
         result.name,
-      );
+      )).doc;
       final terms = template['terms'] as String?;
       if (terms != null) _termsController.text = stripHtml(terms);
     } catch (_) {

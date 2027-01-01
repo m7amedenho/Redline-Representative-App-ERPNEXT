@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../local_db/app_database.dart';
 import '../local_db/sync_job_type.dart';
+import '../services/cache_service.dart';
 import '../services/erp_service.dart';
 import '../services/sync_engine.dart';
 import '../theme/app_theme.dart';
@@ -61,11 +62,12 @@ class DocumentAttachmentsState extends State<DocumentAttachments> {
 
   Future<void> reload() async {
     try {
-      final files = await ErpService.getAttachments(
-        widget.doctype,
-        widget.name,
+      final files = await CacheService.getListCached(
+        cacheDoctype: 'DocumentFiles',
+        cacheKey: '${widget.doctype}|${widget.name}',
+        fetch: () => ErpService.getAttachments(widget.doctype, widget.name),
       );
-      if (mounted) setState(() => _saved = files);
+      if (mounted) setState(() => _saved = files.rows);
     } catch (_) {
       // What is already shown stays.
     } finally {

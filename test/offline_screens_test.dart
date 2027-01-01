@@ -11,6 +11,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:red_erp/local_db/app_database.dart';
+import 'package:red_erp/screens/document_detail_screen.dart';
+import 'package:red_erp/screens/material_request_screen.dart';
 import 'package:red_erp/screens/payment_entry_screen.dart';
 import 'package:red_erp/screens/sales_invoice_screen.dart';
 import 'package:red_erp/screens/sales_order_screen.dart';
@@ -132,6 +134,32 @@ class _Server implements HttpClientAdapter {
         },
       };
     }
+    if (path.endsWith('get_pending_transfers')) {
+      return {
+        'message': [
+          {
+            'name': 'STE-1',
+            'posting_date': '2026-12-30',
+            'items': [
+              {'item_code': 'I-1', 'item_name': 'مبيد أول', 'qty': 5},
+            ],
+          },
+        ],
+      };
+    }
+    if (path.endsWith('field_delivery.inbox')) {
+      return {
+        'message': [
+          {
+            'name': 'N-1',
+            'subject': 'تمت الموافقة على الفاتورة',
+            'type': 'Alert',
+            'read': 0,
+            'creation': '2026-12-30 10:00:00',
+          },
+        ],
+      };
+    }
     return switch (path.split('/api/resource/').last) {
       'Sales Invoice' when query.contains('is_opening') => rows([
         {
@@ -142,6 +170,38 @@ class _Server implements HttpClientAdapter {
           'posting_date': '2026-12-20',
           'custom_رقم_الفاتورة_الورقية': '55',
         },
+      ]),
+      'Sales Invoice' when query.contains('workflow_state') => rows([
+        {
+          'name': 'INV-9',
+          'customer': 'C-1',
+          'customer_name': 'محل السلام',
+          'grand_total': 700,
+          'docstatus': 1,
+          'modified': '2026-12-30 10:00:00',
+        },
+      ]),
+      'Sales Invoice/INV-9' => {
+        'data': {
+          'doctype': 'Sales Invoice',
+          'name': 'INV-9',
+          'docstatus': 1,
+          'customer': 'C-1',
+          'customer_name': 'محل السلام',
+          'due_date': '2027-01-30',
+          'grand_total': 700,
+          'outstanding_amount': 700,
+          'modified': '2026-12-30 10:00:00',
+          'items': [
+            {'item_code': 'I-1', 'item_name': 'مبيد أول', 'qty': 14},
+          ],
+        },
+      },
+      'Issue' => rows([
+        {'name': 'ISS-1', 'subject': 'طلب كتالوج', 'status': 'Open'},
+      ]),
+      'Warehouse' => rows([
+        {'name': 'CAR', 'warehouse_name': 'سيارة ١'},
       ]),
       'Sales Person' => rows([
         {'name': 'SP-1'},
@@ -475,6 +535,71 @@ void main() {
     expect(find.byType(ItemLineCard, skipOffstage: false), findsNothing);
     expect(server.posted, isEmpty);
     await leave(tester);
+  });
+
+  testWidgets('an invoice nobody opened before opens with no server', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      const DocumentDetailScreen(doctype: 'Sales Invoice', name: 'INV-9'),
+    );
+    await settle(tester, 20);
+    expect(find.textContaining('نسخة محفوظة'), findsOneWidget);
+    expect(find.text('مبيد أول'), findsOneWidget);
+    expect(find.text('تم الإرسال'), findsNothing);
+    await shoot(tester, 'saved_invoice');
+    // Its money can be taken too.
+    await tester.tap(find.textContaining('تحصيل دفعة'));
+    await settle(tester, 20);
+    expect(find.byType(PaymentEntryScreen), findsOneWidget);
+    expect(find.text('محل السلام'), findsWidgets);
+    await leave(tester);
+  });
+
+  testWidgets('goods are received with no server, and told to it later', (
+    tester,
+  ) async {
+    await open(tester, const MaterialRequestScreen());
+    await tester.tap(find.text('شحنات واردة'));
+    await settle(tester);
+    await tester.tap(find.text('STE-1'));
+    await settle(tester, 4);
+    await tester.tap(find.byType(SwipeToConfirmButton).first);
+    await settle(tester, 3);
+    if (find.text('تأكيد').evaluate().isNotEmpty) {
+      await tester.tap(find.text('تأكيد'));
+    }
+    await settle(tester, 20);
+    final job = await queued(tester, 'genericApiCall');
+    expect(job, {
+      'operation': 'receiveTransfer',
+      'name': 'STE-1',
+      'items': [
+        {'item_code': 'I-1', 'qty': 5.0},
+      ],
+    });
+    await leave(tester);
+  });
+
+  test('what was read once is read again with no server', () async {
+    Future<List<Object?>> read() async => [
+      await ErpService.inbox(),
+      await ErpService.getListSaved('Issue', fields: const ['name']),
+      (await ErpService.getDocSaved('Sales Person', 'SP-1')).doc,
+    ];
+    final first = await read();
+    server.down = true;
+    expect(await read(), first);
+    expect(
+      (await ErpService.getDocSaved('Sales Person', 'SP-1')).savedAt,
+      isNotNull,
+    );
+    // Never read: said, not shown as empty.
+    await expectLater(
+      ErpService.getDocSaved('Sales Person', 'SP-2'),
+      throwsA(isA<ErpException>()),
+    );
   });
 
   test('stock is that of the user car alone', () async {

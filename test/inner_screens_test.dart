@@ -671,6 +671,30 @@ void main() {
     await leave(tester);
   });
 
+  testWidgets('a page has a plain way back and its title in the middle', (
+    tester,
+  ) async {
+    await show(tester, const Scaffold(body: SizedBox()));
+    final navigator = tester.state<NavigatorState>(
+      find.byType(Navigator).first,
+    );
+    navigator.push(
+      MaterialPageRoute<void>(builder: (_) => const DueInvoicesScreen()),
+    );
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final back = find.byType(BackButton);
+    expect(back, findsOneWidget);
+    expect(
+      find.descendant(of: back, matching: find.byType(DecoratedBox)),
+      findsNothing,
+    );
+    expect(tester.getCenter(find.text('فواتير المستحقات')).dx, closeTo(180, 1));
+    await shoot(tester, 'bar');
+    await leave(tester);
+  });
+
   testWidgets('the due dates offer themselves to the calendar', (tester) async {
     await show(tester, const DueInvoicesScreen());
     expect(find.text('إضافة المواعيد إلى تقويم الهاتف'), findsOneWidget);

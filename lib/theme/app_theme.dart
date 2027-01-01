@@ -64,25 +64,6 @@ class AppRadius {
   static const double field = 16.0;
 }
 
-/// The button at the start of the bar: back, or close.
-class _BarButton extends StatelessWidget {
-  const _BarButton(this.icon);
-
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 42,
-    height: 42,
-    decoration: BoxDecoration(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: AppColors.line),
-    ),
-    child: Icon(icon, size: 21, color: AppColors.black),
-  );
-}
-
 /// The tabs of a screen: a white strip under its title, with the chosen one
 /// in the company colour.
 class AppTabs extends StatelessWidget implements PreferredSizeWidget {
@@ -158,10 +139,10 @@ class AppTheme {
         foregroundColor: AppColors.black,
         elevation: 0,
         scrolledUnderElevation: 0,
-        centerTitle: false,
+        centerTitle: true,
         toolbarHeight: 64,
-        leadingWidth: 68,
-        titleSpacing: 20,
+        leadingWidth: 60,
+        titleSpacing: 8,
         actionsPadding: const EdgeInsetsDirectional.only(end: 12),
         systemOverlayStyle: SystemUiOverlayStyle.dark,
         titleTextStyle: GoogleFonts.ibmPlexSansArabic(
@@ -171,9 +152,8 @@ class AppTheme {
         ),
       ),
       actionIconTheme: ActionIconThemeData(
-        backButtonIconBuilder: (_) =>
-            const _BarButton(Icons.arrow_back_rounded),
-        closeButtonIconBuilder: (_) => const _BarButton(Icons.close_rounded),
+        backButtonIconBuilder: (_) => const Icon(Icons.arrow_back_rounded),
+        closeButtonIconBuilder: (_) => const Icon(Icons.close_rounded),
       ),
       // See [AppTabs], the strip they are in.
       tabBarTheme: TabBarThemeData(

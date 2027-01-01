@@ -40,7 +40,7 @@ class _IssuesScreenState extends State<IssuesScreen> {
       _error = null;
     });
     try {
-      final rows = await ErpService.getList(
+      final rows = await ErpService.getListSaved(
         'Issue',
         fields: const [
           'name',
@@ -265,8 +265,15 @@ class _CreateIssueSheetState extends State<_CreateIssueSheet> {
       'status': 'Open',
     };
     try {
+      Map<String, dynamic>? created;
       if (SyncStatusService().isOnline) {
-        final created = await ErpService.createDoc('Issue', body);
+        try {
+          created = await ErpService.createDoc('Issue', body);
+        } on ErpException catch (e) {
+          if (!e.isConnectivityFailure) rethrow;
+        }
+      }
+      if (created != null) {
         await _attachments.attachTo('Issue', created['name'] as String?);
       } else {
         await _attachments.handOver(

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../utils/arabic_search.dart';
+import '../services/cache_service.dart';
 import '../services/erp_service.dart';
+import '../utils/arabic_search.dart';
+import '../utils/companies.dart';
+import '../utils/erp_error_handling.dart';
 
 class StockBalanceScreen extends StatefulWidget {
   const StockBalanceScreen({super.key});
@@ -29,20 +32,24 @@ class _StockBalanceScreenState extends State<StockBalanceScreen> {
       _error = null;
     });
     try {
-      final rows = await ErpService.callMethodList(
-        '/api/method/red_app.mobile_team.stock_balance',
-      );
+      final rows = (await CacheService.getListCached(
+        cacheDoctype: 'Stock_balance',
+        cacheKey: Companies.key('mine'),
+        fetch: () async => [
+          for (final row in (await ErpService.callMethodList(
+            '/api/method/red_app.mobile_team.stock_balance',
+          )).whereType<Map>())
+            Map<String, dynamic>.from(row),
+        ],
+      )).rows;
       if (mounted) {
         setState(() {
           _detailFutures.clear();
-          _rows = rows
-              .whereType<Map>()
-              .map((row) => Map<String, dynamic>.from(row))
-              .toList();
+          _rows = rows;
         });
       }
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = errorText(error));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -64,7 +71,7 @@ class _StockBalanceScreenState extends State<StockBalanceScreen> {
         final name = batch['batch_no'].toString();
         final date = batch['expiry_date']?.toString();
         details.add(
-          'Batch $name: ${batch['qty']} ${row['uom']}'
+          'التشغيلة $name: ${batch['qty']} ${row['uom']}'
           '${date == null || date.isEmpty ? '' : ' • الصلاحية: $date'}',
         );
       }
@@ -75,7 +82,7 @@ class _StockBalanceScreenState extends State<StockBalanceScreen> {
         warehouse: warehouse,
       );
       for (final serial in serials) {
-        details.add('Serial: ${serial['serial_no'] ?? serial['name']}');
+        details.add('الرقم التسلسلي: ${serial['serial_no'] ?? serial['name']}');
       }
     }
     return details;

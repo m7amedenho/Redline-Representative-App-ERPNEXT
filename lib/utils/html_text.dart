@@ -14,12 +14,12 @@ final _blankLinesPattern = RegExp(r'\n{3,}');
 String stripHtml(String input) {
   // 1. Replace block line breaks first so paragraph separation is preserved
   final withBreaks = input.replaceAll(_blockBreakPattern, '\n');
-  
+
   // 2. Remove all HTML tags BEFORE unescaping HTML entities!
   // This prevents attributes like data-value="&lt;a ... &gt; ... " from
   // having their &gt; unescaped into '>' which causes the tag regex to end early.
   final withoutTags = withBreaks.replaceAll(_tagPattern, '');
-  
+
   // 3. Unescape HTML entities on the clean text content
   final unescaped = withoutTags
       .replaceAll('&nbsp;', ' ')
@@ -30,7 +30,7 @@ String stripHtml(String input) {
       .replaceAll('&#39;', "'")
       .replaceAll('\ufeff', '')
       .replaceAll('\u200b', '');
-  
+
   return unescaped
       .replaceAll(_whitespacePattern, ' ')
       .replaceAll(_blankLinesPattern, '\n\n')
