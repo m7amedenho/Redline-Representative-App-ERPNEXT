@@ -108,6 +108,15 @@ Future<void> openDocumentFromNotification(String doctype, String name) async {
   _router.push(route);
 }
 
+/// From the notice of the background upload, see `BackgroundUploads`.
+void openSyncQueue() {
+  if (_router.routerDelegate.currentConfiguration.isNotEmpty &&
+      _router.state.uri.path == '/sync-queue') {
+    return;
+  }
+  _router.push('/sync-queue');
+}
+
 final _router = GoRouter(
   initialLocation: '/',
   routes: [

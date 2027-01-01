@@ -27,8 +27,8 @@ class PhotoUploads {
   ];
   static const _together = 2;
 
-  /// Told after every change whether files are waiting, to keep the
-  /// background task only as long as it is of use.
+  /// Told after every change whether files or documents are waiting, to keep
+  /// the background task only as long as it is of use.
   static void Function(bool waiting)? onWaiting;
 
   /// Told when the next attempt is due.
@@ -82,7 +82,14 @@ class PhotoUploads {
               ..where((t) => _waiting(t, owners))
               ..orderBy([(t) => OrderingTerm.asc(t.nextAttemptAt)]))
             .get();
-    onWaiting?.call(waiting.isNotEmpty);
+    // The documents too, for the same task sends them.
+    final any =
+        await (_db.jobsOf(owners)
+              ..where((t) => t.status.equals(SyncJobStatus.pending.name))
+              ..where((t) => t.dependsOnJobId.isNull())
+              ..limit(1))
+            .get();
+    onWaiting?.call(any.isNotEmpty);
     if (waiting.isNotEmpty && !_signedOut) {
       onLater?.call(waiting.first.nextAttemptAt ?? DateTime.now());
     }

@@ -180,7 +180,8 @@ class _Card extends StatelessWidget {
                 const SizedBox(height: 10),
                 const Text(
                   'حُفظ التسجيل على هذا الهاتف وأُضيف إلى قائمة الانتظار، '
-                  'وسيُرسل إلى الخادم تلقائيًا عند عودة الاتصال والتطبيق مفتوح.',
+                  'وسيُرسل إلى الخادم تلقائيًا بعد عودة الاتصال، '
+                  'حتى إن أغلقت التطبيق، ويصلك إشعار عند اكتمال الإرسال.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 14, height: 1.7),
                 ),

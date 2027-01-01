@@ -25,7 +25,11 @@ class SyncEngine {
   @visibleForTesting
   static void debugUse(AppDatabase db) => _instance = SyncEngine._(db);
 
-  SyncEngine._(this._db) {
+  /// For the background task while the app is closed: no listeners, no
+  /// timers, documents only, through [sendDocuments].
+  SyncEngine.background(this._db, {this.mayGoOn}) : _live = false;
+
+  SyncEngine._(this._db) : _live = true, mayGoOn = null {
     // Only reacts to a genuine offline→online transition with something
     // actually queued — `SyncStatusService` notifies on every change
     // (pending count, `isChecking`, ...), and `drainQueue` itself calls
@@ -57,8 +61,27 @@ class SyncEngine {
   factory SyncEngine() => _instance ??= SyncEngine._(AppDatabase.instance);
 
   final AppDatabase _db;
+  final bool _live;
+
+  /// Asked before every document; the background task stops for the app.
+  final bool Function()? mayGoOn;
+
+  /// Waits for a background task that is still sending, before this app
+  /// takes what was left half sent for interrupted.
+  static Future<void> Function()? beforeFirst;
+
+  /// Told after every round that moved something how many documents reached
+  /// the server and how many now need the user.
+  static void Function(int sent, int review)? onSent;
+
+  /// How long a document whose answer was lost waits before it is sent again:
+  /// the server may still be at work on it.
+  static const _afterLost = Duration(minutes: 2);
+  static const _mostLost = 10;
+
   late final _photos = PhotoUploads(_db, onLater: _later);
   Timer? _timer;
+  DateTime? _timerAt;
   bool _now = false;
   late final VoidCallback _statusListener;
   bool _draining = false;
@@ -103,6 +126,8 @@ class SyncEngine {
       await _insertAttachments(files, const {}, owner, waitFor: id);
       return id;
     });
+    // At once: the app may be closed before the server has answered.
+    PhotoUploads.onWaiting?.call(true);
     unawaited(drainQueue());
     // Expenses always pass through the queue, server or no server; their
     // screen waits for the answer and decides for itself.
@@ -218,6 +243,8 @@ class SyncEngine {
           !_draining) {
         return null;
       }
+      // The answer was lost; it goes again later by itself.
+      if (job.nextAttemptAt != null) return null;
       await Future<void>.delayed(const Duration(milliseconds: 400));
     }
     return null;
@@ -230,51 +257,51 @@ class SyncEngine {
   /// waiting for their next attempt go too.
   Future<void> drainQueue({bool now = false}) async {
     _now |= now;
-    if (!await _sendDocuments()) return;
+    if (!await sendDocuments()) return;
     final all = _now;
     _now = false;
     await _photos.run(now: all);
   }
 
   /// Whether the server could still be reached at the end.
-  Future<bool> _sendDocuments() async {
+  Future<bool> sendDocuments() async {
     if (_draining) {
       _drainRequested = true;
       return false;
     }
     _draining = true;
+    var sent = 0, review = 0;
     try {
       final owners = await AuthService.owners();
       if (owners.isNotEmpty) await _db.adoptJobs(owners.first);
       if (!_recovered) {
-        await (_db.update(_db.syncJobs)
-              ..where((t) => t.status.equals('inProgress'))
-              ..where(
-                (t) => t.jobType.equals(SyncJobType.photoAttach.name).not(),
-              ))
-            .write(
-              const SyncJobsCompanion(
-                status: Value('needsReview'),
-                lastError: Value(
-                  'توقف التطبيق أثناء الإرسال. راجع المستندات قبل إعادة المحاولة.',
-                ),
-              ),
-            );
+        if (_live) await beforeFirst?.call();
+        await _recover();
         _recovered = true;
       }
-      if (!await SyncStatusService().checkNow()) return false;
+      if (!await SyncStatusService().checkNow()) {
+        // One of an older version may not have asked for the background task.
+        if (_live && (await _waiting(owners).get()).isNotEmpty) {
+          PhotoUploads.onWaiting?.call(true);
+        }
+        return false;
+      }
       while (true) {
         final job =
-            await (_db.jobsOf(owners)
-                  ..where((t) => t.status.equals(SyncJobStatus.pending.name))
+            await (_waiting(owners)
                   ..where(
-                    (t) => t.jobType.equals(SyncJobType.photoAttach.name).not(),
+                    (t) =>
+                        t.nextAttemptAt.isNull() |
+                        t.nextAttemptAt.isSmallerOrEqualValue(DateTime.now()),
                   )
-                  ..where((t) => t.dependsOnJobId.isNull())
                   ..orderBy([(t) => OrderingTerm.asc(t.id)])
                   ..limit(1))
                 .getSingleOrNull();
-        if (job == null) return true;
+        if (job == null) {
+          await _planNext(owners);
+          return true;
+        }
+        if (!(mayGoOn?.call() ?? true)) return false;
 
         // Re-verify before EVERY job, not just once at the start — a
         // multi-item queue on a flaky connection can easily lose
@@ -285,20 +312,103 @@ class SyncEngine {
           _drainRequested = true;
           return false;
         }
-        await _processJob(job);
+        switch (await _processJob(job)) {
+          case SyncJobStatus.success:
+            sent++;
+          case SyncJobStatus.failed || SyncJobStatus.needsReview:
+            review++;
+          case SyncJobStatus.inProgress:
+            break; // Taken by somebody else meanwhile.
+          case SyncJobStatus.pending:
+            // Signed out, or the server went away in the middle of it.
+            await _planNext(owners);
+            return false;
+        }
       }
     } finally {
       _draining = false;
-      if (_drainRequested) {
+      if (sent + review > 0) onSent?.call(sent, review);
+      if (_live && _drainRequested) {
         _drainRequested = false;
         unawaited(drainQueue());
       }
     }
   }
 
+  /// The documents still to be sent.
+  SimpleSelectStatement<$SyncJobsTable, SyncJob> _waiting(
+    List<String> owners,
+  ) => _db.jobsOf(owners)
+    ..where((t) => t.status.equals(SyncJobStatus.pending.name))
+    ..where((t) => t.jobType.equals(SyncJobType.photoAttach.name).not())
+    ..where((t) => t.dependsOnJobId.isNull());
+
+  /// After the app was closed in the middle of sending. What the server
+  /// recognises by its key goes again; the rest is for the user to check.
+  Future<void> _recover() async {
+    final stopped =
+        await (_db.select(_db.syncJobs)
+              ..where((t) => t.status.equals(SyncJobStatus.inProgress.name))
+              ..where(
+                (t) => t.jobType.equals(SyncJobType.photoAttach.name).not(),
+              ))
+            .get();
+    for (final job in stopped) {
+      final again = await _mayRepeat(job);
+      await (_db.update(
+        _db.syncJobs,
+      )..where((t) => t.id.equals(job.id) & t.status.equals(job.status))).write(
+        again
+            ? SyncJobsCompanion(
+                status: Value(SyncJobStatus.pending.name),
+                nextAttemptAt: Value(DateTime.now().add(_afterLost)),
+              )
+            : const SyncJobsCompanion(
+                status: Value('needsReview'),
+                lastError: Value(
+                  'توقف التطبيق أثناء الإرسال. راجع المستندات قبل إعادة المحاولة.',
+                ),
+              ),
+      );
+    }
+  }
+
+  /// Whether sending [job] twice still makes one document: the server keeps
+  /// the key it was sent with and answers a second time with the same one.
+  static Future<bool> _mayRepeat(SyncJob job) async {
+    try {
+      final payload = jsonDecode(job.payload) as Map;
+      if (payload['requestId'] != null ||
+          payload['custom_mobile_receipt_key'] != null) {
+        return true;
+      }
+      return payload['_mobileKey'] != null && await ErpService.mayBeFieldSite;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _planNext(List<String> owners) async {
+    if (!_live) return;
+    final next =
+        await (_waiting(owners)
+              ..where((t) => t.nextAttemptAt.isNotNull())
+              ..orderBy([(t) => OrderingTerm.asc(t.nextAttemptAt)])
+              ..limit(1))
+            .getSingleOrNull();
+    if (next?.nextAttemptAt case final at?) _later(at);
+  }
+
   void _later(DateTime at) {
     if (!SyncStatusService.mayWorkInBackground) return;
+    final planned = _timerAt;
+    if ((_timer?.isActive ?? false) &&
+        planned != null &&
+        planned.isBefore(at)) {
+      return;
+    }
     _timer?.cancel();
+    _timerAt = at;
     final wait = at.difference(DateTime.now());
     _timer = Timer(
       wait < const Duration(seconds: 1) ? const Duration(seconds: 1) : wait,
@@ -319,8 +429,22 @@ class SyncEngine {
         ];
       });
 
-  Future<void> _processJob(SyncJob job) async {
-    await _setStatus(job.id, SyncJobStatus.inProgress);
+  /// What became of [job]; [SyncJobStatus.pending] when it has to wait.
+  Future<SyncJobStatus> _processJob(SyncJob job) async {
+    // Only one sends it, should the background task be at work too.
+    final taken =
+        await (_db.update(_db.syncJobs)..where(
+              (t) =>
+                  t.id.equals(job.id) &
+                  t.status.equals(SyncJobStatus.pending.name),
+            ))
+            .write(
+              SyncJobsCompanion(
+                status: Value(SyncJobStatus.inProgress.name),
+                nextAttemptAt: const Value(null),
+              ),
+            );
+    if (taken == 0) return SyncJobStatus.inProgress;
     try {
       final payload = jsonDecode(job.payload) as Map<String, dynamic>;
       final result = await _replay(job, payload);
@@ -346,29 +470,47 @@ class SyncEngine {
           ),
         );
       });
+      return SyncJobStatus.success;
     } catch (e) {
       final message = e is ErpException
           ? e.message
           : 'حدث خطأ غير متوقع أثناء إعادة الإرسال';
+      // The session is over: nothing was recorded, and it goes after signing in.
+      final signedOut = e is ErpException && e.sessionExpired;
+      // The server went away: no answer, or one of the proxy before it.
+      final lost =
+          e is ErpException &&
+          (!e.serverRejected || const {502, 503, 504}.contains(e.statusCode));
+      if (signedOut ||
+          lost && job.retryCount < _mostLost && await _mayRepeat(job)) {
+        await (_db.update(
+          _db.syncJobs,
+        )..where((t) => t.id.equals(job.id))).write(
+          SyncJobsCompanion(
+            status: Value(SyncJobStatus.pending.name),
+            lastError: Value(message),
+            retryCount: Value(job.retryCount + (signedOut ? 0 : 1)),
+            nextAttemptAt: Value(
+              signedOut ? null : DateTime.now().add(_afterLost),
+            ),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+        return SyncJobStatus.pending;
+      }
+      final status = e is ErpException && e.serverRejected && !lost
+          ? SyncJobStatus.failed
+          : SyncJobStatus.needsReview;
       await (_db.update(_db.syncJobs)..where((t) => t.id.equals(job.id))).write(
         SyncJobsCompanion(
-          status: Value(
-            e is ErpException && e.serverRejected
-                ? SyncJobStatus.failed.name
-                : 'needsReview',
-          ),
+          status: Value(status.name),
           lastError: Value(message),
           retryCount: Value(job.retryCount + 1),
           updatedAt: Value(DateTime.now()),
         ),
       );
+      return status;
     }
-  }
-
-  Future<void> _setStatus(int jobId, SyncJobStatus status) {
-    return (_db.update(_db.syncJobs)..where((t) => t.id.equals(jobId))).write(
-      SyncJobsCompanion(status: Value(status.name)),
-    );
   }
 
   Future<_ReplayResult> _replay(

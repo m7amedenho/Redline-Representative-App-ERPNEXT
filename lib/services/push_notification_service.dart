@@ -5,7 +5,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../firebase_options.dart';
-import '../main.dart' show openDocumentFromNotification;
+import '../main.dart' show openDocumentFromNotification, openSyncQueue;
 import '../utils/notification_taps.dart';
 import 'auth_service.dart';
 import 'erp_service.dart';
@@ -167,6 +167,7 @@ class PushNotificationService {
     if (!await _belongsToSession(data)) return;
     final id = data['event_id'] ?? data['_message_id'];
     if (!await _taps.isNew(id?.toString())) return;
+    if (data['open'] == 'sync-queue') return openSyncQueue();
     unawaited(_markPushRead(data));
     final doctype = data['doctype'];
     final name = data['name'];
