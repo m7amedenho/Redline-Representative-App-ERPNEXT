@@ -70,13 +70,16 @@ def on_notification_log_inserted(doc, method=None):
 WORKFLOW_DOCTYPES = {"Sales Order", "Sales Invoice", "Customer", "Material Request"}
 
 
+ENDED = ("معتمد", "مرفوض", "تم النقل")
+
+
 def push_title(subject, doctype=None):
     """The app shows any title holding " • " silently, below the other alerts.
 
-    That suits the step by step updates of a document in approval. Everything
-    else must appear on the phone screen, so its title goes without the mark.
+    That suits the step by step updates of a document in approval. Its end and
+    everything else must appear on the phone screen, so its title goes without the mark.
     """
-    if doctype in WORKFLOW_DOCTYPES or subject.startswith(("عليك الدور", "مطلوب تعديل منك")):
+    if (doctype in WORKFLOW_DOCTYPES and not subject.startswith(ENDED)) or subject.startswith(("عليك الدور", "مطلوب تعديل منك")):
         return subject
     return subject.replace(" • ", " - ")
 

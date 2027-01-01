@@ -13,6 +13,7 @@ STAGES = {
     "في انتظار أمين المخزن": {"Stock User","Stock Manager"},
 }
 CORRECTION="مطلوب تعديل"
+MAIN_STORE="المخزن الرئيسي - البذور - ANAHDA"
 
 
 def digest(*parts):
@@ -22,7 +23,8 @@ def digest(*parts):
 def channels(owner, stage, prior, actors, changed):
     targets={u:"update" for u in (set(prior)|{owner}) if u} if changed or stage in ("مرفوض",CORRECTION) else {}
     if stage not in STAGES and stage not in (CORRECTION,"مسودة"):
-        targets[owner]="update"
+        # It has ended: everyone who took part hears of it.
+        targets={u:"update" for u in set(prior)|{owner} if u}
     if stage==CORRECTION:
         targets[owner]="revision"
     elif stage in STAGES:
@@ -44,13 +46,21 @@ def _mail_users():
     return {ids[0] for ids in aliases.values() if len(ids)==1}
 
 
-def _actors(doc, stage):
+def _naming(doc, label):
+    """The document as people know it: a customer by name, anything else by its number and customer."""
+    if doc.doctype=="Customer":
+        return f"{label} {doc.customer_name or doc.name}"
+    customer=doc.get("customer_name")
+    return f"{label} {doc.name}"+(f" - {customer}" if customer else "")
+
+
+def _actors(doc, stage, owner=None):
     if stage not in STAGES:
         return set()
     if stage=="في انتظار أمين المخزن":
         users={u for u in _mail_users() if u.partition("@")[0].lower().startswith("seed")}
     elif stage=="في انتظار مدير المنطقة":
-        users=set(legacy.manager_users(doc.owner))
+        users=set(legacy.manager_users(owner or doc.owner))
     else:
         from frappe.model.workflow import get_workflow_name
         from frappe.workflow.doctype.workflow_action.workflow_action import get_next_possible_transitions,get_users_next_action_data
@@ -59,6 +69,41 @@ def _actors(doc, stage):
         users=set(get_users_next_action_data([t for t in transitions if t.allowed in STAGES[stage]],doc))
     return {u for u in users if STAGES[stage].intersection(frappe.get_roles(u)) and
             legacy._user_in_company(u,doc.get("company")) and frappe.has_permission(doc.doctype,"read",doc,user=u)}
+
+
+def _goods_message(doc, title):
+    """What the storekeeper has to prepare, complete in the mail itself."""
+    rep=doc.get("المندوب") or frappe.db.get_value("Sales Person",{"custom_user":doc.owner},"name") or frappe.utils.get_fullname(doc.owner)
+    customer=doc.get("customer_name") or (doc.get("customer") and frappe.db.get_value("Customer",doc.customer,"customer_name"))
+    date=doc.get("delivery_date") or doc.get("schedule_date")
+    facts=[("المندوب",rep),("العميل",customer),("تاريخ التسليم",date and frappe.utils.formatdate(date,"dd-MM-yyyy")),("الشركة",doc.company)]
+    cell='style="border:1px solid #d5dae1;padding:8px"'
+    rows="".join(f"<tr><td {cell}>{escape(str(row.item_name or row.item_code))}</td>"
+        f"<td {cell} align=\"center\">{frappe.utils.flt(row.qty):g} {escape(str(row.uom or ''))}</td>"
+        f"<td {cell}>{escape(str(row.get('warehouse') or ''))}</td></tr>" for row in doc.items)
+    url=escape(frappe.utils.get_url_to_form(doc.doctype,doc.name),quote=True)
+    return (f'<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;font-size:14px"><h3>{escape(title)}</h3>'
+        +"".join(f"<p style=\"margin:4px 0\">{name}: <b>{escape(str(value))}</b></p>" for name,value in facts if value)
+        +f'<table style="border-collapse:collapse;margin:14px 0"><tr style="background:#eef1f5"><th {cell}>الصنف</th><th {cell}>الكمية</th>'
+        f'<th {cell}>المخزن</th></tr>{rows}</table><p><a href="{url}">فتح المستند في النظام</a></p></div>')
+
+
+def _mail_approved_order(doc):
+    """An approved order whose goods are all in the main store makes no goods request, so it is mailed by itself."""
+    if doc.doctype!="Sales Order" or doc.workflow_state!="معتمد نهائيا" or doc.company!="بذور":
+        return
+    if any(row.warehouse!=MAIN_STORE for row in doc.items):
+        return
+    mail=_mail_users()
+    for user in (u for u in mail if u.partition("@")[0].lower().startswith("seed")):
+        # Once for each order, whatever is changed in it later.
+        if frappe.db.exists("Email Queue",{"reference_doctype":doc.doctype,"reference_name":doc.name,"message_id":["like","storekeeper-%"]}):
+            continue
+        address=frappe.db.get_value("User",user,"email")
+        if address:
+            subject=f"طلبية معتمدة للصرف • {doc.name}"
+            frappe.sendmail(recipients=[address],subject=subject,message=_goods_message(doc,subject),reference_doctype=doc.doctype,
+                            reference_name=doc.name,message_id=f"storekeeper-{digest(doc.name)[:24]}@{frappe.local.site}",now=False)
 
 
 def updated(doc,method=None):
@@ -76,7 +121,7 @@ def updated(doc,method=None):
             return
     event=digest(doc.doctype,doc.name,str(doc.modified),stage)
     frappe.enqueue("red_app.field_delivery.dispatch",queue="short",enqueue_after_commit=True,
-        doctype=doc.doctype,name=doc.name,version=str(doc.modified),event=event,changed=changed,
+        doctype=doc.doctype,name=doc.name,version=str(doc.modified),event_key=event,changed=changed,
         job_id="field-"+event,deduplicate=True)
 
 
@@ -90,7 +135,11 @@ def action_updated(doc,method=None):
         return legacy.on_workflow_action_updated(doc,method)
 
 
-def dispatch(doctype,name,version,event,changed):
+def dispatch(doctype,name,version,event_key=None,changed=False,event=None):
+    # frappe.enqueue owns an `event` kwarg, so the key travels as event_key.
+    event=event_key or event
+    if not event:
+        return
     if frappe.local.site!=SITE or not frappe.db.exists(doctype,name):
         return
     doc=frappe.get_doc(doctype,name,for_update=True)
@@ -99,9 +148,11 @@ def dispatch(doctype,name,version,event,changed):
     stage=doc.workflow_state
     filters={"document_type":doctype,"document_name":name,"custom_delivery_key":["is","set"]}
     prior=frappe.get_all("Notification Log",filters=filters,pluck="for_user")
-    actors=_actors(doc,stage)
+    from red_app.document_path import moves_of,writer
+    owner=writer(doc.owner,moves_of(doctype,name))
+    actors=_actors(doc,stage,owner)
     previous=frappe.get_all("Notification Log",filters=dict(filters,custom_field_pending=1),fields=["name","for_user","custom_delivery_key"])
-    targets=channels(doc.owner,stage,prior,actors,changed)
+    targets=channels(owner,stage,prior,actors,changed)
     for row in previous:
         if row.custom_delivery_key!=digest(event,row.for_user):
             frappe.db.set_value("Notification Log",row.name,"custom_field_pending",0,update_modified=False)
@@ -111,20 +162,26 @@ def dispatch(doctype,name,version,event,changed):
             continue
         if not frappe.has_permission(doctype,"read",doc,user=user):
             continue
+        if kind=="update" and user==doc.modified_by:
+            continue  # Their own doing.
         key=digest(event,user)
         if frappe.db.exists("Notification Log",{"custom_delivery_key":key}):
             continue
         tag={"revision":"مطلوب تعديل منك","action":"عليك الدور","update":"تم التعديل" if changed else stage}[kind]
-        subject=f"{tag} • {legacy.DOCTYPE_LABELS.get(doctype,doctype)} {name}"
-        message=f'<div dir="rtl">{escape(subject)}<br>{escape(stage)}</div>'
+        subject=f"{tag} • {_naming(doc,legacy.DOCTYPE_LABELS.get(doctype,doctype))}"
+        message=f'<div dir="rtl">{escape(stage)} | بواسطة: {escape(frappe.utils.get_fullname(doc.modified_by))}</div>'
         frappe.get_doc(dict(doctype="Notification Log",type="Alert",for_user=user,subject=subject,
             email_content=message,document_type=doctype,document_name=name,custom_delivery_key=key,
             custom_field_pending=int(kind!="update"))).insert(ignore_permissions=True)
         if kind!="update" and user in mail and not (changed and user in {r.for_user for r in previous}):
             address=frappe.db.get_value("User",user,"email")
             if address:
+                if stage=="في انتظار أمين المخزن":
+                    message=_goods_message(doc,subject)
                 frappe.sendmail(recipients=[address],subject=subject,message=message,
                                 reference_doctype=doctype,reference_name=name,now=False)
+    if not changed:
+        _mail_approved_order(doc)
 
 
 @frappe.whitelist()

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../firebase_options.dart';
 import '../main.dart' show openDocumentFromNotification, openSyncQueue;
 import '../utils/notification_taps.dart';
+import '../utils/swiped_notices.dart';
 import 'auth_service.dart';
 import 'erp_service.dart';
 import 'prefetch_service.dart';
@@ -174,6 +175,39 @@ class PushNotificationService {
     if (doctype is String && name is String) {
       unawaited(openDocumentFromNotification(doctype, name));
       PrefetchService.handlePushRefresh(doctype);
+    }
+  }
+
+  static bool _readingSwiped = false;
+
+  /// Marks as read what the user swiped off the phone one by one. Kept on the
+  /// phone until the server has it.
+  static Future<void> readSwiped() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (_readingSwiped) return;
+    _readingSwiped = true;
+    try {
+      final user = await AuthService.currentUserId();
+      if (user == null) return;
+      final json = await _local.invokeMethod<String>('swiped') ?? '[]';
+      final swiped = readOfSwiped(
+        json,
+        user: user,
+        now: DateTime.now().millisecondsSinceEpoch,
+      );
+      for (final name in swiped.read) {
+        try {
+          await ErpService.markNotificationRead(name);
+        } on ErpException catch (e) {
+          if (e.isConnectivityFailure) return;
+          // Deleted meanwhile, say: asking again would not help.
+        }
+      }
+      await _local.invokeMethod<void>('forgetSwiped', swiped.until);
+    } catch (_) {
+      // The next time the app opens.
+    } finally {
+      _readingSwiped = false;
     }
   }
 

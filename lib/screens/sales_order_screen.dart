@@ -11,7 +11,6 @@ import '../widgets/attachment_field.dart';
 import '../utils/attachment_draft.dart';
 import '../utils/companies.dart';
 import '../utils/form_draft.dart';
-import '../utils/last_document.dart';
 import '../utils/arabic_search.dart';
 import '../utils/print_draft.dart';
 import '../local_db/sync_job_type.dart';
@@ -143,13 +142,6 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
   @override
   void initState() {
     super.initState();
-    // Only used to re-run build() so the submit button (create-tab only)
-    // shows/hides as the user switches tabs — same listener pattern as
-    // SalesInvoiceScreen's own TabController.
-    _tabController.addListener(() {
-      if (!_tabController.indexIsChanging) setState(() {});
-    });
-
     final editDoc = widget.editDoc;
     if (editDoc != null) _prefillFromExistingDoc(editDoc);
     _before = _entered();
@@ -283,62 +275,6 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
     _attachments.clear();
     setState(_resetOrderForm);
   }
-
-  bool _repeating = false;
-
-  /// The items of the customer's last آخر طلبية, at today's prices.
-  Future<void> _repeatLast() async {
-    final customer = _customer;
-    if (customer == null || _repeating) return;
-    setState(() => _repeating = true);
-    final messenger = ScaffoldMessenger.of(context);
-    String message;
-    try {
-      final last = await lastItems('Sales Order', customer.name);
-      if (!mounted || _customer?.name != customer.name) return;
-      if (last.items.isEmpty) {
-        message = 'لا توجد طلبية سابقة لهذا العميل.';
-      } else {
-        final added = [
-          for (final item in last.items)
-            _OrderLine(itemCode: item.code, itemName: item.name)
-              ..qty = item.qty,
-        ];
-        setState(() => _lines.addAll(added));
-        await Future.wait(_lines.where(added.contains).map(_fetchPriceForLine));
-        message =
-            'أُضيفت أصناف آخر طلبية بتاريخ ${last.date}. راجع الكميات قبل الحفظ.'
-            '${last.dropped > 0 ? ' لم تُضف أصناف لم تعد متاحة (${last.dropped}).' : ''}';
-      }
-    } catch (e) {
-      if (!mounted) return;
-      final error = handleErpError(context, e);
-      if (error == null) return;
-      message = error;
-    } finally {
-      if (mounted) setState(() => _repeating = false);
-    }
-    messenger.showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  Widget _repeatButton() => Padding(
-    padding: const EdgeInsets.only(top: 12),
-    child: OutlinedButton.icon(
-      onPressed: _repeating || _loadingPartyDetails ? null : _repeatLast,
-      icon: _repeating
-          ? const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : const Icon(Icons.replay_rounded, size: 18),
-      label: const Text('تكرار آخر طلبية للعميل'),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: AppColors.black,
-        minimumSize: const Size.fromHeight(48),
-      ),
-    ),
-  );
 
   @override
   void dispose() {
@@ -920,36 +856,19 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
     return total;
   }
 
-  /// Sum of `Sales Invoice.outstanding_amount` for this customer's
-  /// submitted invoices (`docstatus=1`, `outstanding_amount>0`) — a plain,
-  /// standard field, simpler and more direct than assembling it from
-  /// `get_outstanding_reference_documents`. Used both for the informational
-  /// line shown right after picking a customer, and — fetched fresh again —
-  /// by [_checkCreditLimit] at the moment of actually sending, since that's
-  /// a blocking financial check and shouldn't trust a value that might be
-  /// stale by then. Returns null on any failure (permission, network) —
-  /// callers show a diagnostic status instead of guessing.
-  Future<num?> _fetchCurrentOutstanding(String customerName) async {
-    try {
-      final invoices = await ErpService.getList(
-        'Sales Invoice',
-        filters: [
-          ['customer', '=', customerName],
-          ['docstatus', '=', 1],
-          ['outstanding_amount', '>', 0],
-        ],
-        fields: const ['outstanding_amount'],
-        limit: 200,
-      );
-      num total = 0;
-      for (final invoice in invoices) {
-        final amount = invoice['outstanding_amount'];
-        if (amount is num) total += amount;
-      }
-      return total;
-    } catch (_) {
-      return null;
-    }
+  /// What the customer owes in the company's accounts, opening balances and
+  /// receipts included. [live] refuses the copy saved on the phone: a refusal
+  /// must not rest on an old number.
+  Future<num?> _fetchCurrentOutstanding(
+    String customerName, {
+    bool live = false,
+  }) async {
+    final credit = await ErpService.getCustomerCreditStatus(
+      customerName,
+      company: Companies.instance.current,
+    );
+    if (credit == null || live && credit['_cachedAt'] != null) return null;
+    return credit['outstanding'] as num?;
   }
 
   /// Blocks the send if this order would push the customer's total debt
@@ -966,7 +885,10 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
       return true;
     }
 
-    final currentOutstanding = await _fetchCurrentOutstanding(customer.name);
+    final currentOutstanding = await _fetchCurrentOutstanding(
+      customer.name,
+      live: true,
+    );
     if (currentOutstanding == null) return true;
 
     try {
@@ -1179,6 +1101,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
             },
           );
           _lastSubmitWasQueued = true;
+          await SwipeToConfirmButton.celebrate();
           if (!mounted) return true;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -1189,6 +1112,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
           return true;
         }
         await ErpService.updateDoc('Sales Order', editName, fields);
+        await SwipeToConfirmButton.celebrate();
         if (!mounted) return true;
         Navigator.of(context).pop();
         return true;
@@ -1209,6 +1133,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
         );
         await _draft.finish();
         _lastSubmitWasQueued = true;
+        await SwipeToConfirmButton.celebrate();
         if (!mounted) return true;
         setState(_resetOrderForm);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1230,6 +1155,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
       await _attachments.attachTo('Sales Order', created['name'] as String?);
       final submittedCustomer = _customer;
 
+      await SwipeToConfirmButton.celebrate();
       if (!mounted) return true;
       setState(_resetOrderForm);
 
@@ -1242,6 +1168,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
             territory: submittedCustomer.subtitle,
             referenceDoctype: 'Sales Order',
             referenceName: createdName,
+            visitType: 'بيع',
           );
         }
         if (!mounted) return true;
@@ -1265,6 +1192,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
             },
           );
           _lastSubmitWasQueued = true;
+          await SwipeToConfirmButton.celebrate();
           if (!mounted) return true;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -1286,6 +1214,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
         );
         await _draft.finish();
         _lastSubmitWasQueued = true;
+        await SwipeToConfirmButton.celebrate();
         if (!mounted) return true;
         setState(_resetOrderForm);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1323,7 +1252,6 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
     _draft.touch();
     final canSubmit = _customer != null && _lines.isNotEmpty && !_submitting;
     final grandTotal = _grandTotal;
-    final onCreateTab = _tabController.index == 0;
 
     return LeaveGuard(
       hasUnsaved: () => !_submitting && _entered() != _before,
@@ -1349,285 +1277,293 @@ class _SalesOrderScreenState extends State<SalesOrderScreen>
                 child: TabBarView(
                   controller: _tabController,
                   children: [
-                    ListView(
-                      padding: const EdgeInsets.all(20),
+                    Column(
                       children: [
-                        if (_restoredAt case final at?)
-                          RestoredNotice(at: at, onRestart: _startOver),
-                        FormStep(1, 'العميل', done: _customer != null),
-                        PickerField(
-                          icon: Icons.storefront_rounded,
-                          hint: 'اختر العميل',
-                          value: _customer?.label,
-                          onTap: _pickCustomer,
-                          busy: _loadingPartyDetails,
-                        ),
-                        if (_customer != null && !_loadingPartyDetails)
-                          FactsCard(
-                            [
-                              ('المنطقة', _customer!.subtitle),
-                              (
-                                'المديونية الحالية',
-                                _currentOutstanding != null
-                                    ? '${formatMoney(_currentOutstanding!)} ج.م'
-                                    : _outstandingStatus,
+                        Expanded(
+                          child: ListView(
+                            padding: const EdgeInsets.all(20),
+                            children: [
+                              if (_restoredAt case final at?)
+                                RestoredNotice(at: at, onRestart: _startOver),
+                              FormStep(1, 'العميل', done: _customer != null),
+                              PickerField(
+                                icon: Icons.storefront_rounded,
+                                hint: 'اختر العميل',
+                                value: _customer?.label,
+                                onTap: _pickCustomer,
+                                busy: _loadingPartyDetails,
                               ),
-                              (
-                                'سقف الدين',
-                                _creditLimit != null
-                                    ? '${formatMoney(_creditLimit!)} ج.م'
-                                    : _creditLimitStatus,
-                              ),
-                              ('قائمة الأسعار', _priceList),
-                            ],
-                            footer: _priceList != null
-                                ? null
-                                : Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          _priceListStatus ??
-                                              'قائمة الأسعار غير متاحة',
-                                          style: const TextStyle(
-                                            color: AppColors.warning,
-                                            fontSize: 13,
-                                          ),
-                                        ),
-                                      ),
-                                      TextButton(
-                                        onPressed: _pickPriceList,
-                                        child: const Text('اختيار القائمة'),
-                                      ),
-                                    ],
-                                  ),
-                          ),
-                        if (_customer != null &&
-                            !_isEditing &&
-                            (_lines.isEmpty || _repeating))
-                          _repeatButton(),
-                        const SizedBox(height: 24),
-                        FormStep(2, 'الأصناف', done: _lines.isNotEmpty),
-                        for (final (index, line) in _lines.indexed)
-                          ItemLineCard(
-                            name: line.itemName,
-                            quantity: line.qty,
-                            price: line.unitPrice,
-                            priceNote: line.priceStatus,
-                            onQuantity: (qty) => setState(() => line.qty = qty),
-                            onRemove: () =>
-                                setState(() => _lines.removeAt(index)),
-                            more: [
-                              InkWell(
-                                onTap: () => _pickWarehouseForLine(line),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 8,
-                                  ),
-                                  child: Text(
-                                    'المخزن: ${line.warehouse ?? 'يُحدَّد تلقائيًا'}',
-                                    style: TextStyle(
-                                      color: AppColors.accentInk,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
+                              if (_customer != null && !_loadingPartyDetails)
+                                FactsCard(
+                                  [
+                                    ('المنطقة', _customer!.subtitle),
+                                    (
+                                      'المديونية الحالية',
+                                      _currentOutstanding != null
+                                          ? '${formatMoney(_currentOutstanding!)} ج.م'
+                                          : _outstandingStatus,
                                     ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        AddButton(
-                          label: _lines.isEmpty ? 'إضافة صنف' : 'إضافة صنف آخر',
-                          onPressed: _addItem,
-                        ),
-                        if (_lines.isNotEmpty)
-                          TotalCard(
-                            label: 'الإجمالي',
-                            value: grandTotal != null
-                                ? '${formatMoney(grandTotal)} ج.م'
-                                : 'غير مكتمل لعدم توفر بعض الأسعار',
-                          ),
-                        const SizedBox(height: 24),
-                        FormStep(
-                          3,
-                          'بيانات التسليم',
-                          done: _deliveryDate != null,
-                        ),
-                        PickerField(
-                          icon: Icons.event_rounded,
-                          hint: 'اختر تاريخ التسليم',
-                          value: _deliveryDate != null
-                              ? _formatDate(_deliveryDate!)
-                              : null,
-                          onTap: _pickDeliveryDate,
-                        ),
-                        const SizedBox(height: 12),
-                        MoreFields(
-                          key: const ValueKey('more'),
-                          title: 'شروط الدفع والملاحظات',
-                          open:
-                              _paymentTerms != null ||
-                              _termsController.text.isNotEmpty,
-                          children: [
-                            const FieldLabel('شروط الدفع', optional: true),
-                            PickerField(
-                              icon: Icons.receipt_long_rounded,
-                              hint: 'اختر شروط الدفع',
-                              value: _paymentTerms?.label,
-                              onTap: _pickPaymentTerms,
-                              busy: _loadingPaymentSchedule,
-                            ),
-                            if (_paymentScheduleTerms.isNotEmpty) ...[
-                              const SizedBox(height: 8),
-                              Container(
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: AppColors.white,
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.card,
-                                  ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      'معاينة الدفعات (تقديرية)',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 12.5,
-                                      ),
+                                    (
+                                      'سقف الدين',
+                                      _creditLimit != null
+                                          ? '${formatMoney(_creditLimit!)} ج.م'
+                                          : _creditLimitStatus,
                                     ),
-                                    const SizedBox(height: 8),
-                                    ..._paymentScheduleTerms.map((t) {
-                                      final portion =
-                                          t['invoice_portion'] as num?;
-                                      final description =
-                                          t['description'] as String?;
-                                      final baseDate =
-                                          _deliveryDate ?? DateTime.now();
-                                      final dueDate = _dueDateForTerm(
-                                        t,
-                                        baseDate,
-                                      );
-                                      final amount =
-                                          (portion != null &&
-                                              grandTotal != null)
-                                          ? grandTotal * portion / 100
-                                          : null;
-                                      return Padding(
-                                        padding: const EdgeInsets.only(
-                                          bottom: 6,
-                                        ),
-                                        child: Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
+                                    ('قائمة الأسعار', _priceList),
+                                  ],
+                                  footer: _priceList != null
+                                      ? null
+                                      : Row(
                                           children: [
                                             Expanded(
                                               child: Text(
-                                                'استحقاق ${_formatDate(dueDate)} | ${portion ?? '-'}%'
-                                                '${description != null && description.isNotEmpty ? ' | $description' : ''}',
+                                                _priceListStatus ??
+                                                    'قائمة الأسعار غير متاحة',
                                                 style: const TextStyle(
-                                                  color: AppColors.midGray,
-                                                  fontSize: 12,
+                                                  color: AppColors.warning,
+                                                  fontSize: 13,
                                                 ),
                                               ),
                                             ),
-                                            if (amount != null)
-                                              Text(
-                                                '${formatMoney(amount)} ج.م',
-                                                style: const TextStyle(
-                                                  color: AppColors.black,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
+                                            TextButton(
+                                              onPressed: _pickPriceList,
+                                              child: const Text(
+                                                'اختيار القائمة',
                                               ),
+                                            ),
                                           ],
                                         ),
-                                      );
-                                    }),
+                                ),
+                              const SizedBox(height: 24),
+                              FormStep(2, 'الأصناف', done: _lines.isNotEmpty),
+                              for (final (index, line) in _lines.indexed)
+                                ItemLineCard(
+                                  name: line.itemName,
+                                  quantity: line.qty,
+                                  price: line.unitPrice,
+                                  priceNote: line.priceStatus,
+                                  onQuantity: (qty) =>
+                                      setState(() => line.qty = qty),
+                                  onRemove: () =>
+                                      setState(() => _lines.removeAt(index)),
+                                  more: [
+                                    InkWell(
+                                      onTap: () => _pickWarehouseForLine(line),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 8,
+                                        ),
+                                        child: Text(
+                                          'المخزن: ${line.warehouse ?? 'يُحدَّد تلقائيًا'}',
+                                          style: TextStyle(
+                                            color: AppColors.accentInk,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                   ],
                                 ),
+                              AddButton(
+                                label: _lines.isEmpty
+                                    ? 'إضافة صنف'
+                                    : 'إضافة صنف آخر',
+                                onPressed: _addItem,
                               ),
-                            ] else if (_paymentScheduleStatus != null &&
-                                !_loadingPaymentSchedule) ...[
-                              const SizedBox(height: 6),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
+                              if (_lines.isNotEmpty)
+                                TotalCard(
+                                  label: 'الإجمالي',
+                                  value: grandTotal != null
+                                      ? '${formatMoney(grandTotal)} ج.م'
+                                      : 'غير مكتمل لعدم توفر بعض الأسعار',
                                 ),
-                                child: Text(
-                                  _paymentScheduleStatus!,
-                                  style: const TextStyle(
-                                    color: AppColors.midGray,
-                                    fontSize: 12,
+                              const SizedBox(height: 24),
+                              FormStep(
+                                3,
+                                'بيانات التسليم',
+                                done: _deliveryDate != null,
+                              ),
+                              PickerField(
+                                icon: Icons.event_rounded,
+                                hint: 'اختر تاريخ التسليم',
+                                value: _deliveryDate != null
+                                    ? _formatDate(_deliveryDate!)
+                                    : null,
+                                onTap: _pickDeliveryDate,
+                              ),
+                              const SizedBox(height: 12),
+                              MoreFields(
+                                key: const ValueKey('more'),
+                                title: 'شروط الدفع والملاحظات',
+                                open:
+                                    _paymentTerms != null ||
+                                    _termsController.text.isNotEmpty,
+                                children: [
+                                  const FieldLabel('شروط الدفع'),
+                                  PickerField(
+                                    icon: Icons.receipt_long_rounded,
+                                    hint: 'اختر شروط الدفع',
+                                    value: _paymentTerms?.label,
+                                    onTap: _pickPaymentTerms,
+                                    busy: _loadingPaymentSchedule,
                                   ),
-                                ),
-                              ),
-                            ],
-                            const FieldLabel(
-                              'نموذج الشروط والأحكام',
-                              optional: true,
-                            ),
-                            PickerField(
-                              icon: Icons.description_rounded,
-                              hint: 'اختر نموذجًا',
-                              value: _termsTemplate?.label,
-                              onTap: _pickTermsTemplate,
-                              busy: _loadingTermsText,
-                            ),
-                            const FieldLabel('ملاحظات', optional: true),
-                            TextFormField(
-                              controller: _termsController,
-                              minLines: 3,
-                              maxLines: 8,
-                              decoration: const InputDecoration(
-                                hintText: 'اكتب ملاحظاتك',
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (!_isEditing) AttachmentField(draft: _attachments),
-                        if (_error != null) ...[
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.error_outline_rounded,
-                                color: AppColors.danger,
-                                size: 16,
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  _error!,
-                                  style: const TextStyle(
-                                    color: AppColors.danger,
-                                    fontSize: 13,
+                                  if (_paymentScheduleTerms.isNotEmpty) ...[
+                                    const SizedBox(height: 8),
+                                    Container(
+                                      padding: const EdgeInsets.all(14),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.white,
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadius.card,
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            'معاينة الدفعات (تقديرية)',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 12.5,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          ..._paymentScheduleTerms.map((t) {
+                                            final portion =
+                                                t['invoice_portion'] as num?;
+                                            final description =
+                                                t['description'] as String?;
+                                            final baseDate =
+                                                _deliveryDate ?? DateTime.now();
+                                            final dueDate = _dueDateForTerm(
+                                              t,
+                                              baseDate,
+                                            );
+                                            final amount =
+                                                (portion != null &&
+                                                    grandTotal != null)
+                                                ? grandTotal * portion / 100
+                                                : null;
+                                            return Padding(
+                                              padding: const EdgeInsets.only(
+                                                bottom: 6,
+                                              ),
+                                              child: Row(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Expanded(
+                                                    child: Text(
+                                                      'استحقاق ${_formatDate(dueDate)} | ${portion ?? '-'}%'
+                                                      '${description != null && description.isNotEmpty ? ' | $description' : ''}',
+                                                      style: const TextStyle(
+                                                        color:
+                                                            AppColors.midGray,
+                                                        fontSize: 12,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  if (amount != null)
+                                                    Text(
+                                                      '${formatMoney(amount)} ج.م',
+                                                      style: const TextStyle(
+                                                        color: AppColors.black,
+                                                        fontSize: 12,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                            );
+                                          }),
+                                        ],
+                                      ),
+                                    ),
+                                  ] else if (_paymentScheduleStatus != null &&
+                                      !_loadingPaymentSchedule) ...[
+                                    const SizedBox(height: 6),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                      ),
+                                      child: Text(
+                                        _paymentScheduleStatus!,
+                                        style: const TextStyle(
+                                          color: AppColors.midGray,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                  const FieldLabel('نموذج الشروط والأحكام'),
+                                  PickerField(
+                                    icon: Icons.description_rounded,
+                                    hint: 'اختر نموذجًا',
+                                    value: _termsTemplate?.label,
+                                    onTap: _pickTermsTemplate,
+                                    busy: _loadingTermsText,
                                   ),
-                                ),
+                                  const FieldLabel('ملاحظات'),
+                                  TextFormField(
+                                    controller: _termsController,
+                                    minLines: 3,
+                                    maxLines: 8,
+                                    decoration: const InputDecoration(
+                                      hintText: 'اكتب ملاحظاتك',
+                                    ),
+                                  ),
+                                ],
                               ),
+                              if (!_isEditing)
+                                AttachmentField(draft: _attachments),
+                              if (_error != null) ...[
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.error_outline_rounded,
+                                      color: AppColors.danger,
+                                      size: 16,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        _error!,
+                                        style: const TextStyle(
+                                          color: AppColors.danger,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ],
                           ),
-                        ],
+                        ),
+                        SubmitBar(
+                          enabled: canSubmit,
+                          missing: [
+                            if (_customer == null) 'العميل',
+                            if (_lines.isEmpty) 'الأصناف',
+                          ],
+                          child: SwipeToConfirmButton(
+                            label: 'اسحب لحفظ الطلبية',
+                            autoResetAfter: const Duration(seconds: 2),
+                            confirmedLabel: 'تم الحفظ',
+                            onConfirmed: _submit,
+                            wasQueued: () => _lastSubmitWasQueued,
+                          ),
+                        ),
                       ],
                     ),
                     if (!_isEditing) const AllSalesOrdersScreen(),
                   ],
                 ),
               ),
-              if (onCreateTab)
-                SubmitBar(
-                  enabled: canSubmit,
-                  missing: [
-                    if (_customer == null) 'العميل',
-                    if (_lines.isEmpty) 'الأصناف',
-                  ],
-                  child: SwipeToConfirmButton(
-                    label: 'اسحب لحفظ الطلبية',
-                    confirmedLabel: 'تم الحفظ',
-                    onConfirmed: _submit,
-                    wasQueued: () => _lastSubmitWasQueued,
-                  ),
-                ),
             ],
           ),
         ),

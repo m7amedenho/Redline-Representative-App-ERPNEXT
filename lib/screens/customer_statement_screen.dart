@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../widgets/cached_at_banner.dart';
 import '../widgets/loading_indicator.dart';
+import '../widgets/fold.dart';
 
 class _StatementRow {
   const _StatementRow({
@@ -370,7 +371,14 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
                 onExpansionChanged: (open) {
                   if (open) _loadDetail(row);
                 },
-                children: [_buildDetail(key, row)],
+                children: [
+                  AnimatedSize(
+                    duration: foldStyle.duration!,
+                    curve: foldStyle.curve!,
+                    alignment: Alignment.topCenter,
+                    child: _buildDetail(key, row),
+                  ),
+                ],
               ),
             ),
     );

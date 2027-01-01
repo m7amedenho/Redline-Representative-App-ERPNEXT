@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../utils/money.dart';
 import 'editable_quantity.dart';
+import 'swipe_to_confirm_button.dart';
+import 'fold.dart';
 
 /// The title of one step of a form: its number until the step is complete,
 /// then a tick.
@@ -62,28 +64,15 @@ class FormStep extends StatelessWidget {
 
 /// The name of a field, over it.
 class FieldLabel extends StatelessWidget {
-  const FieldLabel(this.text, {super.key, this.optional = false});
+  const FieldLabel(this.text, {super.key});
 
   final String text;
-  final bool optional;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 14, bottom: 8),
-    child: Text.rich(
-      TextSpan(
-        text: text,
-        children: [
-          if (optional)
-            const TextSpan(
-              text: ' (اختياري)',
-              style: TextStyle(
-                color: AppColors.midGray,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-        ],
-      ),
+    child: Text(
+      text,
       style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
     ),
   );
@@ -465,18 +454,19 @@ class _MoreFieldsState extends State<MoreFields> {
                       ),
                     ),
                   ),
-                  Icon(
-                    open
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
-                    color: AppColors.accentInk,
-                  ),
+                  FoldArrow(open: open, color: AppColors.accentInk),
                 ],
               ),
             ),
           ),
         ),
-        if (open) ...widget.children,
+        Fold(
+          open: open,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: widget.children,
+          ),
+        ),
       ],
     );
   }
@@ -506,23 +496,25 @@ class SubmitBar extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (missing.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              'يُرجى استكمال: ${missing.join('، ')}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: AppColors.warning,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        Opacity(
-          opacity: enabled ? 1 : 0.4,
-          child: IgnorePointer(ignoring: !enabled, child: child),
+        // Not while the form, emptied by a save, is still being answered.
+        ValueListenableBuilder(
+          valueListenable: SwipeToConfirmButton.running,
+          builder: (_, running, _) => missing.isEmpty || running
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'يُرجى استكمال: ${missing.join('، ')}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: AppColors.warning,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
         ),
+        SwipeGate(enabled: enabled, child: child),
       ],
     ),
   );

@@ -24,7 +24,7 @@ class ExpenseRow {
   /// Saved on the phone, not yet confirmed by the server.
   final bool pending;
 
-  static const _vehicleTypes = {
+  static const vehicleTypes = {
     'بنزين',
     'صيانة',
     'زيت',
@@ -34,7 +34,7 @@ class ExpenseRow {
 
   static bool isVehicleType(String type, {String? vehicleLog}) =>
       (vehicleLog != null && vehicleLog.isNotEmpty) ||
-      _vehicleTypes.contains(type);
+      vehicleTypes.contains(type);
 
   /// From an `Expense Claim` list row (fields requested by the screen).
   factory ExpenseRow.fromClaim(Map<String, dynamic> row) {
@@ -75,6 +75,32 @@ class ExpenseRow {
       pending: true,
     );
   }
+}
+
+/// How the car of an expense without a log is told: the server has no field
+/// for it, so it opens the note.
+const _carMark = 'السيارة: ';
+
+String noteWithCar(String? plate, String note) => plate == null
+    ? note
+    : [_carMark + plate, if (note.isNotEmpty) note].join(' - ');
+
+/// The note alone, where the car is already known.
+String noteWithoutCar(String? note, String plate) {
+  final text = (note ?? '').trim();
+  for (final start in ['$_carMark$plate - ', '$_carMark$plate']) {
+    if (text.startsWith(start)) return text.substring(start.length);
+  }
+  return text;
+}
+
+/// Whether an expense with no log of its own belongs to the car [plate]. One
+/// that names no car is the only car's.
+bool expenseOfCar(String? note, String plate, {required bool onlyCar}) {
+  final text = (note ?? '').trim();
+  if (!text.startsWith(_carMark)) return onlyCar;
+  final rest = text.substring(_carMark.length);
+  return rest == plate || rest.startsWith('$plate - ');
 }
 
 /// Excel-friendly CSV: UTF-8 BOM (so Arabic opens correctly in Excel),

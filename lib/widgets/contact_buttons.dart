@@ -13,7 +13,12 @@ class ContactButtons extends StatelessWidget {
   final List<String> phones;
   final String message;
 
-  Future<void> _open(BuildContext context, Uri Function(String) uri) async {
+  Future<void> _open(
+    BuildContext context,
+    IconData icon,
+    Color color,
+    Uri Function(String) uri,
+  ) async {
     final phone = phones.length == 1
         ? phones.single
         : await showModalBottomSheet<String>(
@@ -23,11 +28,36 @@ class ContactButtons extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  for (final phone in phones)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 18, 16, 6),
+                    child: Text(
+                      'اختر الرقم',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  for (final (i, phone) in phones.indexed)
                     ListTile(
-                      title: Text(phone, textDirection: TextDirection.ltr),
+                      leading: CircleAvatar(
+                        backgroundColor: color.withValues(alpha: 0.1),
+                        child: Icon(icon, size: 20, color: color),
+                      ),
+                      title: Text(
+                        localPhone(phone),
+                        textDirection: TextDirection.ltr,
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(switch (i) {
+                        0 => 'الرقم الأول',
+                        1 => 'الرقم الثاني',
+                        _ => 'رقم آخر',
+                      }),
                       onTap: () => Navigator.of(context).pop(phone),
                     ),
+                  const SizedBox(height: 8),
                 ],
               ),
             ),
@@ -59,7 +89,7 @@ class ContactButtons extends StatelessWidget {
       Color color,
       Uri Function(String) uri,
     ) => TextButton.icon(
-      onPressed: () => _open(context, uri),
+      onPressed: () => _open(context, icon, color, uri),
       icon: Icon(icon, size: 18),
       label: Text(label),
       style: TextButton.styleFrom(

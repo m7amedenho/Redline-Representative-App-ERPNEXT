@@ -17,6 +17,7 @@ import 'screens/due_invoices_screen.dart';
 import 'screens/expenses_screen.dart';
 import 'screens/vehicles_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/late_orders_screen.dart';
 import 'screens/issues_screen.dart';
 import 'screens/material_request_screen.dart';
 import 'screens/notifications_screen.dart';
@@ -156,21 +157,26 @@ final _router = GoRouter(
     ),
     GoRoute(
       path: '/sales-invoice',
-      builder: (context, state) =>
-          SalesInvoiceScreen(editDoc: state.extra as Map<String, dynamic>?),
+      builder: (context, state) => SalesInvoiceScreen(
+        editDoc: state.extra as Map<String, dynamic>?,
+        order: state.uri.queryParameters['order'],
+      ),
     ),
     GoRoute(
       path: '/payment-entry',
       builder: (context, state) =>
           PaymentEntryScreen(presetCustomer: state.extra as PickedRecord?),
     ),
+    GoRoute(path: '/late-orders', builder: (_, _) => const LateOrdersScreen()),
     GoRoute(
       path: '/due-invoices',
       builder: (context, state) => const DueInvoicesScreen(),
     ),
     GoRoute(
       path: '/material-request',
-      builder: (context, state) => const MaterialRequestScreen(),
+      builder: (context, state) => MaterialRequestScreen(
+        initialTab: state.uri.queryParameters['tab'] == '1' ? 1 : 0,
+      ),
     ),
     GoRoute(
       path: '/customers',

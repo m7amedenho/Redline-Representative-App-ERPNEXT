@@ -12,18 +12,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:red_erp/local_db/app_database.dart';
 import 'package:red_erp/screens/account_screen.dart';
+import 'package:red_erp/screens/all_sales_orders_screen.dart';
 import 'package:red_erp/screens/customer_registration_screen.dart';
+import 'package:red_erp/screens/customer_visits_screen.dart';
 import 'package:red_erp/screens/customers_screen.dart';
 import 'package:red_erp/screens/document_detail_screen.dart';
 import 'package:red_erp/screens/due_invoices_screen.dart';
 import 'package:red_erp/screens/expenses_screen.dart';
+import 'package:red_erp/screens/late_orders_screen.dart';
 import 'package:red_erp/screens/material_request_screen.dart';
 import 'package:red_erp/screens/payment_entry_screen.dart';
 import 'package:red_erp/screens/pending_approvals_screen.dart';
 import 'package:red_erp/screens/sales_invoice_screen.dart';
 import 'package:red_erp/screens/sales_order_screen.dart';
+import 'package:red_erp/screens/stock_balance_screen.dart';
+import 'package:red_erp/screens/stock_movement_screen.dart';
 import 'package:red_erp/screens/team_dashboard_screen.dart';
 import 'package:red_erp/screens/team_member_screen.dart';
+import 'package:red_erp/screens/vehicles_screen.dart';
 import 'package:red_erp/services/auth_service.dart';
 import 'package:red_erp/services/cache_service.dart';
 import 'package:red_erp/services/erp_service.dart';
@@ -31,11 +37,16 @@ import 'package:red_erp/services/secure_store.dart';
 import 'package:red_erp/services/sync_status_service.dart';
 import 'package:red_erp/theme/app_theme.dart';
 import 'package:red_erp/utils/app_version.dart';
+import 'package:red_erp/widgets/approval_path.dart';
 import 'package:red_erp/widgets/form_parts.dart';
+import 'package:red_erp/widgets/late_order.dart';
+import 'package:red_erp/widgets/log_visit_prompt.dart';
 import 'package:red_erp/widgets/rating_card.dart';
 import 'package:red_erp/widgets/search_picker.dart';
 import 'package:red_erp/widgets/swipe_to_confirm_button.dart';
+import 'package:red_erp/widgets/team_parts.dart';
 import 'package:red_erp/widgets/update_gate.dart';
+import 'package:red_erp/widgets/visit_map.dart';
 
 class _Store implements SecureStore {
   final values = <String, String>{
@@ -99,11 +110,43 @@ class _Server implements HttpClientAdapter {
     }
     if (path.endsWith('/Workflow/WF')) return {'data': _workflow};
     if (path.endsWith('/Sales Invoice/INV-1')) return {'data': _invoice};
+    if (path.endsWith('late_orders.late')) return {'message': _late};
+    if (path.endsWith('/Sales Order/SO-1')) {
+      return {
+        'data': {..._invoice, ..._late.first, 'doctype': 'Sales Order'},
+      };
+    }
+    if (path.endsWith('/Sales Order')) return {'data': _late};
+    if (path.endsWith('document_path.path')) {
+      String ago(int minutes) =>
+          '${DateTime.now().subtract(Duration(minutes: minutes))}';
+      return {
+        'message': {
+          'moves': [
+            {
+              'from': 'مسودة',
+              'to': 'في انتظار مدير المنطقة',
+              'by': 'أحمد سامي',
+              'at': ago(185),
+            },
+          ],
+          'holders': ['كريم علي'],
+          'ahead': {
+            'في انتظار الحسابات': ['محمود حسن'],
+          },
+          'pictures': {'كريم علي': _face},
+        },
+      };
+    }
     if (path.endsWith('get_transitions')) {
       return {
         'message': [
-          for (final action in ['موافقة', 'طلب تعديل', 'رفض'])
-            {'action': action, 'state': 'انتظار المدير', 'next_state': 'x'},
+          for (final action in ['موافقة المنطقة', 'رفض الفاتورة', 'طلب تعديل'])
+            {
+              'action': action,
+              'state': 'في انتظار مدير المنطقة',
+              'next_state': 'x',
+            },
         ],
       };
     }
@@ -144,7 +187,7 @@ class _Server implements HttpClientAdapter {
             'customer_name': 'محل النور',
             'grand_total': 4200,
             'due_date': '2027-01-30',
-            'workflow_state': 'انتظار المدير',
+            'workflow_state': 'في انتظار مدير المنطقة',
           },
         ],
       };
@@ -155,7 +198,9 @@ class _Server implements HttpClientAdapter {
           {
             'name': 'C-1',
             'customer_name': 'محل السلام',
-            'workflow_state': 'انتظار المدير',
+            'custom_رقم_الهاتف': '01000000001',
+            'custom_رقم_الهاتف_اخر': '01100000002',
+            'workflow_state': 'في انتظار مدير المنطقة',
           },
         ],
       };
@@ -216,6 +261,168 @@ class _Server implements HttpClientAdapter {
         ],
       };
     }
+    if (path.endsWith('mobile_activity.report')) {
+      return {'message': _activity};
+    }
+    if (path.endsWith('mobile_activity.due_visits')) {
+      return {
+        'message': [
+          {
+            'name': 'R1',
+            'label': 'مندوب أول',
+            'customers': [
+              {
+                'name': 'C-2',
+                'label': 'محل النور',
+                'days': null,
+                'territory': 'خط ١',
+              },
+              {
+                'name': 'C-1',
+                'label': 'محل السلام',
+                'days': 41,
+                'territory': 'خط ٢',
+              },
+            ],
+          },
+        ],
+      };
+    }
+    if (path.endsWith('mobile_team.stock_balance')) {
+      return {
+        'message': [
+          for (final (code, name, store, qty, lots) in const [
+            ('I1', 'خيار هجين 1000 بذرة', 'سيارة ١', 12.0, true),
+            ('I2', 'طماطم هجين 1000 بذرة', 'سيارة ١', 3.5, false),
+            ('I3', 'في الطريق', 'طريق', 9.0, false),
+            ('I2', 'طماطم هجين 1000 بذرة', _teamCar, 20.0, false),
+            ('I4', 'فلفل هجين 1000 بذرة', _teamCar, 6.0, true),
+          ])
+            if (_manager || store != _teamCar)
+              {
+                'item_code': code,
+                'item_name': name,
+                'warehouse': store,
+                'qty': qty,
+                'uom': 'عبوة',
+                'has_batch_no': lots,
+                'has_serial_no': false,
+              },
+        ],
+      };
+    }
+    if (path.endsWith('visit_types')) {
+      return {
+        'message': ['متابعة', 'تنشيط', 'تجارب', 'تحصيل', 'بيع'],
+      };
+    }
+    if (path.endsWith('mobile_team.stock_totals')) {
+      return {
+        'message': {'incoming': 12, 'outgoing': 4, 'balance': 8},
+      };
+    }
+    const person = {
+      'name': 'R1',
+      'custom_car_warehouse': 'سيارة ١',
+      'custom_transit_warehouse': 'طريق',
+    };
+    if (path.endsWith('/Sales Person')) {
+      return {
+        'data': [person],
+      };
+    }
+    if (path.endsWith('/Sales Person/R1')) return {'data': person};
+    if (path.endsWith('/Employee')) {
+      return {
+        'data': [
+          {'name': 'E1'},
+        ],
+      };
+    }
+    if (path.endsWith('/Warehouse')) {
+      return {
+        'data': [
+          {'name': 'سيارة ١', 'warehouse_name': 'سيارة ١'},
+        ],
+      };
+    }
+    if (path.endsWith('/Item')) {
+      return {
+        'data': [
+          {'name': 'I1', 'item_name': 'خيار هجين 1000 بذرة'},
+        ],
+      };
+    }
+    if (path.endsWith('/Stock Ledger Entry')) {
+      return {
+        'data': [
+          for (final (day, kind, qty, after) in const [
+            ('2026-12-30', 'Sales Invoice', -4.0, 8.0),
+            ('2026-12-29', 'Stock Entry', 12.0, 12.0),
+          ])
+            {
+              'item_code': 'I1',
+              'warehouse': 'سيارة ١',
+              'posting_date': day,
+              'posting_time': '10:15:00',
+              'stock_uom': 'عبوة',
+              'actual_qty': qty,
+              'qty_after_transaction': after,
+              'voucher_type': kind,
+              'voucher_no': 'D-$day',
+            },
+        ],
+      };
+    }
+    if (path.endsWith('/Vehicle')) {
+      return {
+        'data': [
+          {
+            'name': 'أ ب ج 123',
+            'license_plate': 'أ ب ج 123',
+            'make': 'شيفروليه',
+            'model': 'دبابة',
+            'employee': 'E1',
+            'last_odometer': 45200,
+          },
+        ],
+      };
+    }
+    if (path.endsWith('/Vehicle Log')) {
+      return {
+        'data': [
+          {
+            'name': 'VL-1',
+            'date': '2026-12-28',
+            'odometer': 45200,
+            'fuel_qty': 20,
+            'price': 15,
+          },
+        ],
+      };
+    }
+    if (path.endsWith('/Expense Claim')) {
+      return {
+        'data': [
+          for (final (name, type, log, amount, note) in const [
+            ('EX-1', 'زيت', null, 450, 'السيارة: أ ب ج 123 - تغيير زيت'),
+            ('EX-2', 'بنزين', 'VL-1', 300, null),
+            ('EX-3', 'وجبات', null, 90, null),
+          ])
+            {
+              'name': name,
+              'posting_date': '2026-12-30',
+              'grand_total': amount,
+              'total_claimed_amount': amount,
+              'vehicle_log': log,
+              'remark': note,
+              'docstatus': 1,
+              'status': 'Paid',
+              'expense_type': type,
+            },
+        ],
+      };
+    }
     return {'message': {}, 'data': []};
   }
 
@@ -227,29 +434,75 @@ const _workflow = <String, dynamic>{
   'name': 'WF',
   'states': [
     {'state': 'مسودة'},
-    {'state': 'انتظار المدير'},
-    {'state': 'انتظار الحسابات'},
+    {'state': 'في انتظار مدير المنطقة'},
+    {'state': 'في انتظار الحسابات'},
     {'state': 'معتمد'},
   ],
   'transitions': [
     {
       'state': 'مسودة',
       'allowed': 'WF - Region Manager',
-      'next_state': 'انتظار المدير',
+      'next_state': 'في انتظار مدير المنطقة',
     },
     {
-      'state': 'انتظار المدير',
+      'state': 'في انتظار مدير المنطقة',
       'allowed': 'WF - Region Manager',
-      'next_state': 'انتظار الحسابات',
+      'next_state': 'في انتظار الحسابات',
     },
     {
-      'state': 'انتظار الحسابات',
+      'state': 'في انتظار الحسابات',
       'allowed': 'WF - Accounts Manager',
       'next_state': 'معتمد',
     },
     {'state': 'معتمد', 'allowed': 'WF - Region Manager', 'next_state': 'مسودة'},
   ],
 };
+
+/// A drawing in place of somebody's picture.
+const _face =
+    'iVBORw0KGgoAAAANSUhEUgAAAHAAAABwCAIAAABJgmMcAAACZklEQVR4nO3csU0EMRCFYZ'
+    '9FC3RzLRCTkSIhIgpxhFYiICEjJqABJ9RCE0iESCB2/XtmbL+Xgs6eT897t3uC0/P7R1K4'
+    'ZPC1FIHyUUPhCBSOQOEIFI5A4QgUjkDhCBSOQOEIFI5A4VykwCn317/96OHxNYXMKeDju/'
+    'K7Y3zZQKBlj2NY2TyHZiJeYZKGFhrCt6rODS0dauVbVU/Q0m1yR1M30NJ5Zi9TH9BiMq2L'
+    'qQNoMZzT3jTKx6ZpYg1azCtjvKIpaHF6o7BcV0cejkCHBS2uNzBmq6uhcAQ6JmgJ8GzNZg'
+    '9qKByBwhEoHIEO/hXI+fMtmadeXs3Z0LOHpvG6OvJwBApHoHAECkegcAQKR6BwBDoyaDW8'
+    'Y/FaVw2FI1A4Ah0ctJpfRo1XVEPHB62GlbE/EGroFKDVpDguH3vdGlo7T+t1E6EjPxFo7V'
+    'Yir3r6N7R2mNxR0x800fP7akb58+76rdD4Za87ZZSGIiJBNKM0tKWqcSgjgv4w+kM2mmNo'
+    '0PhqY1xD54hA4QgUjkDXeFPanl7+82t3tzcpWPz/icsuwfi+zqAb4RhK1gd06+MYQdYadL'
+    'Oi9GK1A908KO1Z8yKayWoP3Ru6BaC0rGpeTTN13lWvhm4hKQ2qmpfVTH32mZfV7LTbvLJm'
+    'jz3nxTXxnWOg42qy+2dAR9cEpwBA59CkZtETezitoDPVE5moCXQ+zfa5dOThHAedtZ6N0x'
+    '0EnVuzZUYdeTgCDQC6wnk/PKkaCmc36Dr1PDavGgpHoK6gq533A1OroXAECkegfqBrXkD3'
+    'zq6GwhEoHIHCESgcgcIRKByBJjZfJIK/S/Zbl4AAAAAASUVORK5CYII=';
+
+String _daysAgo(int days) => DateTime.now()
+    .subtract(Duration(days: days))
+    .toIso8601String()
+    .split('T')
+    .first;
+
+final _late = [
+  for (final (name, customer, rep, days, total) in const [
+    ('SO-1', 'محل النور', 'أحمد سامي', 9, 4200),
+    ('SO-2', 'مزرعة الأمل', 'أحمد سامي', 4, 12500),
+    ('SO-3', 'شركة الوادي', 'خالد فتحي', 1, 860),
+  ])
+    {
+      'name': name,
+      'customer': 'C-1',
+      'customer_name': customer,
+      'rep': rep,
+      'docstatus': 1,
+      'status': 'To Deliver and Bill',
+      'workflow_state': 'معتمد',
+      'per_delivered': 0,
+      'skip_delivery_note': 0,
+      'delivery_date': _daysAgo(days),
+      'grand_total': total,
+      'modified': '2026-12-30 10:00:00',
+      'phones': ['01000000001', '01100000002'],
+      'invoice': null,
+    },
+];
 
 const _invoice = <String, dynamic>{
   'doctype': 'Sales Invoice',
@@ -263,7 +516,7 @@ const _invoice = <String, dynamic>{
   'territory': 'خط ١',
   'selling_price_list': 'البيع',
   'remarks': 'تسليم صباحي',
-  'workflow_state': 'انتظار المدير',
+  'workflow_state': 'في انتظار مدير المنطقة',
   'net_total': 4200,
   'grand_total': 4200,
   'currency': 'EGP',
@@ -410,9 +663,51 @@ final _member = <String, dynamic>{
       'label': 'محل السلام',
       'amount': 2500,
       'at': _at(1, 12),
-      'state': 'انتظار المدير',
+      'state': 'في انتظار مدير المنطقة',
     },
   ],
+};
+
+final _activity = <String, dynamic>{
+  'from_date': '2026-12-30',
+  'to_date': '2026-12-30',
+  'currency': 'EGP',
+  'visit_types': ['متابعة', 'بيع', 'تحصيل'],
+  'choices': [
+    {'name': 'R1', 'label': 'مندوب أول'},
+  ],
+  'reps': [
+    {
+      'name': 'R1',
+      'label': 'مندوب أول',
+      'visits': 3,
+      'customers': 3,
+      'types': {'بيع': 1},
+      'collections': 1500,
+      'sales': 4200,
+    },
+  ],
+  'visits': [
+    for (final (i, type) in const ['بيع، تحصيل', 'متابعة', 'تحصيل'].indexed)
+      {
+        'name': 'V$i',
+        'sales_person': 'R1',
+        'customer': 'C-$i',
+        'customer_name': ['محل السلام', 'محل النور', 'مشتل الوادي'][i],
+        'visit_datetime': '2026-12-30 1$i:20:00',
+        'visit_type': type,
+        'territory': 'خط ١',
+        'phone': '01000000000',
+        'point': [
+          [30.030, 30.970],
+          [30.046, 30.990],
+          [30.038, 31.012],
+        ][i],
+        'notes': i == 1 ? 'طلب عينات من الخيار للموسم القادم' : null,
+      },
+  ],
+  'collections': [],
+  'sales': [],
 };
 
 class _Play extends AppUpdates {
@@ -425,6 +720,10 @@ class _Play extends AppUpdates {
 const _shots = String.fromEnvironment('SHOTS');
 
 var _fontsLoaded = false;
+
+/// Whether stock is asked for by somebody with a team.
+var _manager = false;
+const _teamCar = 'مخزن سيارة - خالد فتحي - REDT';
 
 void main() {
   final key = GlobalKey();
@@ -566,6 +865,10 @@ void main() {
     'account': () => const AccountScreen(),
     'approvals': () => const PendingApprovalsScreen(),
     'team': () => const TeamDashboardScreen(),
+    'visits': () => const CustomerVisitsScreen(),
+    'vehicles': () => const VehiclesScreen(),
+    'balance': () => const StockBalanceScreen(),
+    'movement': () => const StockMovementScreen(),
   };
   for (final MapEntry(key: name, value: screen) in screens.entries) {
     testWidgets('$name fits, also a small phone with large writing', (
@@ -579,6 +882,304 @@ void main() {
       await leave(tester);
     });
   }
+
+  testWidgets('a movement opens on its details, and from there its document', (
+    tester,
+  ) async {
+    await show(tester, const StockMovementScreen());
+    await tester.tap(find.text('خيار هجين 1000 بذرة').first);
+    await settle(tester, 4);
+    expect(find.text('فتح المستند'), findsOneWidget);
+    await shoot(tester, 'movement_open');
+    await tester.tap(find.text('فتح المستند'));
+    await settle(tester, 6);
+    expect(find.textContaining('at /document/Sales Invoice/D-'), findsOne);
+    expect(tester.takeException(), isNull);
+    await leave(tester);
+  });
+
+  testWidgets('the car shows its oil and fuel, not the meals', (tester) async {
+    await show(tester, const VehiclesScreen());
+    await settle(tester);
+    expect(find.text('زيت'), findsOneWidget);
+    expect(find.text('بنزين'), findsOneWidget);
+    expect(find.text('وجبات'), findsNothing);
+    expect(find.textContaining('750'), findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('a visit after a sale: its kind chosen, and can be changed', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => promptLogVisit(
+              context,
+              customer: 'C-1',
+              referenceDoctype: 'Sales Invoice',
+              referenceName: 'INV-1',
+              visitType: 'بيع',
+            ),
+            child: const Text('save'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('save'));
+    await settle(tester, 4);
+    await tester.tap(find.text('نعم'));
+    await settle(tester);
+    bool chosen(String type) => tester
+        .widget<FilterChip>(find.widgetWithText(FilterChip, type))
+        .selected;
+    expect(chosen('بيع'), isTrue);
+    expect(chosen('متابعة'), isFalse);
+    expect(find.textContaining('INV-1'), findsOneWidget);
+    await shoot(tester, 'visit_after_sale');
+    await tester.tap(find.widgetWithText(FilterChip, 'تحصيل'));
+    await settle(tester, 2);
+    expect(chosen('بيع'), isTrue);
+    expect(chosen('تحصيل'), isTrue);
+    await tester.tap(find.widgetWithText(FilterChip, 'بيع'));
+    await settle(tester, 2);
+    expect(chosen('بيع'), isFalse);
+    await leave(tester);
+  });
+
+  testWidgets('the way of a document says who has it, and who did what', (
+    tester,
+  ) async {
+    const states = [
+      'مسودة',
+      'في انتظار مدير المنطقة',
+      'في انتظار الحسابات',
+      'في انتظار المدير العام',
+      'مطلوب تعديل',
+      'معتمد نهائيا',
+      'مرفوض',
+    ];
+    final sent = (
+      from: 'مسودة',
+      to: 'في انتظار مدير المنطقة',
+      by: 'أحمد سامي',
+      at: DateTime(2026, 12, 30, 9, 10),
+    );
+    final passed = (
+      from: 'في انتظار مدير المنطقة',
+      to: 'في انتظار الحسابات',
+      by: 'كريم علي',
+      at: DateTime(2026, 12, 30, 11, 45),
+    );
+    for (final (name, holders, moves, said)
+        in <(String, List<String>, List<PathMove>, List<String>)>[
+          (
+            'path_waiting',
+            ['محمود حسن'],
+            [sent, passed],
+            [
+              'محمود حسن',
+              'بانتظار الموافقة منذ 3 ساعات',
+              'المدير العام · الخطوة التالية',
+            ],
+          ),
+          (
+            'path_refused',
+            [],
+            [
+              sent,
+              passed,
+              (
+                from: 'في انتظار الحسابات',
+                to: 'مرفوض',
+                by: 'محمود حسن',
+                at: DateTime(2026, 12, 30, 14),
+              ),
+            ],
+            ['رفض المستند · 30/12، 2:00 م'],
+          ),
+          (
+            'path_edit',
+            ['أحمد سامي'],
+            [
+              sent,
+              (
+                from: 'في انتظار مدير المنطقة',
+                to: 'مطلوب تعديل',
+                by: 'كريم علي',
+                at: DateTime(2026, 12, 30, 12, 30),
+              ),
+            ],
+            [
+              'بانتظار تعديل المستند منذ ساعتين',
+              // It goes back to whoever had it first.
+              'مدير المنطقة · الخطوة التالية',
+              'الحسابات · بعد ذلك',
+            ],
+          ),
+          (
+            'path_approved',
+            [],
+            [
+              sent,
+              passed,
+              (
+                from: 'في انتظار الحسابات',
+                to: 'في انتظار المدير العام',
+                by: 'محمود حسن',
+                at: DateTime(2026, 12, 30, 13),
+              ),
+              (
+                from: 'في انتظار المدير العام',
+                to: 'معتمد نهائيا',
+                by: 'سامي فؤاد',
+                at: DateTime(2026, 12, 30, 14, 20),
+              ),
+            ],
+            ['سامي فؤاد', 'عرض السجل كاملًا'],
+          ),
+        ]) {
+      await show(
+        tester,
+        Scaffold(
+          backgroundColor: AppColors.lightGray,
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: ApprovalPath(
+              states: states,
+              current: moves.last.to,
+              origin: moves.last.from,
+              decidedBy: moves.last.by,
+              holders: holders,
+              moves: moves,
+              ahead: const {
+                'في انتظار مدير المنطقة': ['كريم علي'],
+                'في انتظار الحسابات': ['محمود حسن'],
+                'في انتظار المدير العام': ['سامي فؤاد'],
+              },
+              pictures: {'كريم علي': base64Decode(_face)},
+              now: DateTime(2026, 12, 30, 14, 45),
+            ),
+          ),
+        ),
+        size: const Size(360, 600),
+      );
+      await settle(tester, 10);
+      for (final text in said) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(tester.takeException(), isNull);
+      await shoot(tester, name);
+    }
+    await leave(tester);
+  });
+
+  testWidgets('the stock of a team is told by warehouse, one at a time too', (
+    tester,
+  ) async {
+    _manager = true;
+    addTearDown(() => _manager = false);
+    await show(tester, const StockBalanceScreen(), size: const Size(360, 800));
+    expect(find.text('عدد المخازن: 2'), findsOneWidget);
+    expect(find.text('مخزن سيارة - خالد فتحي'), findsOneWidget);
+    expect(find.text('طماطم هجين 1000 بذرة'), findsNWidgets(2));
+    await shoot(tester, 'balance_team');
+    await tester.tap(find.text('خالد فتحي'));
+    await settle(tester, 3);
+    expect(find.text('طماطم هجين 1000 بذرة'), findsOneWidget);
+    expect(find.text('خيار هجين 1000 بذرة'), findsNothing);
+    // A search that leaves that warehouse out looks in all of them.
+    await tester.enterText(find.byType(TextField), 'خيار');
+    await settle(tester, 3);
+    expect(find.text('خيار هجين 1000 بذرة'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await leave(tester);
+  });
+
+  testWidgets('late orders: the list by rep, and what to do about one', (
+    tester,
+  ) async {
+    await show(tester, const LateOrdersScreen(), size: const Size(360, 700));
+    expect(find.text('متأخرة منذ 9 أيام'), findsOneWidget);
+    expect(find.text('متأخرة منذ يوم'), findsOneWidget);
+    await shoot(tester, 'late_list');
+    await tester.tap(find.text('خالد فتحي (1)'));
+    await settle(tester, 3);
+    expect(find.text('محل النور'), findsNothing);
+    // Two lines: which of them is asked first.
+    await tester.tap(find.text('واتساب'));
+    await settle(tester, 5);
+    expect(find.text('01100000002'), findsOneWidget);
+    await shoot(tester, 'late_phone');
+    await leave(tester);
+
+    await show(
+      tester,
+      const DocumentDetailScreen(doctype: 'Sales Order', name: 'SO-1'),
+      size: const Size(360, 1100),
+    );
+    expect(find.text('الطلبية متأخرة منذ 9 أيام'), findsOneWidget);
+    expect(find.text('إنشاء فاتورة من الطلبية'), findsOneWidget);
+    await shoot(tester, 'late_order');
+    expect(tester.takeException(), isNull);
+    await leave(tester);
+  });
+
+  testWidgets('the home card and the badge in the list of orders', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      Scaffold(
+        backgroundColor: AppColors.lightGray,
+        body: Padding(
+          padding: const EdgeInsets.all(20),
+          child: LateOrdersCard(orders: _late),
+        ),
+      ),
+      size: const Size(360, 130),
+    );
+    expect(find.text('لدى فريقك 3 طلبيات متأخرة'), findsOneWidget);
+    await shoot(tester, 'late_card');
+    await show(
+      tester,
+      const Scaffold(body: AllSalesOrdersScreen()),
+      size: const Size(360, 480),
+    );
+    expect(find.byType(LateBadge), findsNWidgets(3));
+    await shoot(tester, 'late_orders_tab');
+    expect(tester.takeException(), isNull);
+    await leave(tester);
+  });
+
+  testWidgets('the whole page of the visits', (tester) async {
+    // The pictures have the real map under the route.
+    if (_shots.isNotEmpty) HttpOverrides.global = null;
+    await show(
+      tester,
+      const CustomerVisitsScreen(),
+      size: const Size(360, 1400),
+    );
+    if (_shots.isNotEmpty) await settle(tester, 1200);
+    expect(find.text('محل السلام'), findsOneWidget);
+    expect(find.byType(VisitMap), findsOneWidget);
+    await shoot(tester, 'visits_long');
+    await tester.tap(find.text('عملاء متأخرون'));
+    await settle(tester);
+    expect(find.text('متأخرون (1)'), findsOneWidget);
+    await shoot(tester, 'visits_due');
+    await leave(tester);
+  });
+
+  testWidgets('goods on their way are not in hand', (tester) async {
+    await show(tester, const StockBalanceScreen());
+    expect(find.text('خيار هجين 1000 بذرة'), findsOneWidget);
+    expect(find.text('في الطريق'), findsNothing);
+    expect(find.text('عدد الأصناف: 2'), findsOneWidget);
+    await leave(tester);
+  });
 
   testWidgets('the account shows who is signed in, and the settings', (
     tester,
@@ -611,10 +1212,10 @@ void main() {
 
   test('a document waits for whoever can move it on', () {
     expect(statesWaitingFor(_workflow, ['WF - Region Manager']), [
-      'انتظار المدير',
+      'في انتظار مدير المنطقة',
     ]);
     expect(statesWaitingFor(_workflow, ['WF - Accounts Manager']), [
-      'انتظار الحسابات',
+      'في انتظار الحسابات',
     ]);
     expect(statesWaitingFor(_workflow, ['WF - Sales Rep']), isEmpty);
     expect(statesWaitingFor(const {}, ['WF - Sales Rep']), isEmpty);
@@ -643,7 +1244,7 @@ void main() {
     await show(
       tester,
       const DocumentDetailScreen(doctype: 'Sales Invoice', name: 'INV-1'),
-      size: const Size(360, 2300),
+      size: const Size(360, 1960),
     );
     for (final text in [
       'تاريخ الاستحقاق',
@@ -662,7 +1263,10 @@ void main() {
     }
     // The region manager, whose turn it is.
     expect(find.text('تعديل الخصم'), findsOneWidget);
-    expect(find.text('المرحلة الحالية'), findsOneWidget);
+    expect(find.text('كريم علي'), findsOneWidget);
+    expect(find.text('بانتظار الموافقة منذ 3 ساعات'), findsOneWidget);
+    expect(find.text('محمود حسن'), findsOneWidget);
+    expect(find.text('اتصال'), findsOneWidget);
     await tester.pump(const Duration(seconds: 2));
     // Above, and among the dates.
     expect(find.text('2027-01-30'), findsNWidgets(2));
@@ -763,10 +1367,33 @@ void main() {
       text: 1.5,
     );
     expect(tester.takeException(), isNull);
-    for (final title in ['أكبر المديونيات', 'أكثر العملاء شراءً']) {
-      await tester.tap(find.text(title));
-      await settle(tester, 2);
+    final card = find.ancestor(
+      of: find.text('أكبر المديونيات'),
+      matching: find.byType(TeamCard),
+    );
+    double height() => tester.getSize(card).height;
+    final closed = height();
+    await tester.tap(find.text('أكبر المديونيات'));
+    final opening = <double>[];
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      opening.add(height());
     }
+    final open = height();
+    // It grows little by little, and goes back the same way.
+    expect(open, greaterThan(closed));
+    expect(
+      opening.where((h) => h > closed + 1 && h < open - 1).length,
+      greaterThan(3),
+    );
+    await tester.tap(find.text('أكبر المديونيات'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 130));
+    expect(height(), inExclusiveRange(closed, open));
+    await settle(tester, 3);
+    expect(height(), closed);
+    await tester.tap(find.text('أكثر العملاء شراءً'));
+    await settle(tester, 2);
     expect(tester.takeException(), isNull);
     await leave(tester);
   });
@@ -826,6 +1453,90 @@ void main() {
     expect(find.text('حفظ الفاتورة'), findsNothing);
     expect(saved, 1);
     await leave(tester);
+  });
+
+  testWidgets('a swipe is answered with a tick before the page goes on', (
+    tester,
+  ) async {
+    var left = false;
+    await show(
+      tester,
+      Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: SwipeGate(
+              enabled: true,
+              child: SwipeToConfirmButton(
+                label: 'اسحب لحفظ الطلبية',
+                confirmedLabel: 'تم الحفظ',
+                autoResetAfter: const Duration(seconds: 2),
+                onConfirmed: () async {
+                  await Future<void>.delayed(const Duration(milliseconds: 400));
+                  await SwipeToConfirmButton.celebrate();
+                  left = true;
+                  return true;
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+      size: const Size(360, 130),
+    );
+    await shoot(tester, 'swipe_1');
+    final drag = await tester.startGesture(
+      tester.getCenter(find.byIcon(Icons.chevron_right_rounded).last),
+    );
+    await drag.moveBy(const Offset(-30, 0));
+    await drag.moveBy(const Offset(-110, 0));
+    await tester.pump(const Duration(milliseconds: 200));
+    await shoot(tester, 'swipe_2');
+    await drag.moveBy(const Offset(-130, 0));
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    await shoot(tester, 'swipe_3');
+    await drag.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('يُرجى الانتظار'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 110));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('تم الحفظ'), findsOneWidget);
+    expect(left, isFalse);
+    await shoot(tester, 'swipe_4');
+    await tester.pump(const Duration(milliseconds: 850));
+    expect(left, isTrue);
+    await shoot(tester, 'swipe_5');
+    // Ready for the next one.
+    await tester.pump(const Duration(milliseconds: 2100));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('تم الحفظ'), findsNothing);
+    expect(SwipeToConfirmButton.running.value, isFalse);
+    expect(tester.takeException(), isNull);
+    await leave(tester);
+  });
+
+  testWidgets('the save button moves with its own tab', (tester) async {
+    for (final page in const [SalesOrderScreen(), SalesInvoiceScreen()]) {
+      await show(tester, page);
+      final button = find.byType(SwipeToConfirmButton);
+      final at = tester.getTopLeft(button).dx;
+      final drag = await tester.startGesture(const Offset(180, 300));
+      await drag.moveBy(const Offset(40, 0));
+      await drag.moveBy(const Offset(190, 0));
+      await tester.pump();
+      expect(tester.getTopLeft(button).dx, greaterThan(at + 50));
+      await drag.up();
+      await tester.tap(
+        find.textContaining(page is SalesOrderScreen ? 'كل الط' : 'كل الف'),
+      );
+      await settle(tester);
+      expect(button, findsNothing);
+      expect(tester.takeException(), isNull);
+      await leave(tester);
+    }
   });
 
   testWidgets('what is still to be filled in is named', (tester) async {

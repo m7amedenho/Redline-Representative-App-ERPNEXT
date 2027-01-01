@@ -365,6 +365,7 @@ class _CustomerRegistrationScreenState
             },
           );
           _lastSubmitWasQueued = true;
+          await SwipeToConfirmButton.celebrate();
           if (!mounted) return true;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -384,6 +385,7 @@ class _CustomerRegistrationScreenState
           }
         }
         await ErpService.updateDoc('Customer', editName, body);
+        await SwipeToConfirmButton.celebrate();
         if (!mounted) return true;
         Navigator.of(context).pop();
         return true;
@@ -415,6 +417,7 @@ class _CustomerRegistrationScreenState
           ),
         );
         _lastSubmitWasQueued = true;
+        await SwipeToConfirmButton.celebrate();
         if (!mounted) return true;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -447,6 +450,7 @@ class _CustomerRegistrationScreenState
       } catch (_) {
         // The customer is already created; cache maintenance is best effort.
       }
+      await SwipeToConfirmButton.celebrate();
       if (!mounted) return true;
 
       final createdName = created['name'] as String?;
@@ -475,6 +479,7 @@ class _CustomerRegistrationScreenState
             },
           );
           _lastSubmitWasQueued = true;
+          await SwipeToConfirmButton.celebrate();
           if (!mounted) return true;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -497,6 +502,7 @@ class _CustomerRegistrationScreenState
           ),
         );
         _lastSubmitWasQueued = true;
+        await SwipeToConfirmButton.celebrate();
         if (!mounted) return true;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -565,7 +571,7 @@ class _CustomerRegistrationScreenState
                       onTap: null,
                     ),
                     const SizedBox(height: 16),
-                    _label('الرقم القومي (اختياري)'),
+                    _label('الرقم القومي'),
                     TextFormField(
                       controller: _nationalIdController,
                       keyboardType: TextInputType.number,
@@ -586,7 +592,7 @@ class _CustomerRegistrationScreenState
                       onChanged: (_) => setState(() {}),
                     ),
                     const SizedBox(height: 16),
-                    _label('رقم هاتف آخر (اختياري)'),
+                    _label('رقم هاتف آخر'),
                     TextFormField(
                       controller: _phone2Controller,
                       textDirection: TextDirection.ltr,
@@ -597,7 +603,7 @@ class _CustomerRegistrationScreenState
                       ),
                     ),
                     const SizedBox(height: 16),
-                    _label('العنوان (اختياري)'),
+                    _label('العنوان'),
                     TextFormField(
                       controller: _addressController,
                       decoration: const InputDecoration(
@@ -667,7 +673,7 @@ class _CustomerRegistrationScreenState
                       onChanged: (_) => setState(() {}),
                     ),
                     const SizedBox(height: 16),
-                    _label('سقف الدين المقترح (اختياري)'),
+                    _label('سقف الدين المقترح'),
                     TextFormField(
                       controller: _creditLimitController,
                       keyboardType: const TextInputType.numberWithOptions(

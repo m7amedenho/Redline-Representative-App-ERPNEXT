@@ -114,7 +114,14 @@ List<String> attention(
   final part = now.day / DateTime(now.year, now.month + 1, 0).day;
   final overdue = rep['overdue'] as num?;
   final last = DateTime.tryParse('${(rep['last_visit'] as Map?)?['at']}');
-  final idle = last == null ? null : now.difference(last).inDays;
+  // By the calendar: yesterday evening is a day ago, this morning too.
+  final idle = last == null
+      ? null
+      : DateTime.utc(
+          now.year,
+          now.month,
+          now.day,
+        ).difference(DateTime.utc(last.year, last.month, last.day)).inDays;
   return [
     if (current && idle != null && idle >= 2)
       'لم يسجّل زيارات منذ $idle ${idle > 10 ? 'يومًا' : 'أيام'}'

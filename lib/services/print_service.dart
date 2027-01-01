@@ -62,7 +62,8 @@ class PrintService {
     if (name != null) {
       final file = await _fromServer(
         'document',
-        {'doctype': doctype, 'name': name},
+        // Or it comes in the language of the account that wrote it.
+        {'doctype': doctype, 'name': name, 'lang': 'ar'},
         // A real refusal for a type the site does print; for the others the
         // refusal only means "no design for this type".
         drawAnyway: (e) => !(bundle?.documents.containsKey(doctype) ?? true),

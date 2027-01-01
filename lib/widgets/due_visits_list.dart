@@ -6,6 +6,7 @@ import '../utils/activity_report.dart';
 import '../utils/erp_error_handling.dart';
 import 'cached_at_banner.dart';
 import 'customer_card_sheet.dart';
+import 'team_parts.dart';
 
 /// Customers never visited or overdue, each under the rep responsible. The
 /// server sends a rep their own customers and a manager those of the team.
@@ -137,80 +138,106 @@ class _DueVisitsListState extends State<DueVisitsList> {
     );
   }
 
-  Widget _filters(List<Map<String, dynamic>> groups, String? rep, bool empty) =>
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (widget.savedAt != null) CachedAtBanner(cachedAt: widget.savedAt!),
-          if (groups.length > 1)
-            DropdownButtonFormField<String?>(
-              initialValue: rep,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'المندوب'),
-              items: [
-                const DropdownMenuItem(child: Text('جميع المندوبين')),
-                for (final g in groups)
-                  DropdownMenuItem(
-                    value: g['name'] as String,
-                    child: Text(
-                      '${g['label']} (${(g['customers'] as List).length})',
-                      overflow: TextOverflow.ellipsis,
-                    ),
+  Widget _filters(List<Map<String, dynamic>> groups, String? rep, bool empty) {
+    int count(bool? never) => [
+      for (final g in groups)
+        if (rep == null || g['name'] == rep)
+          for (final c in g['customers'] as List)
+            if (never == null || ((c as Map)['days'] == null) == never) c,
+    ].length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.savedAt != null) CachedAtBanner(cachedAt: widget.savedAt!),
+        if (groups.length > 1)
+          DropdownButtonFormField<String?>(
+            initialValue: rep,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'المندوب'),
+            items: [
+              const DropdownMenuItem(child: Text('جميع المندوبين')),
+              for (final g in groups)
+                DropdownMenuItem(
+                  value: g['name'] as String,
+                  child: Text(
+                    '${g['label']} (${(g['customers'] as List).length})',
+                    overflow: TextOverflow.ellipsis,
                   ),
-              ],
-              onChanged: (value) => setState(() => _rep = value),
-            ),
-          Wrap(
-            spacing: 6,
-            children: [
-              for (final (value, label) in const [
-                (null, 'الكل'),
-                (true, 'لم تتم زيارتهم'),
-                (false, 'متأخرون'),
-              ])
-                ChoiceChip(
-                  label: Text(label),
-                  selected: _never == value,
-                  selectedColor: AppColors.accent.withValues(alpha: 0.14),
-                  onSelected: (_) => setState(() => _never = value),
                 ),
             ],
+            onChanged: (value) => setState(() => _rep = value),
           ),
-          const SizedBox(height: 6),
-          if (empty)
-            const Padding(
-              padding: EdgeInsets.all(28),
-              child: Text(
-                'لا يوجد عملاء هنا',
-                style: TextStyle(color: AppColors.midGray),
-                textAlign: TextAlign.center,
-              ),
+        const SizedBox(height: 10),
+        PillBar<bool?>(
+          options: [
+            (null, 'الكل (${count(null)})'),
+            (true, 'لم تتم زيارتهم (${count(true)})'),
+            (false, 'متأخرون (${count(false)})'),
+          ],
+          selected: _never,
+          onSelected: (value) => setState(() => _never = value),
+        ),
+        const SizedBox(height: 6),
+        if (empty)
+          const Padding(
+            padding: EdgeInsets.all(28),
+            child: Text(
+              'لا يوجد عملاء هنا',
+              style: TextStyle(color: AppColors.midGray),
+              textAlign: TextAlign.center,
             ),
-        ],
-      );
+          ),
+      ],
+    );
+  }
 
   Widget _customer(Map<String, dynamic> c) {
     final name = c['name'] as String, label = c['label'] as String;
+    final days = c['days'];
+    final place = '${c['territory'] ?? ''}';
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
         color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.field),
+          side: const BorderSide(color: AppColors.line),
+        ),
         clipBehavior: Clip.antiAlias,
         child: ListTile(
+          contentPadding: const EdgeInsetsDirectional.fromSTEB(14, 6, 8, 6),
           title: Text(
             label,
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
           ),
-          subtitle: Text(
-            '${c['days'] == null ? 'لم تُسجَّل له زيارة من قبل' : 'آخر زيارة من ${c['days']} يوم'}'
-            '\n${c['territory'] ?? ''}',
-            style: const TextStyle(color: AppColors.midGray, fontSize: 12),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (place.isNotEmpty)
+                Text(
+                  place,
+                  style: const TextStyle(
+                    color: AppColors.midGray,
+                    fontSize: 12.5,
+                  ),
+                ),
+              const SizedBox(height: 3),
+              Text(
+                days == null
+                    ? 'لم تُسجَّل له زيارة من قبل'
+                    : 'آخر زيارة منذ $days يوم',
+                style: TextStyle(
+                  color: days == null ? AppColors.midGray : AppColors.warning,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
-          trailing: IconButton(
+          trailing: IconButton.outlined(
             tooltip: 'تسجيل زيارة',
-            color: AppColors.accent,
-            icon: const Icon(Icons.add_location_alt_rounded),
+            color: AppColors.accentInk,
+            icon: const Icon(Icons.add_location_alt_outlined),
             onPressed: () => widget.onLogVisit(name, label),
           ),
           onTap: () => showCustomerCard(

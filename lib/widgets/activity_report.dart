@@ -16,13 +16,14 @@ import '../utils/activity_report.dart';
 import '../utils/erp_error_handling.dart';
 import 'cached_at_banner.dart';
 import 'customer_card_sheet.dart';
+import 'team_parts.dart';
 import 'visit_map.dart';
 
 enum _Period {
   today('اليوم'),
   yesterday('أمس'),
-  week('آخر 7 أيام'),
-  month('الشهر الحالي'),
+  week('7 أيام'),
+  month('الشهر'),
   custom('فترة');
 
   const _Period(this.label);
@@ -210,18 +211,12 @@ class ActivityReportState extends State<ActivityReport>
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
         children: [
-          Wrap(
-            spacing: 6,
-            children: [
-              for (final p in _Period.values)
-                ChoiceChip(
-                  label: Text(p.label),
-                  selected: p == _period,
-                  selectedColor: AppColors.accent.withValues(alpha: 0.14),
-                  onSelected: (_) => _selectPeriod(p),
-                ),
-            ],
+          PillBar(
+            options: [for (final p in _Period.values) (p, p.label)],
+            selected: _period,
+            onSelected: _selectPeriod,
           ),
+          const SizedBox(height: 10),
           if (_waiting > 0)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
@@ -345,7 +340,15 @@ class _ActivityViewState extends State<ActivityView> {
           children: [
             Expanded(
               child: widget.onRep == null
-                  ? const SizedBox.shrink()
+                  ? Text(
+                      data.oneDay
+                          ? dayLabel('${data.json['from_date']}')
+                          : 'من ${data.json['from_date']} إلى ${data.json['to_date']}',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    )
                   : DropdownButtonFormField<String?>(
                       initialValue: widget.rep,
                       isExpanded: true,
@@ -385,58 +388,11 @@ class _ActivityViewState extends State<ActivityView> {
               style: TextStyle(color: AppColors.danger, fontSize: 12.5),
             ),
           ),
-        LayoutBuilder(
-          builder: (context, box) {
-            final width = (box.maxWidth - 16) / 3;
-            Widget tile(String label, String value) => Container(
-              width: width,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppColors.white,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      color: AppColors.midGray,
-                      fontSize: 11,
-                    ),
-                  ),
-                  FittedBox(
-                    child: Text(
-                      value,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-            return Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                tile('إجمالي الزيارات', '${data.visits.length}'),
-                tile('عملاء تمت زيارتهم', '${data.customers}'),
-                tile('التحصيلات', formatMoney(data.total('collections'), 0)),
-                tile('المبيعات', formatMoney(data.total('sales'), 0)),
-                for (final t in data.visitTypes)
-                  tile('زيارات $t', '${data.ofType(t)}'),
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: 12),
-        if (hasPoints)
+        if (hasPoints) ...[
           ClipRRect(
             borderRadius: BorderRadius.circular(AppRadius.card),
             child: SizedBox(
-              height: 230,
+              height: 240,
               child: Stack(
                 children: [
                   VisitMap(
@@ -479,20 +435,58 @@ class _ActivityViewState extends State<ActivityView> {
               ),
             ),
           ),
+          const SizedBox(height: 12),
+        ] else if (data.visits.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.white,
+              borderRadius: BorderRadius.circular(AppRadius.field),
+              border: Border.all(color: AppColors.line),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.map_outlined, color: AppColors.midGray),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'لا تظهر الخريطة لأن هذه الزيارات مسجلة بدون موقع',
+                    style: TextStyle(color: AppColors.midGray, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        TileGrid([
+          StatTile(
+            icon: Icons.place_outlined,
+            label: 'الزيارات',
+            value: '${data.visits.length}',
+          ),
+          StatTile(
+            icon: Icons.storefront_rounded,
+            label: 'عملاء تمت زيارتهم',
+            value: '${data.customers}',
+          ),
+          StatTile(
+            icon: Icons.payments_outlined,
+            label: 'التحصيلات',
+            value: '${formatMoney(data.total('collections'), 0)} ج.م',
+          ),
+          StatTile(
+            icon: Icons.receipt_long_outlined,
+            label: 'المبيعات',
+            value: '${formatMoney(data.total('sales'), 0)} ج.م',
+          ),
+        ]),
         const SizedBox(height: 10),
-        Wrap(
-          spacing: 6,
-          children: [
-            for (final s in sections.entries)
-              ChoiceChip(
-                label: Text(s.value),
-                selected: _section == s.key,
-                selectedColor: AppColors.accent.withValues(alpha: 0.14),
-                onSelected: (_) => setState(() => _section = s.key),
-              ),
-          ],
+        PillBar(
+          options: [for (final s in sections.entries) (s.key, s.value)],
+          selected: _section,
+          onSelected: (section) => setState(() => _section = section),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 10),
         ...switch (_section) {
           _Section.visits => _visits(),
           _Section.collections => _documents(data.collections),
@@ -553,16 +547,16 @@ class _ActivityViewState extends State<ActivityView> {
     final types = data.visitTypes.where((t) => data.ofType(t) > 0).toList();
     final widgets = <Widget>[
       if (types.length > 1)
-        Wrap(
-          spacing: 6,
-          children: [
-            for (final t in [null, ...types])
-              FilterChip(
-                label: Text(t ?? 'كل الأنواع'),
-                selected: _type == t,
-                onSelected: (_) => setState(() => _type = t),
-              ),
-          ],
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: PillBar<String?>(
+            options: [
+              (null, 'كل الأنواع'),
+              for (final t in types) (t, '$t (${data.ofType(t)})'),
+            ],
+            selected: _type,
+            onSelected: (type) => setState(() => _type = type),
+          ),
         ),
     ];
     final many = data.reps.length > 1;
@@ -593,40 +587,178 @@ class _ActivityViewState extends State<ActivityView> {
           ),
         );
       }
-      final cards = <Widget>[];
+      final shown = <Map<String, dynamic>>[];
       for (final v in own) {
         if (_type != null && !visitTypesOf(v['visit_type']).contains(_type)) {
           continue;
         }
-        cards.add(
-          _card(
-            leading: CircleAvatar(
-              radius: 15,
-              backgroundColor: repColor(data, rep['name']),
-              foregroundColor: AppColors.white,
+        shown.add(v);
+      }
+      // A day reads as a journey, first stop first; a longer period reads
+      // newest first, under its day.
+      final ordered = data.oneDay ? shown : shown.reversed.toList();
+      String? day;
+      for (final (i, v) in ordered.indexed) {
+        final on = dayOf(v['visit_datetime']);
+        if (!data.oneDay && on != day) {
+          day = on;
+          widgets.add(
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 8),
               child: Text(
-                '${data.order[v['name']]}',
-                style: const TextStyle(fontSize: 12.5),
+                dayLabel(on),
+                style: const TextStyle(
+                  color: AppColors.midGray,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
-            title: customerOf(v),
-            lines: [
-              '${data.oneDay ? '' : '${dayOf(v['visit_datetime'])}  '}'
-                  '${timeOf(v['visit_datetime'])} · ${v['visit_type']}',
-              joinDetails([v['territory'], v['phone']]),
-              if (data.before[v['name']] case final last?) _from(last, v),
-              for (final r in data.receiptsOf(v)) 'تحصيل: ${receiptLabel(r)}',
-              '${v['notes'] ?? ''}',
-            ],
-            onTap: () => _openVisit(context, v),
+          );
+        }
+        final next = ordered.elementAtOrNull(i + 1);
+        widgets.add(
+          _stop(
+            v,
+            color: repColor(data, rep['name']),
+            last: next == null || dayOf(next['visit_datetime']) != on,
           ),
         );
       }
-      // A day reads as a journey, first stop first; a longer period reads
-      // newest first.
-      widgets.addAll(data.oneDay ? cards : cards.reversed);
     }
     return widgets;
+  }
+
+  /// One stop of the journey, joined by a line to the next.
+  Widget _stop(
+    Map<String, dynamic> visit, {
+    required Color color,
+    required bool last,
+  }) {
+    final place = joinDetails([visit['territory'], visit['phone']]);
+    final notes = '${visit['notes'] ?? ''}'.trim();
+    Widget line(IconData icon, String text, [Color ink = AppColors.midGray]) =>
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 16, color: ink),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  text,
+                  style: TextStyle(color: ink, fontSize: 12.5, height: 1.35),
+                ),
+              ),
+            ],
+          ),
+        );
+    return Stack(
+      children: [
+        if (!last)
+          PositionedDirectional(
+            start: 14,
+            top: 30,
+            bottom: 0,
+            child: Container(width: 2, color: color.withValues(alpha: 0.3)),
+          ),
+        PositionedDirectional(
+          start: 0,
+          top: 10,
+          child: CircleAvatar(
+            radius: 15,
+            backgroundColor: color,
+            foregroundColor: AppColors.white,
+            child: Text(
+              '${data.order[visit['name']]}',
+              style: const TextStyle(fontSize: 12.5),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: 40, bottom: 10),
+          child: Material(
+            color: AppColors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.field),
+              side: const BorderSide(color: AppColors.line),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => _openVisit(context, visit),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            customerOf(visit),
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          timeOf(visit['visit_datetime']),
+                          style: const TextStyle(
+                            color: AppColors.midGray,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final type in visitTypesOf(visit['visit_type']))
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.accent.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              type,
+                              style: TextStyle(
+                                color: AppColors.accentInk,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (place.isNotEmpty) line(Icons.place_outlined, place),
+                    if (data.before[visit['name']] case final before?)
+                      line(Icons.route_outlined, _from(before, visit)),
+                    for (final receipt in data.receiptsOf(visit))
+                      line(
+                        Icons.payments_outlined,
+                        'تحصيل: ${receiptLabel(receipt)}',
+                        AppColors.success,
+                      ),
+                    if (notes.isNotEmpty) line(Icons.notes_rounded, notes),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   /// Where the rep came from: the stop before, on the same day.

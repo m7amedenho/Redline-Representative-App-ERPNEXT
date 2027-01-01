@@ -13,7 +13,7 @@ void main() {
     );
     expect(
       resolveNotificationRoute('Stock Entry', 'STE-1'),
-      '/material-request',
+      '/material-request?tab=1',
     );
   });
 

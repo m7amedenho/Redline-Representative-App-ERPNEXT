@@ -21,6 +21,8 @@ const _repColors = [
 
 /// The same colour for a rep on the map and in the lists.
 Color repColor(ActivityData data, Object? rep) {
+  // Colours tell reps apart; one alone needs none.
+  if (data.reps.length < 2) return AppColors.accent;
   final i = data.reps.indexWhere((r) => r['name'] == rep);
   return _repColors[(i < 0 ? 0 : i) % _repColors.length];
 }
@@ -162,7 +164,10 @@ class _VisitMapState extends State<VisitMap> {
               ? null
               : CameraFit.coordinates(
                   coordinates: points,
-                  padding: const EdgeInsets.all(36),
+                  // The small one has its buttons in the corners.
+                  padding: widget.interactive
+                      ? const EdgeInsets.all(36)
+                      : const EdgeInsets.fromLTRB(40, 56, 40, 56),
                   maxZoom: 15,
                 ),
           interactionOptions: InteractionOptions(

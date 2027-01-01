@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
+import '../utils/late_orders.dart';
+import '../widgets/late_order.dart';
 import '../utils/money.dart';
 import '../utils/companies.dart';
 import '../services/sync_status_service.dart';
@@ -11,6 +13,7 @@ import '../services/auth_service.dart';
 import '../services/cache_service.dart';
 import '../services/erp_service.dart';
 import '../services/prefetch_service.dart';
+import '../services/push_notification_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/home_trend.dart';
 import '../utils/staff_orders.dart';
@@ -139,6 +142,12 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Invoices late or due today, of those saved on the phone.
   int _due = 0;
 
+  /// Orders past their delivery date, of those saved on the phone.
+  List<Map<String, dynamic>> _late = const [];
+
+  /// Shipments on their way, as last known.
+  int _incoming = 0;
+
   HomeTrend? _trend;
   bool _loadingTrend = true;
   HomeLook? _look;
@@ -160,6 +169,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadPerformance();
     _loadLook();
     _loadPhoto();
+    unawaited(_readSwiped());
     // Fire-and-forget — warms the same caches Customers/Sales Orders/
     // Sales Invoices/... read from, so opening one later on a weak
     // connection paints instantly instead of waiting on a live call.
@@ -175,6 +185,7 @@ class _HomeScreenState extends State<HomeScreen> {
         // Kept for each company apart, so the company comes first.
         if (mounted) unawaited(_loadTrend());
         unawaited(_loadDue());
+        unawaited(_loadIncoming());
         return _warm();
       }),
     );
@@ -210,6 +221,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late final _lifecycle = AppLifecycleListener(
     onResume: () {
       unawaited(_warm());
+      unawaited(_readSwiped());
       // Yesterday's date or balance is not left on the screen.
       if (DateTime.now().difference(_loadedAt) > const Duration(minutes: 10)) {
         unawaited(_reload());
@@ -275,11 +287,38 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _warm() async {
+    // As last known, until the new one is here.
+    unawaited(_loadIncoming());
     await PrefetchService.warmCachesOnce();
     await _loadDue();
+    await _loadIncoming();
+  }
+
+  Future<void> _loadIncoming() async {
+    try {
+      final person = await ErpService.resolveCurrentSalesPerson();
+      if (person == null) return;
+      final saved = await CacheService.read(
+        'Stock Entry_pending_transfers',
+        person,
+      );
+      if (mounted) setState(() => _incoming = saved?.rows.length ?? 0);
+    } catch (_) {
+      // Only the count on the truck.
+    }
+  }
+
+  Future<void> _loadLate() async {
+    try {
+      final late = LateOrders.open(await LateOrders.saved());
+      if (mounted) setState(() => _late = late);
+    } catch (_) {
+      // Without the card, then.
+    }
   }
 
   Future<void> _loadDue() async {
+    unawaited(_loadLate());
     try {
       final domain = await AuthService.currentDomain();
       final user = await AuthService.currentUserId();
@@ -311,6 +350,11 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (_) {
       // The first letter of the name stays.
     }
+  }
+
+  Future<void> _readSwiped() async {
+    await PushNotificationService.readSwiped();
+    if (mounted) await _loadUnreadNotifications();
   }
 
   Future<void> _loadLook() async {
@@ -533,6 +577,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _open(String route, {Object? extra}) async {
     await context.push(route, extra: extra);
     unawaited(_loadDue());
+    unawaited(_loadIncoming());
     if (!mounted || !SyncStatusService().isOnline) return;
     if (DateTime.now().difference(_loadedAt) > const Duration(seconds: 20)) {
       await _reload();
@@ -587,6 +632,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     photo: _photo,
                     now: DateTime.now(),
                     unread: _unreadNotifications,
+                    incoming: _incoming,
+                    onIncoming: () => _open('/material-request?tab=1'),
                     treasuries: _treasuries,
                     balances: _treasuryBalances,
                     loadingTreasuries: _loadingTreasuries,
@@ -606,6 +653,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const DraftCards(),
+                        LateOrdersCard(
+                          orders: _late,
+                          onTap: () => _open('/late-orders'),
+                        ),
                         _buildSectionTitle('إجراءات سريعة'),
                         const SizedBox(height: 12),
                         _buildQuickActions(),

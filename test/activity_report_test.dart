@@ -233,7 +233,7 @@ void main() {
       ),
     );
     expect(find.text('مندوب A (2 عميل)'), findsOneWidget);
-    await tester.tap(find.text('متأخرون'));
+    await tester.tap(find.text('متأخرون (1)'));
     await tester.pump();
     expect(find.text('محل 2'), findsOneWidget);
     expect(find.text('محل 1'), findsNothing);

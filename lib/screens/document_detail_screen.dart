@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -20,6 +22,11 @@ import '../utils/doc_status.dart';
 import '../utils/document_facts.dart';
 import '../utils/erp_error_handling.dart';
 import '../utils/html_text.dart';
+import '../utils/customer_phones.dart';
+import '../utils/late_orders.dart';
+import '../widgets/contact_buttons.dart';
+import '../widgets/action_tiles.dart';
+import '../widgets/late_order.dart';
 import '../widgets/refusal_card.dart';
 import '../widgets/reminder_sheet.dart';
 import '../widgets/form_parts.dart';
@@ -77,6 +84,25 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   Map<String, dynamic>? _customerCredit;
   final _attachments = GlobalKey<DocumentAttachmentsState>();
 
+  Future<void> _loadContact(Map<String, dynamic> doc) async {
+    final customer = doc['party_type'] == 'Customer'
+        ? doc['party']
+        : doc['customer'];
+    final phones = widget.doctype == 'Customer'
+        ? phonesOf(doc)
+        : customer is String && customer.isNotEmpty
+        ? await customerPhones(customer)
+        : const <String>[];
+    if (mounted) setState(() => _phones = phones);
+    if (widget.doctype != 'Sales Order') return;
+    try {
+      final cars = await ErpService.getCurrentRepSellingWarehouses();
+      if (mounted) setState(() => _sells = cars.isNotEmpty);
+    } catch (_) {
+      // Unknown: the invoice itself will say so.
+    }
+  }
+
   Future<void> _loadCustomerDebt(Map<String, dynamic> doc) async {
     final customer = doc['customer']?.toString() ?? doc['party']?.toString();
     if (customer == null) return;
@@ -114,10 +140,21 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
 
   List<String> _workflowStates = [];
   final Map<String, String?> _workflowStateAllowEdit = {};
-  bool _loadingWorkflowStates = false;
   List<String> _userRoles = [];
   String? _originState;
   String? _originActorName;
+
+  /// Who moved it on at each step and who has it now, where the server says.
+  List<PathMove> _moves = const [];
+  List<String> _holders = const [];
+  Map<String, List<String>> _ahead = const {};
+  Map<String, Uint8List> _pictures = const {};
+
+  /// The customer's numbers, ready to be dialled.
+  List<String> _phones = const [];
+
+  /// Whether the user has a car to sell from.
+  bool _sells = true;
 
   List<Map<String, dynamic>> _comments = [];
   bool _loadingComments = true;
@@ -165,6 +202,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         _loadUserRoles(),
         _loadOriginState(),
         _loadCustomerDebt(doc),
+        _loadContact(doc),
       ]);
     } catch (e) {
       if (!mounted) return;
@@ -200,6 +238,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         _loadComments(),
         _loadActivity(),
         _loadCustomerDebt(doc),
+        _loadContact(doc),
         ?_attachments.currentState?.reload(),
       ]);
     } catch (_) {
@@ -259,7 +298,6 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   /// Empty (and the diagram just doesn't show) if this DocType has no
   /// active workflow, matching [_loadTransitions]'s same graceful fallback.
   Future<void> _loadWorkflowStates() async {
-    setState(() => _loadingWorkflowStates = true);
     try {
       final workflow = await ErpService.getWorkflowDefinition(widget.doctype);
       final states = workflow?['states'];
@@ -282,7 +320,6 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     } catch (_) {
       _workflowStates = [];
     }
-    if (mounted) setState(() => _loadingWorkflowStates = false);
   }
 
   Future<void> _loadUserRoles() async {
@@ -294,6 +331,25 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   /// means the stepper falls back to assuming a normal adjacent transition
   /// with no actor caption shown.
   Future<void> _loadOriginState() async {
+    final path = await ErpService.getDocumentPath(widget.doctype, widget.name);
+    if (!mounted) return;
+    if (path != null) {
+      setState(() {
+        _originState = path.moves.lastOrNull?.from;
+        _originActorName = path.moves.lastOrNull?.by;
+        _moves = path.moves;
+        _holders = path.holders;
+        _ahead = path.ahead;
+        _pictures = path.pictures;
+      });
+      return;
+    }
+    setState(() {
+      _moves = const [];
+      _holders = const [];
+      _ahead = const {};
+      _pictures = const {};
+    });
     final transition = await ErpService.getLastWorkflowTransition(
       widget.doctype,
       widget.name,
@@ -495,14 +551,6 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     final beforeState = doc['workflow_state'];
     final result = await ErpService.tryAutoProgress(widget.doctype, doc);
     final updated = result.doc;
-    if (!mounted) return true;
-    setState(() => _doc = updated);
-    await Future.wait([
-      _loadTransitions(),
-      _loadWorkflowStates(),
-      _loadOriginState(),
-    ]);
-    if (!mounted) return true;
     // `docstatus` alone doesn't prove anything here — in a real multi-step
     // workflow it stays 0 through every intermediate approved state, only
     // flipping to 1 at final approval. Whether the send actually worked is
@@ -511,6 +559,15 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         updated['workflow_state'] != beforeState ||
         (((updated['docstatus'] as num?)?.toInt() ?? 0) == 1 &&
             ((doc['docstatus'] as num?)?.toInt() ?? 0) == 0);
+    if (sent) await SwipeToConfirmButton.celebrate();
+    if (!mounted) return true;
+    setState(() => _doc = updated);
+    await Future.wait([
+      _loadTransitions(),
+      _loadWorkflowStates(),
+      _loadOriginState(),
+    ]);
+    if (!mounted) return true;
     if (sent) {
       ScaffoldMessenger.of(
         context,
@@ -959,6 +1016,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         'status': 'Closed',
         if (details.isNotEmpty) 'resolution_details': details,
       });
+      await SwipeToConfirmButton.celebrate();
       if (!mounted) return true;
       setState(() => _doc = updated);
       await Future.wait([_loadActivity(), _loadComments()]);
@@ -1399,11 +1457,8 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   String _relativeTime(String? iso) {
     final time = DateTime.tryParse(iso ?? '');
     if (time == null) return '';
-    final diff = DateTime.now().difference(time);
-    if (diff.inMinutes < 1) return 'الآن';
-    if (diff.inMinutes < 60) return 'منذ ${diff.inMinutes} دقيقة';
-    if (diff.inHours < 24) return 'منذ ${diff.inHours} ساعة';
-    if (diff.inDays < 7) return 'منذ ${diff.inDays} يوم';
+    final now = DateTime.now();
+    if (now.difference(time).inDays < 7) return sinceText(time, now);
     return '${time.year}-${time.month.toString().padLeft(2, '0')}-${time.day.toString().padLeft(2, '0')}';
   }
 
@@ -1474,6 +1529,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     // app never guesses at — those get the existing per-action buttons
     // instead so the user picks explicitly.
     final docstatus = (doc['docstatus'] as num?)?.toInt() ?? 0;
+    final late = widget.doctype == 'Sales Order' ? LateOrders.days(doc) : null;
     final canSend =
         docstatus == 0 &&
         _savedAt == null &&
@@ -1644,9 +1700,25 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                     ),
                   ),
                 ],
+                ContactButtons(phones: _phones),
               ],
             ),
           ),
+          if (late != null)
+            LateOrderActions(order: doc, days: late, canInvoice: _sells),
+          if (_workflowStates.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            ApprovalPath(
+              states: _workflowStates,
+              current: doc['workflow_state'] as String?,
+              origin: _originState,
+              decidedBy: _originActorName,
+              holders: _holders,
+              moves: _moves,
+              ahead: _ahead,
+              pictures: _pictures,
+            ),
+          ],
           if (_isVisit) VisitDetails(doc: doc),
           if (!_isVisit) RefusedDocument(doc['workflow_state']),
           ?_buildFactsSection(doc),
@@ -1715,15 +1787,12 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           ],
           if (_canCloseIssue) ...[
             const SizedBox(height: 20),
-            IgnorePointer(
-              ignoring: _closingIssue,
-              child: Opacity(
-                opacity: _closingIssue ? 0.5 : 1,
-                child: SwipeToConfirmButton(
-                  label: 'اسحب لإغلاق المذكرة',
-                  confirmedLabel: 'تم إغلاق المذكرة',
-                  onConfirmed: _closeIssue,
-                ),
+            SwipeGate(
+              enabled: !_closingIssue,
+              child: SwipeToConfirmButton(
+                label: 'اسحب لإغلاق المذكرة',
+                confirmedLabel: 'تم إغلاق المذكرة',
+                onConfirmed: _closeIssue,
               ),
             ),
           ],
@@ -1745,21 +1814,18 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           ],
           if (canSend) ...[
             const SizedBox(height: 20),
-            Opacity(
-              opacity: _sendingDocument ? 0.5 : 1,
-              child: IgnorePointer(
-                ignoring: _sendingDocument,
-                child: SwipeToConfirmButton(
-                  // Dynamic — whatever this specific transition's action
-                  // label actually is (e.g. "إرسال للاعتماد" the first time,
-                  // "إعادة إرسال للاعتماد" after a revision request), never
-                  // a hardcoded "send" string.
-                  label: _transitions.isEmpty
-                      ? 'اسحب لترحيل سند القبض'
-                      : 'اسحب لـ ${_transitions.first['action'] ?? 'الإرسال'}',
-                  confirmedLabel: 'تم الإرسال',
-                  onConfirmed: _sendDocument,
-                ),
+            SwipeGate(
+              enabled: !_sendingDocument,
+              child: SwipeToConfirmButton(
+                // Dynamic — whatever this specific transition's action
+                // label actually is (e.g. "إرسال للاعتماد" the first time,
+                // "إعادة إرسال للاعتماد" after a revision request), never
+                // a hardcoded "send" string.
+                label: _transitions.isEmpty
+                    ? 'اسحب لترحيل سند القبض'
+                    : 'اسحب لـ ${_transitions.first['action'] ?? 'الإرسال'}',
+                confirmedLabel: 'تم الإرسال',
+                onConfirmed: _sendDocument,
               ),
             ),
           ] else if (isWaitingOnSomeoneElse) ...[
@@ -1787,41 +1853,6 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
               ),
             ),
           ],
-          if (_loadingWorkflowStates) ...[
-            const SizedBox(height: 16),
-            Center(
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: AppColors.accent,
-                ),
-              ),
-            ),
-          ] else if (_workflowStates.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            const Text(
-              'مسار الاعتماد',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 12),
-            ApprovalPath(
-              states: _workflowStates,
-              current: doc['workflow_state'] as String?,
-              origin: _originState,
-            ),
-            if (_originActorName != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                'آخر إجراء بواسطة: $_originActorName',
-                style: const TextStyle(
-                  color: AppColors.midGray,
-                  fontSize: 11.5,
-                ),
-              ),
-            ],
-          ],
           if (_loadingTransitions) ...[
             const SizedBox(height: 16),
             Center(
@@ -1841,34 +1872,9 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _transitions.map((t) {
-                final action = t['action']?.toString();
-                if (action == null) return const SizedBox.shrink();
-                final onPressed = _applyingAction
-                    ? null
-                    : () => _applyAction(action);
-                // Only what moves the document on is a full button.
-                final refuse = action.contains('رفض');
-                if (!refuse && !action.contains('تعديل')) {
-                  return ElevatedButton(
-                    onPressed: onPressed,
-                    child: Text(action),
-                  );
-                }
-                final color = refuse ? AppColors.danger : AppColors.warning;
-                return OutlinedButton(
-                  onPressed: onPressed,
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(52),
-                    foregroundColor: color,
-                    side: BorderSide(color: color),
-                  ),
-                  child: Text(action),
-                );
-              }).toList(),
+            ActionTiles(
+              actions: [for (final t in _transitions) ?t['action']?.toString()],
+              onAction: _applyingAction ? null : _applyAction,
             ),
           ],
           _buildActivitySection(),

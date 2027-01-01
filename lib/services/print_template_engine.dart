@@ -156,6 +156,9 @@ html,body{margin:0!important;padding:0!important;background:#fff}
   }
 
   Map<String, Object?> get _globals => {
+    // A design holds an Arabic half and an English one.
+    'print_lang': () => 'ar' as Object?,
+    'say': (Object? text) => text,
     '_': (Object? v, [Object? _, Object? _]) =>
         bundle.translations[_text(v)] ?? _text(v),
     'frappe': {

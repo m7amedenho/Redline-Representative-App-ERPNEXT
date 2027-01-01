@@ -362,6 +362,7 @@ void main() {
       expect(find.text('JV-1'), findsNothing);
       await tester.tap(find.text('تغيير طريقة التوزيع'));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       List<bool?> ticks() => tester
           .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
           .map((t) => t.value)

@@ -28,6 +28,10 @@ List<String> dialable(Iterable<Object?> raw) => {
       phone,
 }.toList();
 
+/// The number as people here write it.
+String localPhone(String phone) =>
+    phone.startsWith('+20') ? '0${phone.substring(3)}' : phone;
+
 Uri callUri(String phone) => Uri(scheme: 'tel', path: phone);
 
 Uri whatsappUri(String phone, String message) => Uri.https(

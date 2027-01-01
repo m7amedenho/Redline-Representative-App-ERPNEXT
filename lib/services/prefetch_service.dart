@@ -4,6 +4,7 @@ import 'calendar_service.dart';
 import 'erp_service.dart';
 import 'site_settings.dart';
 import 'sync_status_service.dart';
+import '../utils/late_orders.dart';
 import '../screens/treasury_screen.dart'
     show fetchTreasuries, fetchTreasuryBalances;
 import '../utils/activity_report.dart';
@@ -39,6 +40,7 @@ class PrefetchService {
         _try(ErpService.keepCarBatches),
         _try(carStock),
         _try(ErpService.inbox),
+        _try(LateOrders.load),
       ]);
       // Needs the lists warmed above.
       await _try(_warmDocuments);
@@ -75,7 +77,11 @@ class PrefetchService {
         '${doctype}_list',
         Companies.key('recent'),
       );
-      for (final row in (recent?.rows ?? const []).take(40)) {
+      for (final row in [
+        ...(recent?.rows ?? const []).take(40),
+        // Those wait the longest, so they are seldom among the latest.
+        if (doctype == 'Sales Order') ...(await LateOrders.saved()).take(40),
+      ]) {
         final name = row['name'] as String;
         final saved = await CacheService.read(
           ErpService.savedDocs,
@@ -225,10 +231,12 @@ class PrefetchService {
         case 'Sales Order':
           await CacheService.invalidate('Sales Order_list');
           await _warmSalesOrders();
+          await LateOrders.load();
         case 'Sales Invoice':
           await CacheService.invalidate('Sales Invoice_list');
           await CacheService.invalidate('DueInvoices');
           await _warmSalesInvoices();
+          await LateOrders.load();
         case 'Customer':
           for (final key in [
             'Customer_list',
@@ -244,7 +252,7 @@ class PrefetchService {
           await CacheService.invalidate('LedgerV2');
         case StaffOrders.doctype:
           StaffOrders.changed.value++;
-        case 'Material Request':
+        case 'Material Request' || 'Stock Entry':
           await CacheService.invalidate('Stock Entry_pending_transfers');
           await _warmPendingTransfers();
       }
@@ -299,6 +307,9 @@ class PrefetchService {
             'status',
             'docstatus',
             'modified',
+            'delivery_date',
+            'per_delivered',
+            'skip_delivery_note',
           ],
           orderBy: 'modified desc',
           limit: 100,

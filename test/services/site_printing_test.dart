@@ -352,6 +352,7 @@ void main() {
       expect(calls.last.queryParameters, {
         'doctype': 'Sales Order',
         'name': 'SO-1',
+        'lang': 'ar',
       });
       expect(pages, isEmpty);
     });

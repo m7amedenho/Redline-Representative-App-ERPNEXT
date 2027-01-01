@@ -5,6 +5,7 @@ import '../utils/home_trend.dart' show TrendMetric, TrendShape;
 import '../utils/money.dart';
 import '../utils/team_data.dart';
 import 'trend_chart.dart';
+import 'fold.dart';
 
 /// A number with its name, and how it moved since the month before.
 class StatTile extends StatelessWidget {
@@ -132,6 +133,45 @@ class ChangeLabel extends StatelessWidget {
   }
 }
 
+/// One choice out of a few, all of them in sight.
+class PillBar<T> extends StatelessWidget {
+  const PillBar({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final List<(T, String)> options;
+  final T selected;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    children: [
+      for (final (value, label) in options)
+        ChoiceChip(
+          label: Text(label),
+          selected: value == selected,
+          showCheckmark: false,
+          backgroundColor: AppColors.white,
+          selectedColor: AppColors.accent,
+          shape: const StadiumBorder(),
+          side: const BorderSide(color: AppColors.line),
+          labelStyle: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: value == selected
+                ? AppColors.on(AppColors.accent)
+                : AppColors.black,
+          ),
+          onSelected: (_) => onSelected(value),
+        ),
+    ],
+  );
+}
+
 /// Two tiles a row, as high as the taller one; one a row with large writing.
 class TileGrid extends StatelessWidget {
   const TileGrid(this.tiles, {super.key});
@@ -188,11 +228,26 @@ class TeamCard extends StatefulWidget {
   State<TeamCard> createState() => _TeamCardState();
 }
 
-class _TeamCardState extends State<TeamCard> {
+class _TeamCardState extends State<TeamCard>
+    with AutomaticKeepAliveClientMixin {
   late bool _open = !widget.folded;
 
+  /// One that was opened stays so when it is scrolled away and back.
   @override
-  Widget build(BuildContext context) => Padding(
+  bool get wantKeepAlive => widget.folded && _open;
+
+  void _turn() {
+    setState(() => _open = !_open);
+    updateKeepAlive();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return _card();
+  }
+
+  Widget _card() => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: Material(
       color: AppColors.white,
@@ -205,7 +260,7 @@ class _TeamCardState extends State<TeamCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
-            onTap: widget.folded ? () => setState(() => _open = !_open) : null,
+            onTap: widget.folded ? _turn : null,
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Row(
@@ -222,21 +277,18 @@ class _TeamCardState extends State<TeamCard> {
                     ),
                   ),
                   if (widget.folded)
-                    Icon(
-                      _open
-                          ? Icons.expand_less_rounded
-                          : Icons.expand_more_rounded,
-                      color: AppColors.midGray,
-                    ),
+                    FoldArrow(open: _open, color: AppColors.midGray),
                 ],
               ),
             ),
           ),
-          if (_open)
-            Padding(
+          Fold(
+            open: _open,
+            child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
               child: widget.child,
             ),
+          ),
         ],
       ),
     ),

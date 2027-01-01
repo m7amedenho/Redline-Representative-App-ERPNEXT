@@ -67,7 +67,7 @@ class HeaderButton extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       child: SizedBox.square(
-        dimension: 48,
+        dimension: 44,
         child: Stack(
           clipBehavior: Clip.none,
           children: [
@@ -128,6 +128,8 @@ class HomeHeader extends StatelessWidget {
     this.photo,
     required this.now,
     required this.unread,
+    required this.incoming,
+    required this.onIncoming,
     required this.treasuries,
     required this.balances,
     required this.loadingTreasuries,
@@ -147,6 +149,10 @@ class HomeHeader extends StatelessWidget {
   final Uint8List? photo;
   final DateTime now;
   final int unread;
+
+  /// Shipments on their way to the user.
+  final int incoming;
+  final VoidCallback onIncoming;
   final List<TreasuryInfo> treasuries;
   final Map<String, num> balances;
   final bool loadingTreasuries;
@@ -287,9 +293,18 @@ class HomeHeader extends StatelessWidget {
           ],
         ),
       ),
-      const SizedBox(width: 8),
+      const SizedBox(width: 6),
+      HeaderButton(
+        icon: Icons.local_shipping_outlined,
+        label: incoming > 0
+            ? 'شحنات في الطريق إليك: $incoming'
+            : 'لا توجد شحنات في الطريق إليك',
+        count: incoming,
+        onTap: onIncoming,
+      ),
+      const SizedBox(width: 6),
       const ServerStatusIcon(),
-      const SizedBox(width: 10),
+      const SizedBox(width: 6),
       HeaderButton(
         icon: Icons.notifications_none_rounded,
         label: unread > 0 ? 'الإشعارات، $unread غير مقروءة' : 'الإشعارات',

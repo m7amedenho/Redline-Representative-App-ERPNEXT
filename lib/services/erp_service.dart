@@ -456,6 +456,55 @@ class ErpService {
     }
   }
 
+  /// The moves of a document so far and who has it now. Null on a site
+  /// without the method, or with no connection and no saved copy.
+  static Future<
+    ({
+      List<({String from, String to, String by, DateTime? at})> moves,
+      List<String> holders,
+      Map<String, List<String>> ahead,
+      Map<String, Uint8List> pictures,
+    })?
+  >
+  getDocumentPath(String doctype, String name) async {
+    try {
+      final row = (await CacheService.getListCached(
+        cacheDoctype: 'DocumentPath',
+        cacheKey: '$doctype|$name',
+        fetch: () async => [
+          await callMethod(
+            '/api/method/red_app.document_path.path',
+            params: {'doctype': doctype, 'name': name},
+          ),
+        ],
+      )).rows.first;
+      return (
+        moves: [
+          for (final move in row['moves'] as List)
+            (
+              from: '${(move as Map)['from']}',
+              to: '${move['to']}',
+              by: '${move['by']}',
+              at: DateTime.tryParse('${move['at']}'),
+            ),
+        ],
+        holders: [for (final holder in row['holders'] as List) '$holder'],
+        ahead: {
+          for (final MapEntry(:key, :value)
+              in (row['ahead'] as Map? ?? const {}).entries)
+            '$key': [for (final person in value as List) '$person'],
+        },
+        pictures: {
+          for (final MapEntry(:key, :value)
+              in (row['pictures'] as Map? ?? const {}).entries)
+            '$key': base64Decode('$value'),
+        },
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// The state immediately before the document's current `workflow_state`,
   /// plus who actually made that change â€” both read from the document's
   /// real `Version` audit trail (standard Frappe framework DocType, same

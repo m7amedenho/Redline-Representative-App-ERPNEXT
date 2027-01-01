@@ -328,7 +328,7 @@ class _CreateIssueSheetState extends State<_CreateIssueSheet> {
                 const SizedBox(height: 12),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(_customer?.label ?? 'اختر العميل (اختياري)'),
+                  title: Text(_customer?.label ?? 'اختر العميل'),
                   trailing: const Icon(Icons.search_rounded),
                   onTap: _pickCustomer,
                 ),

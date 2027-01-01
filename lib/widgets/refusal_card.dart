@@ -216,8 +216,8 @@ class RefusedDocument extends StatelessWidget {
     if (shown == null) return const SizedBox.shrink();
     final (kind, title, text) = shown;
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: BorderRadius.circular(AppRadius.card),

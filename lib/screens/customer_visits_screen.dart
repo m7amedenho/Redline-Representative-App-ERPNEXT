@@ -75,7 +75,7 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen> {
       child: Scaffold(
         backgroundColor: AppColors.lightGray,
         appBar: AppBar(
-          title: const Text('زيارات العملاء'),
+          title: const Text('الزيارات وخط السير'),
           bottom: AppTabs(
             tabs: const [
               Tab(text: 'زياراتي'),
@@ -85,8 +85,8 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen> {
         ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _logVisit(),
-          backgroundColor: AppColors.white,
-          foregroundColor: AppColors.accent,
+          backgroundColor: AppColors.accent,
+          foregroundColor: AppColors.on(AppColors.accent),
           icon: const Icon(Icons.add_location_alt_rounded),
           label: const Text('تسجيل زيارة'),
         ),
@@ -332,6 +332,7 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
           ),
         );
         _lastSubmitWasQueued = true;
+        await SwipeToConfirmButton.celebrate();
         if (!mounted) return true;
         Navigator.of(context).pop(true);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -346,6 +347,7 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
       if (salesPerson != null) body['sales_person'] = salesPerson;
       final created = await ErpService.createDoc('Customer Visit', body);
       await _attachments.attachTo('Customer Visit', created['name'] as String?);
+      await SwipeToConfirmButton.celebrate();
       if (!mounted) return true;
       Navigator.of(context).pop(true);
       final createdName = created['name'] as String?;
@@ -368,6 +370,7 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
           ),
         );
         _lastSubmitWasQueued = true;
+        await SwipeToConfirmButton.celebrate();
         if (!mounted) return true;
         Navigator.of(context).pop(true);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -514,9 +517,7 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
                   controller: _notesController,
                   maxLines: 3,
                   decoration: InputDecoration(
-                    hintText: _isNew
-                        ? 'ما الذي تم في الزيارة؟'
-                        : 'ملاحظات (اختياري)',
+                    hintText: _isNew ? 'ما الذي تم في الزيارة؟' : 'ملاحظات',
                   ),
                   onChanged: (_) {
                     if (_isNew) setState(() {});
@@ -534,16 +535,13 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
                   ),
                 ],
                 const SizedBox(height: 16),
-                Opacity(
-                  opacity: (!_ready || _submitting) ? 0.4 : 1,
-                  child: IgnorePointer(
-                    ignoring: !_ready || _submitting,
-                    child: SwipeToConfirmButton(
-                      label: 'اسحب لحفظ الزيارة',
-                      confirmedLabel: 'تم الحفظ',
-                      onConfirmed: _submit,
-                      wasQueued: () => _lastSubmitWasQueued,
-                    ),
+                SwipeGate(
+                  enabled: _ready && !_submitting,
+                  child: SwipeToConfirmButton(
+                    label: 'اسحب لحفظ الزيارة',
+                    confirmedLabel: 'تم الحفظ',
+                    onConfirmed: _submit,
+                    wasQueued: () => _lastSubmitWasQueued,
                   ),
                 ),
               ],

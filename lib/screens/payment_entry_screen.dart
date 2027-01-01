@@ -554,6 +554,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
           ),
         );
         _lastSubmitWasQueued = true;
+        await SwipeToConfirmButton.celebrate();
         if (!mounted) return true;
         setState(resetForm);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -610,10 +611,10 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
       // What was collected can be spent, even if the connection drops now.
       if (treasury != null) unawaited(fetchTreasuryBalances([treasury.name]));
 
+      await SwipeToConfirmButton.celebrate();
       if (!mounted) return true;
       setState(resetForm);
 
-      if (!mounted) return true;
       if (submittedCustomer != null) {
         await promptLogVisit(
           context,
@@ -641,6 +642,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
           ),
         );
         _lastSubmitWasQueued = true;
+        await SwipeToConfirmButton.celebrate();
         if (!mounted) return true;
         setState(() {
           _customer = null;
@@ -1083,6 +1085,7 @@ class _PaymentEntryScreenState extends State<PaymentEntryScreen> {
                 ],
                 child: SwipeToConfirmButton(
                   label: 'اسحب لتأكيد التحصيل',
+                  autoResetAfter: const Duration(seconds: 2),
                   confirmedLabel: 'تم التحصيل',
                   onConfirmed: _submit,
                   wasQueued: () => _lastSubmitWasQueued,

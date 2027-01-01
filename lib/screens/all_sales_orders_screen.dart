@@ -9,7 +9,9 @@ import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/doc_status.dart';
 import '../utils/money.dart';
+import '../utils/late_orders.dart';
 import '../utils/older_documents.dart';
+import '../widgets/late_order.dart';
 import '../widgets/loading_indicator.dart';
 import '../widgets/row_sync_icon.dart';
 import 'document_detail_screen.dart';
@@ -50,6 +52,9 @@ class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen>
     'status',
     'docstatus',
     'modified',
+    'delivery_date',
+    'per_delivered',
+    'skip_delivery_note',
   ];
 
   List<Map<String, dynamic>> _orders = [];
@@ -249,6 +254,7 @@ class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen>
                         .toString();
                 final amount = doc['grand_total'];
                 final date = _formatDate(doc['modified'] as String?);
+                final late = LateOrders.days(doc);
                 return Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   child: Material(
@@ -296,6 +302,10 @@ class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen>
                                         fontSize: 11,
                                       ),
                                     ),
+                                  ],
+                                  if (late != null) ...[
+                                    const SizedBox(height: 6),
+                                    LateBadge(late),
                                   ],
                                 ],
                               ),

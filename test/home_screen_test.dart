@@ -168,6 +168,7 @@ void main() {
     WidgetTester tester, {
     int orders = 0,
     int treasuries = 1,
+    int shipments = 0,
     String role = 'WF - Sales Rep',
     bool photo = false,
     Size size = const Size(360, 800),
@@ -223,6 +224,11 @@ void main() {
           for (final ago in [5, 0, -3]) {'name': '$ago', 'dueDate': day(ago)},
         ],
       ),
+    );
+    await tester.runAsync(
+      () => CacheService.put('Stock Entry_pending_transfers', 'R1', [
+        for (var i = 0; i < shipments; i++) {'name': 'STE-$i'},
+      ]),
     );
     final root = Directory.systemTemp.createTempSync('home_test');
     SiteSettings.debugRoot = root;
@@ -300,11 +306,23 @@ void main() {
           },
         };
       }
-      if (path.endsWith('/User')) {
+      if (path.endsWith('get_pending_transfers')) {
+        return {
+          'message': [
+            for (var i = 0; i < shipments; i++) {'name': 'STE-$i'},
+          ],
+        };
+      }
+      if (shipments > 0 && path.endsWith('/Sales Person')) {
         return {
           'data': [
-            {'user_image': photo ? '/files/me.png' : null},
+            {'name': 'R1'},
           ],
+        };
+      }
+      if (path.contains('/User/')) {
+        return {
+          'data': {'user_image': photo ? '/files/me.png' : null},
         };
       }
       if (path.endsWith('/Treasury')) {
@@ -420,6 +438,20 @@ void main() {
       (TrendMetric.collections, TrendShape.bars),
     );
     await shoot(tester, 'home_bars');
+    await leave(tester);
+  });
+
+  testWidgets('the truck counts what is on its way, and opens it', (
+    tester,
+  ) async {
+    await home(tester, shipments: 3);
+    await settle(tester, 10);
+    final truck = find.bySemanticsLabel('شحنات في الطريق إليك: 3');
+    expect(truck, findsWidgets);
+    await shoot(tester, 'home_truck');
+    await tester.tap(truck.first);
+    await settle(tester, 5);
+    expect(opened.single, startsWith('/material-request'));
     await leave(tester);
   });
 

@@ -51,15 +51,19 @@ class UserPhoto {
       ('User', 'name', 'user_image'),
       ('Employee', 'user_id', 'image'),
     ]) {
-      final rows = await ErpService.getList(
-        doctype,
-        filters: [
-          [key, '=', user],
-        ],
-        fields: [field],
-        limit: 1,
-      );
-      final url = rows.firstOrNull?[field];
+      // A rep reads their own User record, but a list of users comes back to
+      // them without its picture.
+      final row = doctype == 'User'
+          ? await ErpService.getDoc(doctype, user)
+          : (await ErpService.getList(
+              doctype,
+              filters: [
+                [key, '=', user],
+              ],
+              fields: [field],
+              limit: 1,
+            )).firstOrNull;
+      final url = row?[field];
       // Only the site's own files: the request carries the user's session.
       if (url is String && url.startsWith('/') && !url.startsWith('//')) {
         return url;

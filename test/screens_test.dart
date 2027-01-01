@@ -13,7 +13,6 @@ import 'package:red_erp/local_db/app_database.dart';
 import 'package:red_erp/screens/all_sales_invoices_screen.dart';
 import 'package:red_erp/screens/due_invoices_screen.dart';
 import 'package:red_erp/screens/sales_invoice_screen.dart';
-import 'package:red_erp/screens/sales_order_screen.dart';
 import 'package:red_erp/services/auth_service.dart';
 import 'package:red_erp/services/cache_service.dart';
 import 'package:red_erp/services/erp_service.dart';
@@ -373,23 +372,68 @@ void main() {
     expect(await kept(tester, 'sales-invoice'), isNull);
   });
 
-  testWidgets('the last order is repeated at a tap', (tester) async {
+  testWidgets('the last invoice is repeated at a tap', (tester) async {
     AttachmentDraft.debugFolder = Directory.systemTemp;
     addTearDown(() => AttachmentDraft.debugFolder = null);
     serve(sales);
-    await tester.runAsync(() => keep('sales-order', {}));
-    await show(tester, const SalesOrderScreen());
+    await tester.runAsync(
+      () => keep('sales-invoice', {...invoice, 'lines': <Object>[]}),
+    );
+    await show(tester, const SalesInvoiceScreen());
+    tester.view.physicalSize = const Size(360, 1800);
     await settle(tester);
-    await tester.ensureVisible(find.text('تكرار آخر طلبية للعميل'));
+    await tester.ensureVisible(find.text('تكرار آخر فاتورة للعميل'));
     await shoot(tester, 'repeat');
-    await tester.tap(find.text('تكرار آخر طلبية للعميل'));
+    await tester.tap(find.text('تكرار آخر فاتورة للعميل'));
     await settle(tester);
     expect(tester.takeException(), isNull);
-    final lines = (await kept(tester, 'sales-order'))!['lines'] as List;
+    final lines = (await kept(tester, 'sales-invoice'))!['lines'] as List;
     expect(lines.single['qty'], 5.0);
     expect(lines.single['unitPrice'], 100);
     expect(find.textContaining('2026-12-20'), findsOneWidget);
     expect(find.textContaining('(1)'), findsOneWidget);
+  });
+
+  testWidgets('an order is billed; an unfinished invoice is asked about', (
+    tester,
+  ) async {
+    AttachmentDraft.debugFolder = Directory.systemTemp;
+    addTearDown(() => AttachmentDraft.debugFolder = null);
+    final order = {
+      'customer': 'C-2',
+      'customer_name': 'مزرعة الأمل',
+      'company': 'C',
+      'items': [
+        {...item, 'so_detail': 'row-1', 'sales_order': 'SO-7'},
+      ],
+    };
+    serve((uri) {
+      final path = Uri.decodeFull(uri.path);
+      if (path.endsWith('make_sales_invoice')) return {'message': order};
+      if (path.endsWith('/Sales Order/SO-7')) return {'data': order};
+      return sales(uri);
+    });
+    await show(tester, const SalesInvoiceScreen(order: 'SO-7'));
+    await settle(tester);
+    expect(find.text('مزرعة الأمل'), findsWidgets);
+    expect(find.text('توجد فاتورة لم تكتمل'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester);
+
+    for (final goOn in [true, false]) {
+      await tester.runAsync(() => keep('sales-invoice', invoice));
+      await show(tester, const SalesInvoiceScreen(order: 'SO-7'));
+      await settle(tester);
+      expect(find.text('توجد فاتورة لم تكتمل'), findsOneWidget);
+      await tester.tap(
+        find.text(goOn ? 'متابعة الفاتورة' : 'حذفها وفوترة الطلبية'),
+      );
+      await settle(tester);
+      expect(find.text(goOn ? 'محل النور' : 'مزرعة الأمل'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await settle(tester);
+    }
   });
 
   testWidgets('the home screen offers to go on with it', (tester) async {

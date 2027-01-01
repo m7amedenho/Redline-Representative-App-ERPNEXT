@@ -70,6 +70,51 @@ void main() {
     expect(approvalPath(const [], 'x', null), isEmpty);
   });
 
+  test('how long ago, in words', () {
+    final now = DateTime(2027, 1, 2, 12);
+    String ago(Duration gone) => sinceText(now.subtract(gone), now);
+    expect(ago(const Duration(seconds: 5)), 'الآن');
+    expect(ago(const Duration(minutes: 2)), 'منذ دقيقتين');
+    expect(ago(const Duration(hours: 3)), 'منذ 3 ساعات');
+    expect(ago(const Duration(hours: 30)), 'منذ يوم');
+    expect(ago(const Duration(days: 12)), 'منذ 12 يومًا');
+    expect(momentText(DateTime(2026, 12, 30, 0, 5)), '30/12، 12:05 ص');
+  });
+
+  testWidgets('a long history opens on its end, the rest at a tap', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: SingleChildScrollView(
+            child: ApprovalPath(
+              states: states,
+              current: 'في انتظار الحسابات',
+              moves: [
+                for (var i = 0; i < 3; i++) ...[
+                  (from: 'مسودة', to: 'مطلوب تعديل', by: 'م$i', at: null),
+                  (
+                    from: 'مطلوب تعديل',
+                    to: 'في انتظار الحسابات',
+                    by: 'ن$i',
+                    at: null,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('م0'), findsNothing);
+    expect(find.text('ن2'), findsOneWidget);
+    await tester.tap(find.text('عرض السجل كاملًا'));
+    await tester.pump();
+    expect(find.text('م0'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('moves, stands still when asked to, and fits large writing', (
     tester,
   ) async {
@@ -96,12 +141,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(seconds: 3));
     expect(tester.hasRunningAnimations, isTrue);
-    expect(find.text('المرحلة الحالية'), findsOneWidget);
+    expect(find.text('بانتظار الموافقة'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(page(still: true));
     await tester.pumpAndSettle();
-    expect(find.text('المرحلة الحالية'), findsOneWidget);
+    expect(find.text('بانتظار الموافقة'), findsOneWidget);
   });
 }

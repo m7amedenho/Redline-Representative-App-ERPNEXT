@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:google_fonts/google_fonts.dart';
+import '../widgets/fold.dart';
 
 /// The app's palette. [accent] belongs to the site, not to the app: it is the
 /// company colour from the stored identity (`SiteSettings`), REDLINE's red
@@ -203,6 +204,9 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.field),
         ),
+      ),
+      expansionTileTheme: const ExpansionTileThemeData(
+        expansionAnimationStyle: foldStyle,
       ),
       cardTheme: CardThemeData(
         color: AppColors.white,

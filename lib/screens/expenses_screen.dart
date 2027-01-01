@@ -16,6 +16,7 @@ import '../services/erp_service.dart';
 import '../services/sync_engine.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
+import '../utils/expense_export.dart' show noteWithCar;
 import '../utils/expense_input.dart';
 import '../utils/treasury_funds.dart';
 import '../widgets/low_balance_card.dart';
@@ -152,7 +153,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     setState(() {
       _vehicleSubtype = subtype;
       _step = _Step.form;
-      if (_isVehicleLogForm) _autoResolveVehicle();
+      _autoResolveVehicle();
       if (subtype == 'other') {
         _expenseType = const PickedRecord(
           name: _vehicleOtherExpenseType,
@@ -180,7 +181,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       if (rows.length != 1 ||
           !mounted ||
           _vehicle != null ||
-          !_isVehicleLogForm) {
+          _type != 'vehicle') {
         return;
       }
       final v = rows.first;
@@ -423,10 +424,13 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
             engine.enqueue(type: type, payload: payload, attachments: paths),
       );
       final job = await engine.waitForJob(jobId);
+      if (job?.status != SyncJobStatus.failed.name) {
+        _lastSubmitWasQueued = job?.status != SyncJobStatus.success.name;
+        await SwipeToConfirmButton.celebrate();
+      }
       if (!mounted) return true;
       final messenger = ScaffoldMessenger.of(context);
       if (job?.status == SyncJobStatus.success.name) {
-        _lastSubmitWasQueued = false;
         // So that the next one, even offline, starts from what is left.
         unawaited(fetchTreasuryBalances([treasury.name]));
         setState(_resetToStart);
@@ -449,7 +453,6 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         }
         return false;
       }
-      _lastSubmitWasQueued = true;
       setState(_resetToStart);
       if (job == null) SyncEngine.onQueued?.call();
       messenger.showSnackBar(
@@ -515,7 +518,10 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       'expenseDate': DateTime.now().toIso8601String().split('T').first,
       'modeOfPayment': _treasury!.modeOfPayment,
       'account': _treasury!.account,
-      'note': _notesController.text.trim(),
+      'note': noteWithCar(
+        _type == 'vehicle' ? _vehicle?.label : null,
+        _notesController.text.trim(),
+      ),
     });
   }
 
@@ -758,7 +764,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 leadingIcon: Icons.account_balance_wallet_rounded,
               ),
               const SizedBox(height: 16),
-              _label('ملاحظات (اختياري)'),
+              _label('ملاحظات'),
               TextFormField(
                 controller: _notesController,
                 maxLines: 3,
@@ -819,6 +825,15 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                       : null,
                 ),
                 const SizedBox(height: 16),
+              ] else ...[
+                _label('السيارة'),
+                _pickerField(
+                  label: _vehicle?.label,
+                  hint: 'اختر السيارة',
+                  onTap: _pickVehicle,
+                  leadingIcon: Icons.directions_car_rounded,
+                ),
+                const SizedBox(height: 16),
               ],
               _label('المبلغ'),
               TextFormField(
@@ -841,7 +856,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 leadingIcon: Icons.account_balance_wallet_rounded,
               ),
               const SizedBox(height: 16),
-              _label('ملاحظات (اختياري)'),
+              _label('ملاحظات'),
               TextFormField(
                 controller: _notesController,
                 maxLines: 3,

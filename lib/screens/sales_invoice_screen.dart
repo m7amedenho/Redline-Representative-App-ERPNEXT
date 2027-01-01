@@ -104,7 +104,10 @@ class _InvoiceLine {
 /// submit time (`_isReturn` flips the sign), matching how ERPNext expects
 /// a credit note's `items[].qty`.
 class SalesInvoiceScreen extends StatefulWidget {
-  const SalesInvoiceScreen({super.key, this.editDoc});
+  const SalesInvoiceScreen({super.key, this.editDoc, this.order});
+
+  /// Opened to bill this Sales Order.
+  final String? order;
 
   /// When set, this screen edits an existing (still-Draft) Sales Invoice
   /// instead of creating a new one — same pattern as
@@ -195,10 +198,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: _isEditing ? 1 : 2, vsync: this)
-      ..addListener(() {
-        if (!_tabController.indexIsChanging) setState(() {});
-      });
+    _tabController = TabController(length: _isEditing ? 1 : 2, vsync: this);
 
     final editDoc = widget.editDoc;
     if (editDoc != null) _prefillFromExistingDoc(editDoc);
@@ -253,6 +253,15 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
 
   Future<void> _restoreDraft() async {
     final kept = await _draft.load();
+    final order = widget.order;
+    if (order != null && mounted) {
+      final same = pickedFromJson(kept?.data['sourceDoc'])?.name == order;
+      if (kept == null || (!same && !await _goOnWithKept(kept.data))) {
+        if (!mounted) return;
+        if (kept != null) _startOver();
+        return _fillFrom({'name': order}, isOrder: true);
+      }
+    }
     // Typed meanwhile: that is what the user is looking at.
     if (kept == null || !mounted || _customer != null) return;
     if (_entered() != _before) return;
@@ -292,6 +301,35 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     _attachments.restore((data['files'] as List).cast<String>());
     if (terms != null) unawaited(_applyPaymentTerms(terms));
     if (customer != null) await _loadCustomerDetails(customer);
+  }
+
+  /// Only one unfinished invoice is kept: the user chooses between that and
+  /// the one of the order.
+  Future<bool> _goOnWithKept(Map<String, dynamic> kept) async {
+    if (!mounted) return true;
+    final customer = pickedFromJson(kept['customer'])?.label;
+    return await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => AlertDialog(
+            title: const Text('توجد فاتورة لم تكتمل'),
+            content: Text(
+              'لديك فاتورة لم تكتمل${customer == null ? '' : ' للعميل $customer'}. '
+              'هل تريد متابعتها، أم حذفها وإنشاء فاتورة من الطلبية؟',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('حذفها وفوترة الطلبية'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('متابعة الفاتورة'),
+              ),
+            ],
+          ),
+        ) ??
+        true;
   }
 
   void _startOver() {
@@ -1377,27 +1415,19 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     return total;
   }
 
-  Future<num?> _fetchCurrentOutstanding(String customerName) async {
-    try {
-      final invoices = await ErpService.getList(
-        'Sales Invoice',
-        filters: [
-          ['customer', '=', customerName],
-          ['docstatus', '=', 1],
-          ['outstanding_amount', '>', 0],
-        ],
-        fields: const ['outstanding_amount'],
-        limit: 200,
-      );
-      num total = 0;
-      for (final invoice in invoices) {
-        final amount = invoice['outstanding_amount'];
-        if (amount is num) total += amount;
-      }
-      return total;
-    } catch (_) {
-      return null;
-    }
+  /// What the customer owes in the company's accounts, opening balances and
+  /// receipts included. [live] refuses the copy saved on the phone: a refusal
+  /// must not rest on an old number.
+  Future<num?> _fetchCurrentOutstanding(
+    String customerName, {
+    bool live = false,
+  }) async {
+    final credit = await ErpService.getCustomerCreditStatus(
+      customerName,
+      company: Companies.instance.current,
+    );
+    if (credit == null || live && credit['_cachedAt'] != null) return null;
+    return credit['outstanding'] as num?;
   }
 
   /// Blocks the send if this invoice would push the customer's total debt
@@ -1414,7 +1444,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       return true;
     }
 
-    final currentOutstanding = await _fetchCurrentOutstanding(customer.name);
+    final currentOutstanding = await _fetchCurrentOutstanding(
+      customer.name,
+      live: true,
+    );
     if (currentOutstanding == null) return true;
 
     try {
@@ -1526,6 +1559,13 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       customer: _customer,
     );
     if (row == null || !mounted) return;
+    await _fillFrom(row, isOrder: isOrder);
+  }
+
+  Future<void> _fillFrom(
+    Map<String, dynamic> row, {
+    required bool isOrder,
+  }) async {
     final result = PickedRecord(
       name: row['name'] as String,
       label: row['name'] as String,
@@ -1741,6 +1781,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
             },
           );
           _lastSubmitWasQueued = true;
+          await SwipeToConfirmButton.celebrate();
           if (!mounted) return true;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -1751,6 +1792,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
           return true;
         }
         await ErpService.updateDoc('Sales Invoice', editName, fields);
+        await SwipeToConfirmButton.celebrate();
         if (!mounted) return true;
         Navigator.of(context).pop();
         return true;
@@ -1771,6 +1813,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         );
         await _draft.finish();
         _lastSubmitWasQueued = true;
+        await SwipeToConfirmButton.celebrate();
         if (!mounted) return true;
         setState(_resetInvoiceForm);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1793,6 +1836,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       await _attachments.attachTo('Sales Invoice', created['name'] as String?);
       final submittedCustomer = _customer;
 
+      await SwipeToConfirmButton.celebrate();
       if (!mounted) return true;
       setState(_resetInvoiceForm);
 
@@ -1833,6 +1877,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
             },
           );
           _lastSubmitWasQueued = true;
+          await SwipeToConfirmButton.celebrate();
           if (!mounted) return true;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -1854,6 +1899,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         );
         await _draft.finish();
         _lastSubmitWasQueued = true;
+        await SwipeToConfirmButton.celebrate();
         if (!mounted) return true;
         setState(_resetInvoiceForm);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1909,11 +1955,8 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     _advance = null;
   }
 
-  bool get _onAllInvoicesTab => !_isEditing && _tabController.index == 1;
-
   bool get _canSubmit =>
       !_submitting &&
-      !_onAllInvoicesTab &&
       _customer != null &&
       _lines.isNotEmpty &&
       _paperInvoiceNumberController.text.trim().isNotEmpty;
@@ -1957,29 +2000,35 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                 child: TabBarView(
                   controller: _tabController,
                   children: [
-                    _buildFormTab(),
+                    Column(
+                      children: [
+                        Expanded(child: _buildFormTab()),
+                        SubmitBar(
+                          enabled: _canSubmit,
+                          missing: [
+                            if (_customer == null) 'العميل',
+                            if (_lines.isEmpty) 'الأصناف',
+                            if (_paperInvoiceNumberController.text
+                                .trim()
+                                .isEmpty)
+                              'رقم الفاتورة الورقية',
+                          ],
+                          child: SwipeToConfirmButton(
+                            label: _isReturn
+                                ? 'اسحب لحفظ المرتجع'
+                                : 'اسحب لحفظ الفاتورة',
+                            confirmedLabel: 'تم الحفظ',
+                            autoResetAfter: const Duration(seconds: 2),
+                            onConfirmed: _submit,
+                            wasQueued: () => _lastSubmitWasQueued,
+                          ),
+                        ),
+                      ],
+                    ),
                     if (!_isEditing) const AllSalesInvoicesScreen(),
                   ],
                 ),
               ),
-              if (!_onAllInvoicesTab)
-                SubmitBar(
-                  enabled: _canSubmit,
-                  missing: [
-                    if (_customer == null) 'العميل',
-                    if (_lines.isEmpty) 'الأصناف',
-                    if (_paperInvoiceNumberController.text.trim().isEmpty)
-                      'رقم الفاتورة الورقية',
-                  ],
-                  child: SwipeToConfirmButton(
-                    label: _isReturn
-                        ? 'اسحب لحفظ المرتجع'
-                        : 'اسحب لحفظ الفاتورة',
-                    confirmedLabel: 'تم الحفظ',
-                    onConfirmed: _submit,
-                    wasQueued: () => _lastSubmitWasQueued,
-                  ),
-                ),
             ],
           ),
         ),
@@ -2125,7 +2174,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
           ),
           onChanged: (_) => setState(() {}),
         ),
-        const FieldLabel('تاريخ التسليم', optional: true),
+        const FieldLabel('تاريخ التسليم'),
         PickerField(
           icon: Icons.event_rounded,
           hint: 'اختر تاريخ التسليم',
@@ -2138,7 +2187,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
           title: 'شروط الدفع والملاحظات',
           open: _paymentTerms != null || _termsController.text.isNotEmpty,
           children: [
-            const FieldLabel('شروط الدفع', optional: true),
+            const FieldLabel('شروط الدفع'),
             PickerField(
               icon: Icons.receipt_long_rounded,
               hint: 'اختر شروط الدفع',
@@ -2218,7 +2267,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                 ),
               ),
             ],
-            const FieldLabel('نموذج الشروط والأحكام', optional: true),
+            const FieldLabel('نموذج الشروط والأحكام'),
             PickerField(
               icon: Icons.description_rounded,
               hint: 'اختر نموذجًا',
@@ -2226,7 +2275,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
               onTap: _pickTermsTemplate,
               busy: _loadingTermsText,
             ),
-            const FieldLabel('ملاحظات', optional: true),
+            const FieldLabel('ملاحظات'),
             TextFormField(
               controller: _termsController,
               minLines: 3,
@@ -2394,7 +2443,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                         height: 1.6,
                       ),
                     ),
-                    Row(
+                    Wrap(
                       children: [
                         TextButton.icon(
                           onPressed: () => _pickSourceDoc(isOrder: !_isReturn),

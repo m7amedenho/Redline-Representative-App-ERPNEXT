@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -29,7 +31,10 @@ class _RequestLine {
 }
 
 class MaterialRequestScreen extends StatefulWidget {
-  const MaterialRequestScreen({super.key});
+  const MaterialRequestScreen({super.key, this.initialTab = 0});
+
+  /// 1 opens on the shipments waiting to be received.
+  final int initialTab;
 
   @override
   State<MaterialRequestScreen> createState() => _MaterialRequestScreenState();
@@ -62,22 +67,24 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this)
-      ..addListener(() {
-        if (!_tabController.indexIsChanging) setState(() => _error = null);
-        if (_tabController.index == 1 &&
-            !_tabController.indexIsChanging &&
-            _pendingTransfers.isEmpty &&
-            !_loadingPending) {
-          _loadPendingTransfers();
-        }
-        if (_tabController.index == 2 &&
-            !_tabController.indexIsChanging &&
-            _completedTransfers.isEmpty &&
-            !_loadingCompleted) {
-          _loadCompletedTransfers();
-        }
-      });
+    _tabController =
+        TabController(length: 3, vsync: this, initialIndex: widget.initialTab)
+          ..addListener(() {
+            if (!_tabController.indexIsChanging) setState(() => _error = null);
+            if (_tabController.index == 1 &&
+                !_tabController.indexIsChanging &&
+                _pendingTransfers.isEmpty &&
+                !_loadingPending) {
+              _loadPendingTransfers();
+            }
+            if (_tabController.index == 2 &&
+                !_tabController.indexIsChanging &&
+                _completedTransfers.isEmpty &&
+                !_loadingCompleted) {
+              _loadCompletedTransfers();
+            }
+          });
+    if (widget.initialTab == 1) _loadPendingTransfers();
   }
 
   Future<void> _loadPendingTransfers() async {
@@ -249,6 +256,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
         if (person != null) {
           await CacheService.put('Stock Entry_pending_transfers', person, left);
         }
+        await SwipeToConfirmButton.celebrate(queued: true);
         if (!mounted) return true;
         setState(() {
           _pendingTransfers = left;
@@ -262,6 +270,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
         return true;
       }
 
+      await SwipeToConfirmButton.celebrate();
       if (!mounted) return false;
 
       setState(() {
@@ -272,7 +281,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'تم تحديث حالة المخزون بنجاح ✅',
+            'تم تحديث حالة المخزون بنجاح',
             style: TextStyle(fontWeight: FontWeight.bold),
           ),
           backgroundColor: AppColors.success,
@@ -289,6 +298,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
         if (idx != -1) {
           final confirmed = _pendingTransfers[idx];
           _pendingTransfers.removeAt(idx);
+          unawaited(_keepPending());
           _completedTransfers.insert(0, confirmed);
         }
         _justReceivedName = null;
@@ -306,6 +316,17 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
       setState(() => _receivingName = null);
       return false;
     }
+  }
+
+  /// The count on the home screen goes down at once.
+  Future<void> _keepPending() async {
+    final person = await ErpService.resolveCurrentSalesPerson();
+    if (person == null) return;
+    await CacheService.put(
+      'Stock Entry_pending_transfers',
+      person,
+      _pendingTransfers,
+    );
   }
 
   final _attachments = AttachmentDraft();
@@ -384,6 +405,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
           ),
         );
         _lastSubmitWasQueued = true;
+        await SwipeToConfirmButton.celebrate();
         if (!mounted) return true;
         setState(() => _lines.clear());
         ScaffoldMessenger.of(context).showSnackBar(
@@ -398,6 +420,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
         'Material Request',
         created['name'] as String?,
       );
+      await SwipeToConfirmButton.celebrate();
       if (!mounted) return true;
       setState(() => _lines.clear());
       final createdName = created['name'] as String?;
@@ -419,6 +442,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
           ),
         );
         _lastSubmitWasQueued = true;
+        await SwipeToConfirmButton.celebrate();
         if (!mounted) return true;
         setState(() => _lines.clear());
         ScaffoldMessenger.of(context).showSnackBar(
@@ -510,6 +534,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
           missing: [if (_lines.isEmpty) 'الأصناف'],
           child: SwipeToConfirmButton(
             label: 'اسحب لإرسال طلب المواد',
+            autoResetAfter: const Duration(seconds: 2),
             confirmedLabel: 'تم إرسال الطلب',
             onConfirmed: _submitRequest,
             wasQueued: () => _lastSubmitWasQueued,
@@ -734,7 +759,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
                               if (justReceived)
                                 const Center(
                                   child: Text(
-                                    'تم تأكيد الاستلام بنجاح ✅',
+                                    'تم تأكيد الاستلام بنجاح',
                                     style: TextStyle(
                                       color: Colors.green,
                                       fontWeight: FontWeight.bold,
@@ -743,15 +768,12 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
                                   ),
                                 )
                               else
-                                Opacity(
-                                  opacity: receiving ? 0.5 : 1.0,
-                                  child: IgnorePointer(
-                                    ignoring: receiving,
-                                    child: SwipeToConfirmButton(
-                                      label: 'اسحب لتأكيد الاستلام',
-                                      confirmedLabel: 'تم التأكيد',
-                                      onConfirmed: () => _receiveTransfer(name),
-                                    ),
+                                SwipeGate(
+                                  enabled: !receiving,
+                                  child: SwipeToConfirmButton(
+                                    label: 'اسحب لتأكيد الاستلام',
+                                    confirmedLabel: 'تم التأكيد',
+                                    onConfirmed: () => _receiveTransfer(name),
                                   ),
                                 ),
                             ],
