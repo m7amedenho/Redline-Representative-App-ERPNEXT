@@ -16,4 +16,12 @@ abstract final class RedlineNotices {
     'body': body,
     'payload': payload,
   });
+
+  /// Whether the user took the app out of the phone's battery saving.
+  static Future<bool> batteryUnrestricted() async =>
+      await _channel.invokeMethod<bool>('batteryUnrestricted') ?? true;
+
+  /// Opens the app's own page in the phone's settings.
+  static Future<void> openAppSettings() =>
+      _channel.invokeMethod<void>('openAppSettings');
 }

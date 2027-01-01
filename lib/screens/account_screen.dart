@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:local_auth/local_auth.dart';
 
+import '../widgets/battery_card.dart';
 import '../widgets/company_setting.dart';
 import '../utils/companies.dart';
 import '../services/auth_service.dart';
@@ -329,6 +330,7 @@ class _AccountScreenState extends State<AccountScreen> {
                 onTap: _chooseReminders,
               ),
             ),
+            const BatteryTile(),
             const SizedBox(height: 24),
             Container(
               decoration: BoxDecoration(

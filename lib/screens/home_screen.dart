@@ -11,6 +11,7 @@ import '../services/erp_service.dart';
 import '../services/prefetch_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/staff_orders.dart';
+import '../widgets/battery_card.dart';
 import '../widgets/draft_notice.dart';
 import '../widgets/home_orders.dart';
 import '../widgets/server_status_icon.dart';
@@ -145,6 +146,9 @@ class _HomeScreenState extends State<HomeScreen> {
     SyncStatusService().addListener(_onNetworkChange);
     // Created here, or it would only start listening when disposed.
     _lifecycle;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(BatteryRequest.askWhenDue(context));
+    });
     unawaited(
       Companies.instance.load().whenComplete(PrefetchService.warmCachesOnce),
     );

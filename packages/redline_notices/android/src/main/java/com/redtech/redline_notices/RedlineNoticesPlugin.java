@@ -3,9 +3,13 @@ package com.redtech.redline_notices;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
 
 import androidx.annotation.NonNull;
 
@@ -35,10 +39,31 @@ public class RedlineNoticesPlugin implements FlutterPlugin, MethodChannel.Method
 
     @Override
     public void onMethodCall(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
-        if (!call.method.equals("show")) {
-            result.notImplemented();
-            return;
+        switch (call.method) {
+            case "show":
+                show(call, result);
+                break;
+            case "batteryUnrestricted":
+                result.success(context.getSystemService(PowerManager.class)
+                        .isIgnoringBatteryOptimizations(context.getPackageName()));
+                break;
+            case "openAppSettings":
+                Intent page = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.getPackageName(), null));
+                page.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try {
+                    context.startActivity(page);
+                    result.success(null);
+                } catch (ActivityNotFoundException e) {
+                    result.error("no_settings", "The phone has no such page", null);
+                }
+                break;
+            default:
+                result.notImplemented();
         }
+    }
+
+    private void show(MethodCall call, MethodChannel.Result result) {
         String body = call.argument("body");
         Intent open = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         if (open == null) {
