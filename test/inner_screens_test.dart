@@ -1,0 +1,971 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:red_erp/local_db/app_database.dart';
+import 'package:red_erp/screens/account_screen.dart';
+import 'package:red_erp/screens/customer_registration_screen.dart';
+import 'package:red_erp/screens/customers_screen.dart';
+import 'package:red_erp/screens/document_detail_screen.dart';
+import 'package:red_erp/screens/due_invoices_screen.dart';
+import 'package:red_erp/screens/expenses_screen.dart';
+import 'package:red_erp/screens/material_request_screen.dart';
+import 'package:red_erp/screens/payment_entry_screen.dart';
+import 'package:red_erp/screens/pending_approvals_screen.dart';
+import 'package:red_erp/screens/sales_invoice_screen.dart';
+import 'package:red_erp/screens/sales_order_screen.dart';
+import 'package:red_erp/screens/team_dashboard_screen.dart';
+import 'package:red_erp/screens/team_member_screen.dart';
+import 'package:red_erp/services/auth_service.dart';
+import 'package:red_erp/services/cache_service.dart';
+import 'package:red_erp/services/erp_service.dart';
+import 'package:red_erp/services/secure_store.dart';
+import 'package:red_erp/services/sync_status_service.dart';
+import 'package:red_erp/theme/app_theme.dart';
+import 'package:red_erp/utils/app_version.dart';
+import 'package:red_erp/widgets/form_parts.dart';
+import 'package:red_erp/widgets/rating_card.dart';
+import 'package:red_erp/widgets/search_picker.dart';
+import 'package:red_erp/widgets/swipe_to_confirm_button.dart';
+import 'package:red_erp/widgets/update_gate.dart';
+
+class _Store implements SecureStore {
+  final values = <String, String>{
+    'red_erp_domain': 'https://example.test',
+    'red_erp_access_token': 'x',
+  };
+  @override
+  Future<void> write(String key, String value) async => values[key] = value;
+  @override
+  Future<String?> read(String key) async => values[key];
+  @override
+  Future<void> delete(String key) async => values.remove(key);
+}
+
+class _Server implements HttpClientAdapter {
+  _Server({this.down = false, this.old = false});
+  final bool down;
+
+  /// Without the team's details.
+  final bool old;
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (down) {
+      throw DioException.connectionError(
+        requestOptions: options,
+        reason: 'no network',
+      );
+    }
+    if (old && options.uri.path.contains('mobile_team_details')) {
+      return ResponseBody.fromString(
+        jsonEncode({'exception': 'Failed to get method'}),
+        417,
+        headers: {
+          'content-type': ['application/json'],
+        },
+      );
+    }
+    return ResponseBody.fromString(
+      jsonEncode(_answer(options.uri)),
+      200,
+      headers: {
+        'content-type': ['application/json'],
+      },
+    );
+  }
+
+  Object? _answer(Uri uri) {
+    final path = Uri.decodeFull(uri.path);
+    final asked = Uri.decodeFull(uri.query);
+    if (path.endsWith('/Workflow')) {
+      return {
+        'data': [
+          if (asked.contains('Sales') || asked.contains('Customer'))
+            if (!asked.contains('Order')) {'name': 'WF'},
+        ],
+      };
+    }
+    if (path.endsWith('/Workflow/WF')) return {'data': _workflow};
+    if (path.endsWith('/Sales Invoice/INV-1')) return {'data': _invoice};
+    if (path.endsWith('get_transitions')) {
+      return {
+        'message': [
+          for (final action in ['موافقة', 'طلب تعديل', 'رفض'])
+            {'action': action, 'state': 'انتظار المدير', 'next_state': 'x'},
+        ],
+      };
+    }
+    if (path.endsWith('field_operations.due')) {
+      return {
+        'message': [
+          {
+            'name': 'INV-1',
+            'customer': 'C-1',
+            'customerLabel': 'محل النور',
+            'dueDate': '2026-12-30',
+            'outstandingAmount': 4200,
+            'currency': 'EGP',
+            'territory': 'خط ١',
+            'summaryOnly': false,
+          },
+        ],
+      };
+    }
+    if (path.endsWith('/Comment')) {
+      return {
+        'data': [
+          {
+            'name': 'c1',
+            'content': '<p>يُرجى مراجعة السعر</p>',
+            'comment_by': 'مدير الحسابات',
+            'comment_email': null,
+            'creation': '2026-12-30 10:00:00',
+          },
+        ],
+      };
+    }
+    if (path.endsWith('/Sales Invoice')) {
+      return {
+        'data': [
+          {
+            'name': 'INV-1',
+            'customer_name': 'محل النور',
+            'grand_total': 4200,
+            'due_date': '2027-01-30',
+            'workflow_state': 'انتظار المدير',
+          },
+        ],
+      };
+    }
+    if (path.endsWith('/Customer')) {
+      return {
+        'data': [
+          {
+            'name': 'C-1',
+            'customer_name': 'محل السلام',
+            'workflow_state': 'انتظار المدير',
+          },
+        ],
+      };
+    }
+    if (path.endsWith('mobile_team_details.overview')) {
+      return {'message': _team};
+    }
+    if (path.endsWith('mobile_team.dashboard')) {
+      return {
+        'message': {
+          'currency': 'EGP',
+          'reps': [
+            for (final rep in _team['reps'] as List)
+              {
+                for (final key in const [
+                  'sales_person',
+                  'label',
+                  'achieved',
+                  'target',
+                  'expenses',
+                  'collections',
+                  'debt',
+                  'visit_count',
+                  'in_flight_count',
+                ])
+                  key: (rep as Map)[key],
+              },
+          ],
+        },
+      };
+    }
+    if (path.endsWith('mobile_team_details.member')) {
+      return {'message': _member};
+    }
+    if (path.endsWith('field_operations.collection_draft')) {
+      return {
+        'message': {'company': 'C', 'paid_from': 'Debtors', 'party': 'C-1'},
+      };
+    }
+    if (path.endsWith('site_features')) {
+      return {
+        'message': {'field_operations': true},
+      };
+    }
+    if (path.endsWith('field_operations.references')) {
+      return {
+        'message': [
+          for (final (name, amount, due) in const [
+            ('INV-7', 1000, '2026-12-01'),
+            ('INV-9', 2500, '2099-01-01'),
+          ])
+            {
+              'voucher_type': 'Sales Invoice',
+              'voucher_no': name,
+              'outstanding_amount': amount,
+              'due_date': due,
+            },
+        ],
+      };
+    }
+    return {'message': {}, 'data': []};
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+const _workflow = <String, dynamic>{
+  'name': 'WF',
+  'states': [
+    {'state': 'مسودة'},
+    {'state': 'انتظار المدير'},
+    {'state': 'انتظار الحسابات'},
+    {'state': 'معتمد'},
+  ],
+  'transitions': [
+    {
+      'state': 'مسودة',
+      'allowed': 'WF - Region Manager',
+      'next_state': 'انتظار المدير',
+    },
+    {
+      'state': 'انتظار المدير',
+      'allowed': 'WF - Region Manager',
+      'next_state': 'انتظار الحسابات',
+    },
+    {
+      'state': 'انتظار الحسابات',
+      'allowed': 'WF - Accounts Manager',
+      'next_state': 'معتمد',
+    },
+    {'state': 'معتمد', 'allowed': 'WF - Region Manager', 'next_state': 'مسودة'},
+  ],
+};
+
+const _invoice = <String, dynamic>{
+  'doctype': 'Sales Invoice',
+  'name': 'INV-1',
+  'docstatus': 0,
+  'customer': 'C-1',
+  'customer_name': 'محل النور',
+  'posting_date': '2026-12-30',
+  'due_date': '2027-01-30',
+  'custom_رقم_الفاتورة_الورقية': '77',
+  'territory': 'خط ١',
+  'selling_price_list': 'البيع',
+  'remarks': 'تسليم صباحي',
+  'workflow_state': 'انتظار المدير',
+  'net_total': 4200,
+  'grand_total': 4200,
+  'currency': 'EGP',
+  'items': [
+    {
+      'item_code': 'I1',
+      'item_name': 'مبيد أ',
+      'qty': 42,
+      'rate': 100,
+      'amount': 4200,
+      'batch_no': 'B-1',
+    },
+  ],
+  'sales_team': [
+    {'sales_person': 'مندوب أول', 'allocated_percentage': 100},
+  ],
+};
+final _now = DateTime.now();
+String _at(int daysAgo, int hour) =>
+    '${DateTime(_now.year, _now.month, _now.day - daysAgo, hour, 15)}';
+final _days = [
+  for (var i = 0; i < 20; i++)
+    {
+      'date': '2026-12-${'${i + 1}'.padLeft(2, '0')}',
+      'sales': (i * 37 % 11) * 900,
+      'collections': (i * 23 % 7) * 1100,
+      'visits': i * 13 % 9,
+    },
+];
+const _ranks = <String, dynamic>{
+  'items': [
+    {'code': 'I1', 'label': 'مبيد أ', 'uom': 'عبوة', 'qty': 40, 'amount': 9000},
+    {'code': 'I2', 'label': 'سماد ب', 'uom': 'لتر', 'qty': 2.5, 'amount': 800},
+  ],
+  'buyers': [
+    {'name': 'C-1', 'label': 'محل السلام', 'amount': 12000, 'invoices': 3},
+  ],
+  'debtors': [
+    {
+      'name': 'C-1',
+      'label': 'محل السلام',
+      'amount': 30000,
+      'overdue': 8000,
+      'days': 45,
+    },
+    {
+      'name': 'C-2',
+      'label': 'محل النور',
+      'amount': 9000,
+      'overdue': 0,
+      'days': null,
+    },
+  ],
+};
+final _team = <String, dynamic>{
+  'currency': 'EGP',
+  'now': '$_now',
+  'days': _days,
+  ..._ranks,
+  'reps': [
+    {
+      'sales_person': 'R1',
+      'label': 'مندوب أول',
+      'achieved': 86000,
+      'target': 90000,
+      'expenses': 1200,
+      'collections': 54000,
+      'debt': 140000,
+      'visit_count': 42,
+      'in_flight_count': 2,
+      'invoices': 18,
+      'returned': 1500,
+      'last_sales': 70000,
+      'last_collections': 60000,
+      'overdue': 0,
+      'overdue_customers': 0,
+      'customers': 35,
+      'new_customers': 2,
+      'visits_today': 4,
+      'first_today': _at(0, 9),
+      'last_visit': {
+        'at': _at(0, 9),
+        'customer': 'محل السلام',
+        'territory': 'خط ١',
+      },
+      'cash': 9500,
+      'phone': '01000000000',
+      'position': 'مندوب مبيعات',
+    },
+    {
+      'sales_person': 'R2',
+      'label': 'مندوب ثان',
+      'achieved': 9000,
+      'target': null,
+      'expenses': 300,
+      'collections': 64000,
+      'debt': 80000,
+      'visit_count': 6,
+      'in_flight_count': 0,
+      'invoices': 3,
+      'returned': 0,
+      'last_sales': 20000,
+      'last_collections': 0,
+      'overdue': 22000,
+      'overdue_customers': 4,
+      'customers': 20,
+      'new_customers': 0,
+      'visits_today': 0,
+      'first_today': null,
+      'last_visit': {
+        'at': _at(4, 11),
+        'customer': 'محل النور',
+        'territory': 'خط ٢',
+      },
+      'cash': null,
+      'phone': null,
+      'position': null,
+    },
+  ],
+};
+final _member = <String, dynamic>{
+  'sales_person': 'R1',
+  'label': 'مندوب أول',
+  'email': 'rep1@example.test',
+  'lines': ['خط ١'],
+  'car': 'سيارة ١',
+  'currency': 'EGP',
+  'days': _days,
+  ..._ranks,
+  'stock': [
+    {'code': 'I1', 'label': 'مبيد أ', 'uom': 'عبوة', 'qty': 12},
+  ],
+  'expense_types': [
+    {'label': 'بنزين', 'amount': 1200},
+  ],
+  'visit_types': [
+    {'label': 'بيع', 'count': 30},
+    {'label': 'تحصيل', 'count': 12},
+  ],
+  'pending': [
+    {
+      'doctype': 'Sales Invoice',
+      'name': 'INV-5',
+      'label': 'محل السلام',
+      'amount': 2500,
+      'at': _at(1, 12),
+      'state': 'انتظار المدير',
+    },
+  ],
+};
+
+class _Play extends AppUpdates {
+  int stores = 0;
+  @override
+  Future<void> openStore() async => stores++;
+}
+
+/// Run with `--dart-define=SHOTS=folder` to look at the screens.
+const _shots = String.fromEnvironment('SHOTS');
+
+var _fontsLoaded = false;
+
+void main() {
+  final key = GlobalKey();
+
+  setUpAll(() {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    SyncStatusService.disableBackgroundWorkForTests = true;
+  });
+  setUp(() => AppColors.accent = const Color(0xFF038231));
+  tearDown(() => AppColors.accent = AppColors.redline);
+
+  Future<void> settle(WidgetTester tester, [int times = 15]) async {
+    for (var i = 0; i < times; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<void> show(
+    WidgetTester tester,
+    Widget screen, {
+    double text = 1,
+    Size size = const Size(360, 800),
+    bool down = false,
+    bool old = false,
+  }) async {
+    // The real letters: the test ones are far wider than what people see.
+    if (!_fontsLoaded) {
+      _fontsLoaded = true;
+      await tester.runAsync(() async {
+        Future<void> load(String family, String path) async {
+          final bytes = ByteData.sublistView(File(path).readAsBytesSync());
+          await (FontLoader(family)..addFont(Future.value(bytes))).load();
+        }
+
+        await load(
+          'MaterialIcons',
+          '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/'
+              'material_fonts/MaterialIcons-Regular.otf',
+        );
+        for (final style in ['regular', '500', '600', '700', '800']) {
+          await load(
+            'IBMPlexSansArabic_$style',
+            'assets/fonts/IBMPlexSansArabic-'
+                '${style == 'regular' ? 'Regular' : 'Bold'}.ttf',
+          );
+        }
+      });
+    }
+    // Tests paint shadows solid; the pictures show them as they are.
+    debugDisableShadows = _shots.isEmpty;
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = text;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    tester.binding.defaultBinaryMessenger
+      ..setMockStreamHandler(
+        const EventChannel('dev.fluttercommunity.plus/connectivity_status'),
+        MockStreamHandler.inline(onListen: (_, _) {}),
+      )
+      ..setMockMethodCallHandler(
+        const MethodChannel('dev.fluttercommunity.plus/connectivity'),
+        (_) async => ['wifi'],
+      )
+      ..setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        (_) async => Directory.systemTemp.path,
+      );
+    final store = _Store();
+    store.values['red_erp_cached_profile'] = jsonEncode({
+      'name': 'rep@example.test',
+      'user': 'rep@example.test',
+      'full_name': 'محمد أحمد',
+      'roles': ['WF - Region Manager'],
+    });
+    AuthService.debugOverrideStore(store);
+    AuthService.sessionEpoch++;
+    AuthService.debugClearRoles();
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    CacheService.useTestDatabase(db);
+    addTearDown(db.close);
+    final server = _Server(down: down, old: old);
+    ErpService.debugOverrideDio(Dio()..httpClientAdapter = server);
+    AuthService.debugOverrideDio(Dio()..httpClientAdapter = server);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: key,
+        child: MaterialApp.router(
+          key: UniqueKey(),
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.theme,
+          routerConfig: GoRouter(
+            routes: [
+              GoRoute(path: '/', builder: (_, _) => screen),
+              GoRoute(
+                path: '/:rest(.*)',
+                builder: (_, state) => Scaffold(
+                  body: Text('at ${Uri.decodeFull(state.uri.path)}'),
+                ),
+              ),
+            ],
+          ),
+          builder: (_, child) =>
+              Directionality(textDirection: TextDirection.rtl, child: child!),
+        ),
+      ),
+    );
+    await settle(tester);
+  }
+
+  Future<void> shoot(WidgetTester tester, String name) async {
+    if (_shots.isEmpty) return;
+    await tester.runAsync(() async {
+      final boundary =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final image = await boundary.toImage(pixelRatio: 1.5);
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      File('$_shots/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+    });
+  }
+
+  Future<void> leave(WidgetTester tester) async {
+    debugDisableShadows = true;
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester, 3);
+  }
+
+  final screens = <String, Widget Function()>{
+    'invoice': () => const SalesInvoiceScreen(),
+    'order': () => const SalesOrderScreen(),
+    'payment': () => const PaymentEntryScreen(),
+    'expense': () => const ExpensesScreen(),
+    'new-customer': () => const CustomerRegistrationScreen(),
+    'material': () => const MaterialRequestScreen(),
+    'customers': () => const CustomersScreen(),
+    'account': () => const AccountScreen(),
+    'approvals': () => const PendingApprovalsScreen(),
+    'team': () => const TeamDashboardScreen(),
+  };
+  for (final MapEntry(key: name, value: screen) in screens.entries) {
+    testWidgets('$name fits, also a small phone with large writing', (
+      tester,
+    ) async {
+      await show(tester, screen());
+      expect(tester.takeException(), isNull);
+      await shoot(tester, name);
+      await show(tester, screen(), size: const Size(320, 640), text: 1.5);
+      expect(tester.takeException(), isNull);
+      await leave(tester);
+    });
+  }
+
+  testWidgets('the account shows who is signed in, and the settings', (
+    tester,
+  ) async {
+    await show(tester, const AccountScreen(), size: const Size(360, 1700));
+    for (final text in [
+      'محمد أحمد',
+      'rep@example.test',
+      'مدير منطقة',
+      'مواعيد الاستحقاق في التقويم',
+      'سياسة الخصوصية',
+      appVersion,
+      'تسجيل الخروج',
+    ]) {
+      expect(find.text(text), findsOneWidget, reason: text);
+    }
+    await shoot(tester, 'account_long');
+    await tester.tap(find.text('سياسة الخصوصية'));
+    await settle(tester, 8);
+    expect(find.text('at /privacy-policy'), findsOneWidget);
+    await leave(tester);
+  });
+
+  test('the version shown is the one built', () {
+    expect(
+      File('pubspec.yaml').readAsStringSync(),
+      contains('version: $appVersion+'),
+    );
+  });
+
+  test('a document waits for whoever can move it on', () {
+    expect(statesWaitingFor(_workflow, ['WF - Region Manager']), [
+      'انتظار المدير',
+    ]);
+    expect(statesWaitingFor(_workflow, ['WF - Accounts Manager']), [
+      'انتظار الحسابات',
+    ]);
+    expect(statesWaitingFor(_workflow, ['WF - Sales Rep']), isEmpty);
+    expect(statesWaitingFor(const {}, ['WF - Sales Rep']), isEmpty);
+  });
+
+  testWidgets('the approvals open on what waits, one kind to act on', (
+    tester,
+  ) async {
+    await show(tester, const PendingApprovalsScreen());
+    expect(find.text('بانتظار موافقتي (2)'), findsOneWidget);
+    expect(find.text('محل النور'), findsOneWidget);
+    expect(find.text('تاريخ الاستحقاق: 2027-01-30'), findsOneWidget);
+    expect(find.text('محل السلام'), findsOneWidget);
+    expect(find.byType(Checkbox), findsNothing);
+    await tester.tap(find.text('فاتورة مبيعات (1)'));
+    await settle(tester, 4);
+    expect(find.text('محل السلام'), findsNothing);
+    expect(find.byType(Checkbox), findsOneWidget);
+    await shoot(tester, 'approvals_kind');
+    await leave(tester);
+  });
+
+  testWidgets('who approves an invoice sees all of it, and its comments', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      const DocumentDetailScreen(doctype: 'Sales Invoice', name: 'INV-1'),
+      size: const Size(360, 2300),
+    );
+    for (final text in [
+      'تاريخ الاستحقاق',
+      'فاتورة مبيعات',
+      'مواعيد الاستحقاق',
+      'إضافة الكل للتقويم',
+      '77',
+      'تسليم صباحي',
+      'مبيد أ',
+      'التشغيلة: B-1',
+      'مندوب أول',
+      'يُرجى مراجعة السعر',
+      'مدير الحسابات',
+    ]) {
+      expect(find.text(text), findsOneWidget, reason: text);
+    }
+    // The region manager, whose turn it is.
+    expect(find.text('تعديل الخصم'), findsOneWidget);
+    expect(find.text('المرحلة الحالية'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    // Above, and among the dates.
+    expect(find.text('2027-01-30'), findsNWidgets(2));
+    await shoot(tester, 'invoice_detail');
+    expect(tester.takeException(), isNull);
+    await leave(tester);
+  });
+
+  testWidgets('the due dates offer themselves to the calendar', (tester) async {
+    await show(tester, const DueInvoicesScreen());
+    expect(find.text('إضافة المواعيد إلى تقويم الهاتف'), findsOneWidget);
+    await shoot(tester, 'due');
+    await leave(tester);
+  });
+
+  testWidgets('approvals that cannot be read are not said to be none', (
+    tester,
+  ) async {
+    await show(tester, const PendingApprovalsScreen(), down: true);
+    expect(find.text('لا توجد مستندات بانتظار موافقتك.'), findsNothing);
+    expect(find.text('إعادة المحاولة'), findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('the manager sees the team, then one rep in detail', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      const TeamDashboardScreen(),
+      size: const Size(360, 1750),
+    );
+    expect(find.text('95,000 ج.م'), findsOneWidget);
+    expect(find.text('يحتاج إلى متابعة'), findsOneWidget);
+    expect(find.text('لم يسجّل زيارات منذ 4 أيام'), findsOneWidget);
+    expect(find.text('مستحقات متأخرة: 22,000 ج.م'), findsOneWidget);
+    await shoot(tester, 'team_summary');
+    await tester.tap(find.text('أكبر المديونيات'));
+    await settle(tester, 3);
+    expect(find.text('متأخر: 8,000 | منذ 45 يوم'), findsOneWidget);
+    await tester.tap(find.text('المندوبون'));
+    await settle(tester, 6);
+    double top(String rep) => tester.getTopLeft(find.text(rep)).dy;
+    expect(top('مندوب أول'), lessThan(top('مندوب ثان')));
+    await shoot(tester, 'team_reps');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'التحصيل'));
+    await settle(tester, 3);
+    expect(top('مندوب أول'), greaterThan(top('مندوب ثان')));
+    await tester.tap(find.text('مندوب أول'));
+    await settle(tester, 8);
+    expect(find.text('خط السير: خط ١'), findsOneWidget);
+    expect(find.text('بضاعة السيارة (1 صنف)'), findsOneWidget);
+    await shoot(tester, 'team_member');
+    await tester.tap(find.text('مستندات بانتظار الاعتماد (1)'));
+    await settle(tester, 3);
+    await tester.tap(find.text('محل السلام').last);
+    await settle(tester, 8);
+    expect(find.text('at /document/Sales Invoice/INV-5'), findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('a rep in detail fits a small phone with large writing', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      TeamMemberScreen(
+        rep: Map<String, dynamic>.from((_team['reps'] as List).first as Map),
+        month: DateTime(_now.year, _now.month),
+        currency: 'ج.م',
+        now: _now,
+      ),
+      size: const Size(320, 3600),
+      text: 1.5,
+    );
+    expect(tester.takeException(), isNull);
+    for (final title in ['أكبر المديونيات', 'أكثر العملاء شراءً']) {
+      await tester.tap(find.text(title));
+      await settle(tester, 2);
+    }
+    expect(tester.takeException(), isNull);
+    await leave(tester);
+  });
+
+  testWidgets('a server without the details still shows the team', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      const TeamDashboardScreen(),
+      old: true,
+      size: const Size(360, 1700),
+    );
+    expect(find.text('95,000 ج.م'), findsOneWidget);
+    // Not known is not written as none.
+    expect(find.text('مستحقات متأخرة'), findsNothing);
+    expect(find.text('الحركة اليومية'), findsNothing);
+    await leave(tester);
+  });
+
+  testWidgets('a tap on the button asks before it saves', (tester) async {
+    var saved = 0;
+    await show(
+      tester,
+      Scaffold(
+        body: Center(
+          child: SwipeToConfirmButton(
+            label: 'اسحب لحفظ الفاتورة',
+            onConfirmed: () async {
+              saved++;
+              return true;
+            },
+          ),
+        ),
+      ),
+    );
+    expect(
+      tester.getCenter(find.text('اسحب لحفظ الفاتورة')).dx,
+      tester.getCenter(find.byType(SwipeToConfirmButton)).dx,
+    );
+    await shoot(tester, 'swipe');
+    await tester.tap(find.byType(SwipeToConfirmButton));
+    await settle(tester, 5);
+    expect(find.text('حفظ الفاتورة'), findsOneWidget);
+    await shoot(tester, 'tap');
+    await tester.tap(find.text('مراجعة البيانات'));
+    await settle(tester, 5);
+    expect(saved, 0);
+    await tester.tap(find.byType(SwipeToConfirmButton));
+    await settle(tester, 5);
+    await tester.tap(find.text('تأكيد'));
+    await settle(tester, 5);
+    expect(saved, 1);
+    // Saved already: neither asks nor saves again.
+    await tester.tap(find.byType(SwipeToConfirmButton));
+    await settle(tester, 5);
+    expect(find.text('حفظ الفاتورة'), findsNothing);
+    expect(saved, 1);
+    await leave(tester);
+  });
+
+  testWidgets('what is still to be filled in is named', (tester) async {
+    await show(tester, const SalesInvoiceScreen());
+    expect(
+      find.text('يُرجى استكمال: العميل، الأصناف، رقم الفاتورة الورقية'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('مرتجع'));
+    await settle(tester, 5);
+    expect(find.text('اختيار الفاتورة الأصلية'), findsOneWidget);
+    expect(find.text('اسحب لحفظ المرتجع'), findsOneWidget);
+    await shoot(tester, 'return');
+    await leave(tester);
+  });
+
+  testWidgets('a receipt says where the money goes', (tester) async {
+    await show(
+      tester,
+      const PaymentEntryScreen(
+        presetCustomer: PickedRecord(name: 'C-1', label: 'محل السلام'),
+      ),
+      size: const Size(360, 1100),
+    );
+    expect(find.text('3,500.00 ج.م'), findsOneWidget);
+    expect(
+      find.text('يُرجى استكمال: المبلغ، رقم الإيصال الورقي، الخزنة'),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byType(TextFormField).first, '4000');
+    await settle(tester, 3);
+    expect(find.text('يُخصم من الفواتير المستحقة'), findsOneWidget);
+    expect(find.text('3,500.00'), findsOneWidget);
+    expect(find.text('500.00'), findsOneWidget);
+    // The invoices are there for whoever wants to change that.
+    expect(find.text('INV-7'), findsNothing);
+    await shoot(tester, 'payment_filled');
+    await tester.ensureVisible(find.text('تغيير طريقة التوزيع'));
+    await tester.tap(find.text('تغيير طريقة التوزيع'));
+    await settle(tester, 3);
+    await tester.ensureVisible(find.text('INV-7'));
+    await tester.tap(find.text('INV-7'));
+    await settle(tester, 3);
+    expect(find.text('يُخصم من أقدم المستحقات الأخرى'), findsOneWidget);
+    await tester.ensureVisible(find.byType(CheckboxListTile).first);
+    await tester.tap(find.byType(CheckboxListTile).first);
+    await settle(tester, 3);
+    expect(find.text('4,000.00'), findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('an expense asks for the kind, then for the rest', (
+    tester,
+  ) async {
+    await show(tester, const ExpensesScreen());
+    await tester.tap(find.text('مصروف سيارة'));
+    await settle(tester, 5);
+    await shoot(tester, 'expense_kind');
+    await tester.tap(find.text('وقود'));
+    await settle(tester, 5);
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('كمية الوقود'), findsWidgets);
+    await shoot(tester, 'expense_fuel');
+    await leave(tester);
+  });
+
+  testWidgets('a line of an invoice', (tester) async {
+    var quantity = 2.0;
+    await show(
+      tester,
+      Scaffold(
+        body: StatefulBuilder(
+          builder: (_, setState) => ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              const FormStep(2, 'الأصناف', done: true),
+              ItemLineCard(
+                name: 'شطة جولد 250 جم',
+                quantity: quantity,
+                price: 1250.5,
+                maximum: 3,
+                onQuantity: (q) => setState(() => quantity = q),
+                onRemove: () {},
+              ),
+              const TotalCard(label: 'الإجمالي', value: '2,501.00 ج.م'),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(find.text('2,501.00 ج.م'), findsNWidgets(2));
+    await shoot(tester, 'line');
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byTooltip('زيادة الكمية'), warnIfMissed: false);
+      await settle(tester, 2);
+      // No more than there is.
+      expect(quantity, 3);
+    }
+    await leave(tester);
+  });
+
+  group('the rating', () {
+    late DateTime now;
+    setUp(() {
+      now = DateTime(2027, 1, 1, 9);
+      RatingRequest.store = _Store();
+      RatingRequest.onAndroid = true;
+      RatingRequest.now = () => now;
+    });
+    tearDown(() {
+      RatingRequest.onAndroid = false;
+      RatingRequest.now = DateTime.now;
+    });
+    Future<void> tenDays() async {
+      for (var i = 0; i < 9; i++) {
+        expect(await RatingRequest.isDue(), isFalse);
+        expect(await RatingRequest.isDue(), isFalse);
+        now = now.add(const Duration(days: 1));
+      }
+    }
+
+    test('after ten days of use, and two weeks after "later"', () async {
+      await tenDays();
+      expect(await RatingRequest.isDue(), isTrue);
+      await RatingRequest.later();
+      now = now.add(const Duration(days: 13));
+      expect(await RatingRequest.isDue(), isFalse);
+      now = now.add(const Duration(days: 1));
+      expect(await RatingRequest.isDue(), isTrue);
+      await RatingRequest.done();
+      now = now.add(const Duration(days: 400));
+      expect(await RatingRequest.isDue(), isFalse);
+    });
+
+    for (final (choice, stores, again) in const [
+      ('التقييم على Google Play', 1, false),
+      ('التذكير لاحقًا', 0, true),
+      ('عدم الإظهار مجددًا', 0, false),
+    ]) {
+      testWidgets('card: $choice', (tester) async {
+        await tester.runAsync(tenDays);
+        final play = _Play();
+        await show(
+          tester,
+          Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: RatingCard(updates: play),
+              ),
+            ),
+          ),
+        );
+        await settle(tester, 30);
+        await shoot(tester, 'rating');
+        await tester.tap(find.text(choice));
+        await settle(tester, 8);
+        expect(find.text('هل ترغب في تقييم التطبيق؟'), findsNothing);
+        expect(play.stores, stores);
+        now = now.add(const Duration(days: 15));
+        expect(await tester.runAsync(RatingRequest.isDue), again);
+        await leave(tester);
+      });
+    }
+  });
+}

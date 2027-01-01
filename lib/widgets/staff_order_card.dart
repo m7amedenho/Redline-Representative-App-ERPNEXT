@@ -10,27 +10,22 @@ class StaffOrderCard extends StatelessWidget {
     required this.order,
     required this.onTap,
     this.given = false,
-    this.highlight = false,
   });
 
   final Json order;
   final VoidCallback onTap;
   final bool given;
 
-  /// The strong look of the home screen.
-  final bool highlight;
-
   @override
   Widget build(BuildContext context) {
     final people = (order['people'] as List?) ?? const [];
     final seen = people.where((p) => isSeen(Json.from(p as Map))).length;
     final fresh = !given && !isSeen(order);
-    final color = highlight ? AppColors.white : AppColors.black;
-    final soft = highlight ? Colors.white70 : AppColors.midGray;
+    const color = AppColors.black, soft = AppColors.midGray;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Material(
-        color: highlight ? AppColors.black : AppColors.white,
+        color: AppColors.white,
         borderRadius: BorderRadius.circular(AppRadius.card),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -45,9 +40,7 @@ class StaffOrderCard extends StatelessWidget {
                     Icon(
                       Icons.campaign_rounded,
                       size: 20,
-                      color: fresh || highlight
-                          ? AppColors.accent
-                          : AppColors.midGray,
+                      color: fresh ? AppColors.accent : AppColors.midGray,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -68,7 +61,7 @@ class StaffOrderCard extends StatelessWidget {
                       Text(
                         'جديد',
                         style: TextStyle(
-                          color: highlight ? AppColors.white : AppColors.accent,
+                          color: AppColors.accent,
                           fontWeight: FontWeight.w800,
                           fontSize: 12,
                         ),

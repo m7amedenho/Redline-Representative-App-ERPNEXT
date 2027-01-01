@@ -152,14 +152,14 @@ class TeamTreasuriesList extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              color: AppColors.black,
+              color: AppColors.deep,
               borderRadius: BorderRadius.circular(AppRadius.card),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'إجمالي ما لدى المناديب',
+                  'إجمالي ما لدى المندوبين',
                   style: TextStyle(color: AppColors.white, fontSize: 12.5),
                 ),
                 const SizedBox(height: 6),

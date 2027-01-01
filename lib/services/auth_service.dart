@@ -464,6 +464,9 @@ class AuthService {
   static String? _cachedUserId;
   static List<String>? _cachedRoles;
 
+  @visibleForTesting
+  static void debugClearRoles() => _cachedRoles = null;
+
   /// The current user's identifier (email/username) — used to filter
   /// records down to "belongs to this rep" (e.g. `Customer.account_manager`).
   /// Resolved from `me()` using the same fallback chain as everywhere else

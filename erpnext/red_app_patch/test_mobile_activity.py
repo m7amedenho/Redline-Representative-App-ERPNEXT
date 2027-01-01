@@ -49,8 +49,13 @@ class ActivityTest(unittest.TestCase):
         visits = [{"sales_person": "A", "customer": c, "visit_type": t} for c, t in (("1", "x"), ("1", "y"), ("2", "x"))]
         sales = [{"sales_person": "A", "amount": 10, "pending": False}, {"sales_person": "A", "amount": 5, "pending": True},
                  {"sales_person": "B", "amount": 7, "pending": False}, {"sales_person": "A", "amount": -3, "pending": False}]
-        self.assertEqual(m.totals("A", visits, [{"sales_person": "A", "amount": 4}], sales),
-                         {"visits": 3, "customers": 2, "types": {"x": 2, "y": 1}, "collections": 4, "sales": 7})
+        visits[0]["visit_type"] = "x، z"  # one visit for two things
+        operations = types.ModuleType("red_app.field_operations")
+        operations.split_visit_types = lambda value: [part.strip() for part in value.split("،")]
+        with mock.patch.dict(sys.modules, {"red_app": types.ModuleType("red_app"), "red_app.field_operations": operations}):
+            totals = m.totals("A", visits, [{"sales_person": "A", "amount": 4}], sales)
+        self.assertEqual(totals,
+                         {"visits": 3, "customers": 2, "types": {"x": 2, "z": 1, "y": 1}, "collections": 4, "sales": 7})
 
     def test_site_refuses_a_visit_without_a_place(self):
         def refused(location, role="WF - Sales Rep"):

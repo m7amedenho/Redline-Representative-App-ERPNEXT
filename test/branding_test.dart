@@ -42,27 +42,29 @@ void main() {
     );
   });
 
-  testWidgets('splash names REDLINE on black, the company on white', (
-    tester,
-  ) async {
-    Future<Color?> show() async {
-      await tester.pumpWidget(
-        MaterialApp(home: SplashScreen(key: UniqueKey())),
-      );
-      final color = tester.widget<Scaffold>(find.byType(Scaffold));
-      return color.backgroundColor;
-    }
+  testWidgets(
+    'splash is the logo alone: REDLINE on black, the company on white',
+    (tester) async {
+      Future<Color?> show() async {
+        await tester.pumpWidget(
+          MaterialApp(home: SplashScreen(key: UniqueKey())),
+        );
+        final color = tester.widget<Scaffold>(find.byType(Scaffold));
+        return color.backgroundColor;
+      }
 
-    expect(await show(), AppColors.black);
-    expect(find.text('REDLINE'), findsOneWidget);
+      expect(await show(), AppColors.black);
+      expect(find.byType(AppLogo), findsOneWidget);
+      expect(find.byType(Text), findsNothing);
 
-    SiteSettings.instance.debugIdentity({
-      'company_name': 'شركة',
-      'logo': {'mime': 'image/png', 'data': _png},
-    });
-    expect(await show(), AppColors.white);
-    expect(find.text('شركة'), findsOneWidget);
-    expect(find.text('REDLINE'), findsNothing);
-    await tester.pumpWidget(const SizedBox());
-  });
+      SiteSettings.instance.debugIdentity({
+        'company_name': 'شركة',
+        'logo': {'mime': 'image/png', 'data': _png},
+      });
+      expect(await show(), AppColors.white);
+      expect(imageOf<MemoryImage>(), findsOneWidget);
+      expect(find.byType(Text), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

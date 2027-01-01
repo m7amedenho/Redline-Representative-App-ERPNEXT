@@ -1,83 +1,95 @@
 import 'dart:async';
+import 'dart:typed_data';
 import '../utils/money.dart';
 import '../utils/companies.dart';
 import '../services/sync_status_service.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:go_router/go_router.dart';
 
 import '../services/auth_service.dart';
+import '../services/cache_service.dart';
 import '../services/erp_service.dart';
 import '../services/prefetch_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/home_trend.dart';
 import '../utils/staff_orders.dart';
+import '../utils/user_photo.dart';
 import '../widgets/battery_card.dart';
 import '../widgets/draft_notice.dart';
+import '../widgets/home_header.dart';
+import '../widgets/home_icon.dart';
+import '../widgets/home_navigation.dart';
 import '../widgets/home_orders.dart';
-import '../widgets/server_status_icon.dart';
-import '../widgets/update_banner.dart';
+import '../widgets/rating_card.dart';
 import 'document_detail_screen.dart';
+import 'due_invoices_screen.dart' show dueBucket;
 import 'treasury_screen.dart';
 
-class _QuickAction {
-  const _QuickAction(this.svg, this.label, {this.route, this.icon});
+class _Section {
+  const _Section(this.icon, this.label, this.hint, this.route);
 
-  /// File name (without extension) under assets/Icons/app/.
-  final String? svg;
-  final IconData? icon;
+  /// A drawing of [homeIconParts].
+  final String icon;
   final String label;
-
-  /// Null means "not built yet" — tapping shows the coming-soon SnackBar.
-  final String? route;
+  final String hint;
+  final String route;
 }
 
-/// Single flat grid, 3 icons per row — the user explicitly rejected the
-/// categorized/sectioned layout tried in Round 10.
-const _quickActions = [
-  _QuickAction('basket', 'طلبية مبيعات', route: '/sales-order'),
-  _QuickAction('invoice', 'إصدار فاتورة', route: '/sales-invoice'),
-  _QuickAction('money-coin', 'تحصيل من عميل', route: '/payment-entry'),
-  _QuickAction('users', 'إدارة العملاء', route: '/customers'),
-  _QuickAction('invoice-clip', 'فواتير المستحقات', route: '/due-invoices'),
-  _QuickAction('pin', 'تسجيل زيارة', route: '/customer-visits'),
-  _QuickAction(
-    null,
-    'الأوامر',
-    route: '/orders',
-    icon: Icons.campaign_outlined,
-  ),
-  _QuickAction('chat', 'المذكرات', route: '/issues'),
-  _QuickAction(
-    'user-settings',
+/// Single flat grid, 3 in a row: the user explicitly rejected the
+/// categorized layout tried in Round 10.
+const _sections = [
+  _Section('order', 'طلبية مبيعات', 'طلب جديد لعميل', '/sales-order'),
+  _Section('invoice', 'إصدار فاتورة', 'فاتورة بيع جديدة', '/sales-invoice'),
+  _Section('collect', 'تحصيل من عميل', 'تسجيل المبالغ', '/payment-entry'),
+  _Section('customers', 'إدارة العملاء', 'البيانات والكشوف', '/customers'),
+  _Section('dues', 'فواتير المستحقات', 'فواتير لم تُسدد', '/due-invoices'),
+  _Section('visit', 'تسجيل زيارة', 'زيارات العملاء', '/customer-visits'),
+  _Section('orders', 'الأوامر', 'تعليمات الإدارة', '/orders'),
+  _Section('notes', 'المذكرات', 'ملاحظات ومتابعات', '/issues'),
+  _Section(
+    'new-customer',
     'تسجيل عميل جديد',
-    route: '/customer-registration',
+    'إضافة عميل',
+    '/customer-registration',
   ),
-  _QuickAction('store', 'طلب مواد', route: '/material-request'),
-  // No car in the supplied icon pack; keep a matching outlined glyph.
-  _QuickAction(
-    null,
-    'سياراتي',
-    route: '/my-vehicles',
-    icon: Icons.directions_car_outlined,
+  _Section('material', 'طلب مواد', 'من المخزن', '/material-request'),
+  _Section('vehicles', 'سياراتي', 'بيانات السيارات', '/my-vehicles'),
+  _Section('expense', 'تسجيل مصروف', 'مصروف جديد', '/expenses'),
+  _Section('my-expenses', 'مصروفاتي', 'السجل والتصدير', '/my-expenses'),
+  _Section('treasury', 'الخزنة', 'الرصيد والحركة', '/treasury'),
+  _Section(
+    'approvals',
+    'بانتظار موافقتي',
+    'مستندات للمراجعة',
+    '/pending-approvals',
   ),
-  _QuickAction('receipt', 'تسجيل مصروف', route: '/expenses'),
-  _QuickAction('books', 'مصروفاتي', route: '/my-expenses'),
-  _QuickAction('money', 'الخزنة', route: '/treasury'),
-  _QuickAction('docs', 'بانتظار موافقتي', route: '/pending-approvals'),
-  _QuickAction('chart-2', 'حركة المخزون', route: '/stock-movement'),
-  _QuickAction('database', 'رصيد المخزون', route: '/stock-balance'),
+  _Section('movement', 'حركة المخزون', 'الوارد والمنصرف', '/stock-movement'),
+  _Section('balance', 'رصيد المخزون', 'الكميات المتاحة', '/stock-balance'),
 ];
 
-/// Shown instead of [_quickActions] for a `WF - Region Manager` — full
+/// Shown instead of [_sections] for a `WF - Region Manager` — full
 /// parity with the rep's own list (a region manager does the same actions
 /// a rep does — orders, invoices, expenses, customers — plus their own
 /// team-oversight entry point on top). Previously this was a curated
 /// subset assuming managers only approve/oversee; the business explicitly
 /// wants managers able to do everything a rep can do, not just review it.
-const _managerQuickActions = [
-  _QuickAction('team', 'لوحة فريقي', route: '/team-dashboard'),
-  _QuickAction('money', 'خزائن فريقي', route: '/team-treasuries'),
-  ..._quickActions,
+const _managerSections = [
+  _Section('team', 'فريق العمل', 'أداء المندوبين', '/team-dashboard'),
+  _Section(
+    'team-treasuries',
+    'خزائن فريقي',
+    'أرصدة المندوبين',
+    '/team-treasuries',
+  ),
+  ..._sections,
+];
+
+/// What is done many times a day, one tap away.
+const _quickActions = [
+  ('order', 'طلبية\nمبيعات', 'طلبية مبيعات', '/sales-order'),
+  ('collect', 'تحصيل', 'تحصيل من عميل', '/payment-entry'),
+  ('new-customer', 'عميل\nجديد', 'تسجيل عميل جديد', '/customer-registration'),
 ];
 
 class _Activity {
@@ -108,13 +120,13 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int _navIndex = 0;
   int _unreadNotifications = 0;
 
   // Default text stays if `/me` fails or doesn't return a usable name —
   // this is cosmetic, not a blocking failure. Response shape is unconfirmed,
   // see docs/API_INTEGRATION_NOTES.md.
-  String _displayName = 'أهلًا،  ...';
+  String _displayName = '';
+  Uint8List? _photo;
 
   List<_Activity> _activities = [];
   bool _loadingActivities = true;
@@ -123,6 +135,13 @@ class _HomeScreenState extends State<HomeScreen> {
   List<TreasuryInfo> _treasuries = [];
   Map<String, num> _treasuryBalances = {};
   bool _loadingTreasuries = true;
+
+  /// Invoices late or due today, of those saved on the phone.
+  int _due = 0;
+
+  HomeTrend? _trend;
+  bool _loadingTrend = true;
+  HomeLook? _look;
 
   bool _isRegionManager = false;
   bool _resolvingRole = true;
@@ -139,6 +158,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadTreasuries();
     _loadRole();
     _loadPerformance();
+    _loadLook();
+    _loadPhoto();
     // Fire-and-forget — warms the same caches Customers/Sales Orders/
     // Sales Invoices/... read from, so opening one later on a weak
     // connection paints instantly instead of waiting on a live call.
@@ -150,27 +171,36 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) unawaited(BatteryRequest.askWhenDue(context));
     });
     unawaited(
-      Companies.instance.load().whenComplete(PrefetchService.warmCachesOnce),
+      Companies.instance.load().whenComplete(() {
+        // Kept for each company apart, so the company comes first.
+        if (mounted) unawaited(_loadTrend());
+        unawaited(_loadDue());
+        return _warm();
+      }),
     );
     _refresh = Timer.periodic(const Duration(minutes: 10), (_) {
-      PrefetchService.warmCachesOnce();
+      unawaited(_warm());
       StaffOrders.changed.value++;
     });
   }
 
   late final Timer _refresh;
+  final _scroll = ScrollController();
   late bool _online;
 
   void _onNetworkChange() {
     final online = SyncStatusService().isOnline;
     if (online && !_online) {
-      PrefetchService.warmCachesOnce();
+      unawaited(_warm());
       StaffOrders.changed.value++;
     }
     _online = online;
     // Something saved on the phone has been sent: the balances changed.
     final waiting = SyncStatusService().pendingCount;
-    if (waiting < _waiting) unawaited(_loadTreasuries());
+    if (waiting < _waiting) {
+      unawaited(_loadTreasuries());
+      unawaited(_loadTrend());
+    }
     _waiting = waiting;
   }
 
@@ -178,12 +208,19 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // The ten-minute timer sleeps with the phone.
   late final _lifecycle = AppLifecycleListener(
-    onResume: () => unawaited(PrefetchService.warmCachesOnce()),
+    onResume: () {
+      unawaited(_warm());
+      // Yesterday's date or balance is not left on the screen.
+      if (DateTime.now().difference(_loadedAt) > const Duration(minutes: 10)) {
+        unawaited(_reload());
+      }
+    },
   );
 
   @override
   void dispose() {
     _refresh.cancel();
+    _scroll.dispose();
     _lifecycle.dispose();
     SyncStatusService().removeListener(_onNetworkChange);
     super.dispose();
@@ -191,7 +228,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// A region manager gets a different home screen entirely (team-focused
   /// quick actions instead of a rep's data-entry ones) — see
-  /// [_buildQuickActions]. `WF - Region Manager` is the same real role
+  /// [_buildSections]. `WF - Region Manager` is the same real role
   /// already used to gate approval actions generically everywhere else in
   /// this app; nothing new to define here, just read it.
   Future<void> _loadRole() async {
@@ -234,6 +271,70 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     } catch (_) {
       if (mounted) setState(() => _loadingPerformance = false);
+    }
+  }
+
+  Future<void> _warm() async {
+    await PrefetchService.warmCachesOnce();
+    await _loadDue();
+  }
+
+  Future<void> _loadDue() async {
+    try {
+      final domain = await AuthService.currentDomain();
+      final user = await AuthService.currentUserId();
+      final saved = await CacheService.read(
+        'DueInvoices',
+        Companies.key('v2|$domain|$user'),
+      );
+      final now = DateTime.now();
+      final due = (saved?.rows ?? const []).where(
+        (row) => const {
+          'متأخر',
+          'اليوم',
+        }.contains(dueBucket(row['dueDate'] as String?, now)),
+      );
+      if (mounted) setState(() => _due = due.length);
+    } catch (_) {
+      // Only the count on the bar.
+    }
+  }
+
+  Future<void> _loadPhoto() async {
+    try {
+      final photo = await UserPhoto.load(
+        onSaved: (saved) {
+          if (mounted && _photo == null) setState(() => _photo = saved);
+        },
+      );
+      if (mounted) setState(() => _photo = photo);
+    } catch (_) {
+      // The first letter of the name stays.
+    }
+  }
+
+  Future<void> _loadLook() async {
+    final look = await HomeLook.load();
+    if (mounted) setState(() => _look ??= look);
+  }
+
+  void _setLook(HomeLook look) {
+    setState(() => _look = look);
+    unawaited(look.save());
+  }
+
+  Future<void> _loadTrend() async {
+    try {
+      final trend = await HomeTrend.load(
+        onSaved: (saved) {
+          if (mounted) setState(() => _trend ??= saved);
+        },
+      );
+      if (mounted) setState(() => _trend = trend);
+    } catch (_) {
+      // An account with no sales work, or nothing saved yet: no line.
+    } finally {
+      if (mounted) setState(() => _loadingTrend = false);
     }
   }
 
@@ -407,7 +508,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted || fullName == null) return;
       final name = fullName.toString().trim();
       if (name.isEmpty) return;
-      setState(() => _displayName = 'أهلًا، $name');
+      setState(() => _displayName = name);
     } catch (_) {
       // Silent — cosmetic only, see comment above.
     }
@@ -423,12 +524,15 @@ class _HomeScreenState extends State<HomeScreen> {
       _loadTreasuries(),
       _loadRecentActivities(),
       _loadPerformance(),
+      _loadTrend(),
+      _loadPhoto(),
     ]);
   }
 
   /// Opens a screen. What was done there shows here on the way back.
   Future<void> _open(String route, {Object? extra}) async {
     await context.push(route, extra: extra);
+    unawaited(_loadDue());
     if (!mounted || !SyncStatusService().isOnline) return;
     if (DateTime.now().difference(_loadedAt) > const Duration(seconds: 20)) {
       await _reload();
@@ -445,11 +549,12 @@ class _HomeScreenState extends State<HomeScreen> {
     await _open('/account');
   }
 
-  void _showComingSoon() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('هذه الشاشة قيد التطوير حاليًا')),
-    );
-  }
+  void _openTreasury(TreasuryInfo treasury) => treasury.account == null
+      ? _open('/treasury')
+      : _open(
+          '/treasury-statement',
+          extra: {'name': treasury.treasuryName, 'account': treasury.account},
+        );
 
   void _openActivity(_Activity activity) {
     _open(documentDetailRoute(activity.doctype, activity.name));
@@ -457,391 +562,331 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.lightGray,
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: _reload,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-            children: [
-              _buildHeader(),
-              const SizedBox(height: 20),
-              const UpdateBanner(),
-              const DraftCards(),
-              const HomeOrders(),
-              _buildTreasurySection(),
-              const SizedBox(height: 24),
-              _buildSectionTitle('إجراءات سريعة'),
-              const SizedBox(height: 12),
-              _resolvingRole
-                  ? const SizedBox(
-                      height: 80,
-                      child: Center(
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+    final header = HeaderColors.of(AppColors.accent);
+    final statusBar = MediaQuery.paddingOf(context).top;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: header.isDark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: AppColors.white,
+        // The button of the bar stands out over the page.
+        extendBody: true,
+        body: Stack(
+          children: [
+            RefreshIndicator(
+              onRefresh: _reload,
+              edgeOffset: statusBar,
+              child: ListView(
+                controller: _scroll,
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.only(bottom: 110),
+                children: [
+                  HomeHeader(
+                    name: _displayName,
+                    photo: _photo,
+                    now: DateTime.now(),
+                    unread: _unreadNotifications,
+                    treasuries: _treasuries,
+                    balances: _treasuryBalances,
+                    loadingTreasuries: _loadingTreasuries,
+                    trend: _trend,
+                    loadingTrend: _loadingTrend,
+                    look: _look,
+                    onLook: _setLook,
+                    onAccount: _openAccount,
+                    onNotifications: _openNotifications,
+                    onTreasury: _openTreasury,
+                    onInvoice: () => _open('/sales-invoice'),
+                    onExpense: () => _open('/expenses'),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const DraftCards(),
+                        _buildSectionTitle('إجراءات سريعة'),
+                        const SizedBox(height: 12),
+                        _buildQuickActions(),
+                        const SizedBox(height: 24),
+                        _buildSectionTitle(
+                          'الأقسام',
+                          icon: Icons.grid_view_rounded,
                         ),
-                      ),
-                    )
-                  : _buildQuickActions(),
-              if (!_isRegionManager) ...[
-                const SizedBox(height: 24),
-                _buildPerformanceCard(),
-              ],
-              const SizedBox(height: 24),
-              _buildSectionTitle('آخر النشاطات'),
-              const SizedBox(height: 12),
-              _buildRecentActivities(),
-            ],
-          ),
+                        const SizedBox(height: 12),
+                        _resolvingRole
+                            ? const SizedBox(
+                                height: 80,
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : _buildSections(),
+                        if (!_isRegionManager) ...[
+                          const SizedBox(height: 24),
+                          _buildPerformanceCard(),
+                        ],
+                        const SizedBox(height: 24),
+                        _buildSectionTitle('آخر النشاطات'),
+                        const SizedBox(height: 12),
+                        _buildRecentActivities(),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // The phone's own clock stays readable over what scrolls under it.
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: statusBar,
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _scroll,
+                  builder: (_, _) => ColoredBox(
+                    color: header.base.withValues(
+                      alpha: _scroll.hasClients
+                          ? (_scroll.offset / 24).clamp(0.0, 1.0)
+                          : 0,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: MediaQuery.paddingOf(context).bottom + 104,
+              child: const RatingCard(),
+            ),
+            Positioned.fill(
+              child: HomeOrders(
+                onOpen: (name) => _open('/orders/${Uri.encodeComponent(name)}'),
+              ),
+            ),
+          ],
         ),
-      ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _navIndex,
-        onTap: (i) {
-          if (i == 0) {
-            setState(() => _navIndex = 0);
-          } else if (i == 1) {
-            _open('/sales-order');
-          } else if (i == 2) {
-            _open('/treasury');
-          } else if (i == 3) {
-            _openNotifications();
-          } else if (i == 4) {
-            _openAccount();
-          } else {
-            _showComingSoon();
-          }
-        },
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_rounded),
-            label: 'الرئيسية',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.receipt_long_rounded),
-            label: 'الطلبيات',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.account_balance_wallet_rounded),
-            label: 'الخزنة',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.notifications_rounded),
-            label: 'الإشعارات',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.person_rounded),
-            label: 'الحساب',
-          ),
-        ],
+        bottomNavigationBar: _buildNavigation(),
       ),
     );
   }
 
-  Widget _buildHeader() {
-    return Row(
-      children: [
-        Container(
-          width: 48,
-          height: 48,
-          decoration: const BoxDecoration(
-            color: AppColors.black,
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(
-            Icons.person_rounded,
-            color: AppColors.white,
-            size: 26,
+  Widget _buildNavigation() => HomeNavigation(
+    onAdd: () async {
+      final route = await pickNewWork(context);
+      if (route != null && mounted) await _open(route);
+    },
+    tabs: [
+      (
+        icon: Icons.home_outlined,
+        label: 'الرئيسية',
+        // Already here: back to the top.
+        onTap: () => _scroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOutCubic,
+        ),
+        count: 0,
+        counted: '',
+      ),
+      (
+        icon: Icons.people_outline_rounded,
+        label: 'العملاء',
+        onTap: () => _open('/customers'),
+        count: 0,
+        counted: '',
+      ),
+      _isRegionManager
+          ? (
+              icon: Icons.insights_rounded,
+              label: 'فريقي',
+              onTap: () => _open('/team-dashboard'),
+              count: 0,
+              counted: '',
+            )
+          : (
+              icon: Icons.event_note_outlined,
+              label: 'المستحقات',
+              onTap: () => _open('/due-invoices'),
+              count: _due,
+              counted: 'فاتورة متأخرة أو تستحق اليوم',
+            ),
+      (
+        icon: Icons.person_outline_rounded,
+        label: 'الحساب',
+        onTap: _openAccount,
+        count: 0,
+        counted: '',
+      ),
+    ],
+  );
+
+  Widget _buildSectionTitle(String title, {IconData? icon}) => Row(
+    children: [
+      if (icon != null) ...[
+        Icon(icon, size: 20, color: AppColors.accentInk),
+        const SizedBox(width: 8),
+      ],
+      Expanded(
+        child: Semantics(
+          header: true,
+          child: Text(
+            title,
+            style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: AppColors.black,
+            ),
           ),
         ),
-        const SizedBox(width: 12),
+      ),
+    ],
+  );
+
+  Widget _buildQuickActions() => Row(
+    children: [
+      for (final (i, (icon, label, full, route)) in _quickActions.indexed) ...[
+        if (i > 0) const SizedBox(width: 8),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _displayName,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.black,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const ServerStatusIcon(),
-        const SizedBox(width: 4),
-        Semantics(
-          label: _unreadNotifications > 0
-              ? 'الإشعارات، $_unreadNotifications غير مقروءة'
-              : 'الإشعارات',
-          button: true,
-          child: Material(
-            color: AppColors.white,
-            shape: const CircleBorder(),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: _openNotifications,
-              child: SizedBox(
-                width: 48,
-                height: 48,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.center,
-                  children: [
-                    const Icon(
-                      Icons.notifications_none_rounded,
-                      color: AppColors.black,
-                    ),
-                    if (_unreadNotifications > 0)
-                      PositionedDirectional(
-                        top: 4,
-                        end: 4,
-                        child: Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: AppColors.accent,
-                            shape: BoxShape.circle,
+          child: Semantics(
+            button: true,
+            label: full,
+            excludeSemantics: true,
+            onTap: () => _open(route),
+            child: Material(
+              color: AppColors.lightGray,
+              shape: const StadiumBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => _open(route),
+                child: SizedBox(
+                  height: 60,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        children: [
+                          HomeIcon(
+                            icon,
+                            size: 32,
+                            behind: AppColors.lightGray,
+                            turn: i,
                           ),
-                          constraints: const BoxConstraints(
-                            minWidth: 16,
-                            minHeight: 16,
-                          ),
-                          child: Text(
-                            '$_unreadNotifications',
-                            textAlign: TextAlign.center,
+                          const SizedBox(width: 6),
+                          Text(
+                            label,
                             style: const TextStyle(
-                              color: AppColors.white,
-                              fontSize: 10,
+                              fontSize: 13,
+                              height: 1.3,
                               fontWeight: FontWeight.w700,
+                              color: AppColors.black,
                             ),
                           ),
-                        ),
+                        ],
                       ),
-                  ],
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
         ),
       ],
-    );
-  }
+    ],
+  );
 
-  /// Real replacement for the old "قريبًا" placeholder — a horizontal
-  /// carousel of the treasuries this account actually has, via `Treasury`
-  /// (see treasury_screen.dart for the confirmed field names). Which
-  /// treasuries come back is entirely up to the server's own permission
-  /// logic for this DocType; this just displays whatever it returns.
-  Widget _buildTreasurySection() {
-    if (_loadingTreasuries) {
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: 24),
-        child: Center(
-          child: SizedBox(
-            width: 22,
-            height: 22,
-            child: CircularProgressIndicator(
-              strokeWidth: 2.2,
-              color: AppColors.accent,
-            ),
-          ),
-        ),
-      );
-    }
-
-    if (_treasuries.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(AppRadius.card),
-        ),
-        child: const Row(
-          children: [
-            Icon(
-              Icons.account_balance_wallet_outlined,
-              color: AppColors.midGray,
-            ),
-            SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'لا توجد خزائن مرتبطة بحسابك حاليًا',
-                style: TextStyle(color: AppColors.midGray, fontSize: 12.5),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return SizedBox(
-      height: 118,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: _treasuries.length,
-        separatorBuilder: (context, i) => const SizedBox(width: 12),
-        itemBuilder: (context, i) {
-          final treasury = _treasuries[i];
-          return GestureDetector(
-            onTap: () => treasury.account == null
-                ? _open('/treasury')
-                : _open(
-                    '/treasury-statement',
-                    extra: {
-                      'name': treasury.treasuryName,
-                      'account': treasury.account,
-                    },
-                  ),
-            child: Container(
-              width: 220,
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [AppColors.black, Color(0xFF2A2A2A)],
-                  begin: Alignment.topRight,
-                  end: Alignment.bottomLeft,
-                ),
-                borderRadius: BorderRadius.circular(AppRadius.card),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Icon(
-                        Icons.account_balance_wallet_rounded,
-                        color: AppColors.white,
-                        size: 22,
-                      ),
-                      Builder(
-                        builder: (context) {
-                          final balance = _treasuryBalances[treasury.name];
-                          return Text(
-                            balance != null ? formatMoney(balance, 0) : '-',
-                            style: const TextStyle(
-                              color: AppColors.white,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        treasury.treasuryName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppColors.white,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        [
-                          if (treasury.treasuryType != null)
-                            treasury.treasuryType!,
-                          if (treasury.currency != null) treasury.currency!,
-                        ].join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppColors.midGray,
-                          fontSize: 11.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildSectionTitle(String title) {
-    return Text(
-      title,
-      style: const TextStyle(
-        fontSize: 16,
-        fontWeight: FontWeight.w800,
-        color: AppColors.black,
-      ),
-    );
-  }
-
-  Widget _buildQuickActions() {
-    final actions = _isRegionManager ? _managerQuickActions : _quickActions;
+  Widget _buildSections() {
+    final sections = _isRegionManager ? _managerSections : _sections;
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    // Large letters need wider cards.
+    final wide = scale > 1.2;
+    final tile = Color.lerp(AppColors.white, AppColors.accentInk, 0.09)!;
     return GridView.builder(
       shrinkWrap: true,
+      padding: EdgeInsets.zero,
       physics: const NeverScrollableScrollPhysics(),
-      itemCount: actions.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        mainAxisSpacing: 16,
-        crossAxisSpacing: 12,
-        childAspectRatio: 0.85,
+      itemCount: sections.length,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: wide ? 2 : 3,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        mainAxisExtent: 92 + 42 * scale,
       ),
       itemBuilder: (context, i) {
-        final action = actions[i];
+        final section = sections[i];
         return Semantics(
           button: true,
-          label: action.label,
-          child: ExcludeSemantics(
-            child: Column(
-              children: [
-                Material(
-                  color: AppColors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  elevation: 0,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
-                    onTap: () => action.route == null
-                        ? _showComingSoon()
-                        : _open(action.route!),
-                    child: Ink(
-                      width: 62,
-                      height: 62,
+          label: '${section.label}، ${section.hint}',
+          excludeSemantics: true,
+          onTap: () => _open(section.route),
+          child: Material(
+            color: AppColors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.card),
+              side: const BorderSide(color: Color(0xFFEAEAEA)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => _open(section.route),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 58,
+                      height: 58,
+                      alignment: Alignment.center,
+                      // The van leaves it and comes back.
+                      clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(20),
-                        color: AppColors.accent.withValues(alpha: 0.07),
-                        border: Border.all(
-                          color: AppColors.accent.withValues(alpha: 0.10),
+                        color: tile,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: HomeIcon(
+                        section.icon,
+                        size: 46,
+                        behind: tile,
+                        turn: i + 3,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        section.label,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          height: 1.4,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.black,
                         ),
                       ),
-                      child: Center(child: _QuickActionGlyph(action: action)),
                     ),
-                  ),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        section.hint,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          height: 1.5,
+                          color: AppColors.midGray,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  action.label,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    height: 1.25,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.black,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         );
@@ -881,6 +926,7 @@ class _HomeScreenState extends State<HomeScreen> {
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: const Color(0xFFEAEAEA)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -956,6 +1002,7 @@ class _HomeScreenState extends State<HomeScreen> {
         decoration: BoxDecoration(
           color: AppColors.white,
           borderRadius: BorderRadius.circular(AppRadius.card),
+          border: Border.all(color: const Color(0xFFEAEAEA)),
         ),
         child: const Center(
           child: Text(
@@ -973,13 +1020,7 @@ class _HomeScreenState extends State<HomeScreen> {
           decoration: BoxDecoration(
             color: AppColors.white,
             borderRadius: BorderRadius.circular(AppRadius.card),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.04),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
+            border: Border.all(color: const Color(0xFFEAEAEA)),
           ),
           child: Material(
             color: Colors.transparent,
@@ -1059,28 +1100,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         );
       }).toList(),
-    );
-  }
-}
-
-class _QuickActionGlyph extends StatelessWidget {
-  const _QuickActionGlyph({required this.action});
-
-  final _QuickAction action;
-
-  @override
-  Widget build(BuildContext context) {
-    final svg = action.svg;
-    if (svg == null) {
-      return Icon(action.icon, color: AppColors.accent, size: 28);
-    }
-    // The pack is duotone (#1C1F21 strokes + 30% fills); srcIn keeps each
-    // layer's alpha while recolouring it to the brand accent.
-    return SvgPicture.asset(
-      'assets/Icons/app/$svg.svg',
-      width: 30,
-      height: 30,
-      colorFilter: ColorFilter.mode(AppColors.accent, BlendMode.srcIn),
     );
   }
 }

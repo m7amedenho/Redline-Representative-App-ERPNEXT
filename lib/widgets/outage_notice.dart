@@ -1,10 +1,12 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 
 import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
+import 'drawing_loop.dart';
 
 /// Tells the user, over whatever screen is open, that what they have just
 /// recorded is kept on the phone and waits for the server.
@@ -160,12 +162,7 @@ class _Card extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ExcludeSemantics(
-                  child: SizedBox(
-                    height: 150,
-                    child: CustomPaint(painter: OutagePainter()),
-                  ),
-                ),
+                const DrawingLoop(height: 150, painter: OutagePainter.new),
                 const SizedBox(height: 16),
                 Text(
                   noNetwork
@@ -197,10 +194,6 @@ class _Card extends StatelessWidget {
                 ),
                 const SizedBox(height: 18),
                 ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.black,
-                    foregroundColor: AppColors.white,
-                  ),
                   onPressed: OutageNotice.hide,
                   child: const Text('حسنًا'),
                 ),
@@ -221,9 +214,15 @@ class _Card extends StatelessWidget {
   );
 }
 
-/// A phone holding the record, a broken line, and a server that is off.
+/// A phone holding the record, a broken line, and a server that is off. Drawn
+/// from the server to the phone as [t] goes from 0 to 1.
 @visibleForTesting
 class OutagePainter extends CustomPainter {
+  const OutagePainter(this.t, [this.beat = 0]);
+
+  final double t;
+  final double beat;
+
   @override
   void paint(Canvas canvas, Size size) {
     const width = 280.0, height = 150.0;
@@ -235,7 +234,10 @@ class OutagePainter extends CustomPainter {
     canvas.scale(scale);
 
     final accent = AppColors.accent;
-    Paint fill(Color color) => Paint()..color = color;
+    double part(double from, double to) =>
+        ((t - from) / (to - from)).clamp(0.0, 1.0);
+    Paint fill(Color color, [double shown = 1]) =>
+        Paint()..color = color.withValues(alpha: shown);
     Paint line(Color color, [double width = 3]) => Paint()
       ..color = color
       ..style = PaintingStyle.stroke
@@ -243,6 +245,25 @@ class OutagePainter extends CustomPainter {
       ..strokeWidth = width;
     RRect box(double x, double y, double w, double h, double r) =>
         RRect.fromRectAndRadius(Rect.fromLTWH(x, y, w, h), Radius.circular(r));
+    void outline(RRect shape, Paint paint, double shown) {
+      if (shown == 0) return;
+      for (final metric in (Path()..addRRect(shape)).computeMetrics()) {
+        canvas.drawPath(metric.extractPath(0, metric.length * shown), paint);
+      }
+    }
+
+    void stroke(Offset a, Offset b, Paint paint, double shown) {
+      if (shown > 0) canvas.drawLine(a, Offset.lerp(a, b, shown)!, paint);
+    }
+
+    void mark(Offset at, double size, VoidCallback paint) {
+      if (size == 0) return;
+      canvas.save();
+      canvas.translate(at.dx, at.dy);
+      canvas.scale(size);
+      paint();
+      canvas.restore();
+    }
 
     canvas.drawOval(
       const Rect.fromLTWH(10, 126, 260, 16),
@@ -252,61 +273,93 @@ class OutagePainter extends CustomPainter {
     // The server, its lights out.
     for (var i = 0; i < 3; i++) {
       final y = 26.0 + i * 36;
-      canvas.drawRRect(box(22, y, 84, 30, 7), fill(const Color(0xFFE3E5E8)));
-      canvas.drawRRect(box(22, y, 84, 30, 7), line(const Color(0xFF9AA0A6), 2));
-      canvas.drawCircle(Offset(36, y + 15), 4, fill(const Color(0xFFB4B9BF)));
-      canvas.drawLine(
+      final shown = part(0.1 * i, 0.35 + 0.1 * i);
+      final shape = box(22, y, 84, 30, 7);
+      canvas.drawRRect(shape, fill(const Color(0xFFE3E5E8), shown));
+      outline(shape, line(const Color(0xFF9AA0A6), 2), shown);
+      canvas.drawCircle(
+        Offset(36, y + 15),
+        4 * shown,
+        fill(const Color(0xFFB4B9BF)),
+      );
+      stroke(
         Offset(58, y + 15),
         Offset(94, y + 15),
         line(const Color(0xFFB4B9BF)),
+        shown,
       );
     }
-    canvas.drawCircle(const Offset(104, 28), 15, fill(AppColors.white));
-    canvas.drawCircle(const Offset(104, 28), 12.5, fill(accent));
-    canvas.drawLine(
-      const Offset(99.5, 23.5),
-      const Offset(108.5, 32.5),
-      line(AppColors.white),
-    );
-    canvas.drawLine(
-      const Offset(108.5, 23.5),
-      const Offset(99.5, 32.5),
-      line(AppColors.white),
-    );
 
-    // The line between them, broken in the middle.
-    for (final x in [116.0, 128.0, 164.0, 176.0]) {
-      canvas.drawLine(
+    // The line between them: what is sent stops at the break.
+    for (final (i, x) in [116.0, 128.0, 164.0, 176.0].indexed) {
+      final lit = ((beat * 5) % 1 * 4).floor() == 3 - i;
+      stroke(
         Offset(x, 78),
         Offset(x + 6, 78),
-        line(AppColors.midGray),
+        line(lit && i > 1 ? AppColors.success : AppColors.midGray),
+        part(0.4 + 0.05 * i, 0.5 + 0.05 * i),
       );
     }
-    canvas.drawLine(const Offset(144, 68), const Offset(150, 77), line(accent));
-    canvas.drawLine(const Offset(150, 77), const Offset(145, 80), line(accent));
-    canvas.drawLine(const Offset(145, 80), const Offset(152, 90), line(accent));
+    final spark = line(accent, 3 * pulse(beat * 2));
+    stroke(
+      const Offset(144, 68),
+      const Offset(150, 77),
+      spark,
+      part(0.55, 0.6),
+    );
+    stroke(
+      const Offset(150, 77),
+      const Offset(145, 80),
+      spark,
+      part(0.6, 0.65),
+    );
+    stroke(
+      const Offset(145, 80),
+      const Offset(152, 90),
+      spark,
+      part(0.65, 0.7),
+    );
 
     // The phone, with the record kept on it.
-    canvas.drawRRect(box(194, 16, 62, 116, 11), fill(AppColors.black));
-    canvas.drawRRect(box(199, 24, 52, 98, 6), fill(AppColors.white));
-    canvas.drawRRect(box(206, 34, 38, 44, 5), fill(AppColors.lightGray));
-    for (final (y, end) in [(44.0, 238.0), (54.0, 238.0), (64.0, 226.0)]) {
-      canvas.drawLine(Offset(212, y), Offset(end, y), line(AppColors.midGray));
+    final phone = part(0.3, 0.7);
+    canvas.drawRRect(box(199, 24, 52, 98, 6), fill(AppColors.white, phone));
+    canvas.drawRRect(box(206, 34, 38, 44, 5), fill(AppColors.lightGray, phone));
+    outline(box(196.5, 20, 57, 108, 9), line(AppColors.black, 6), phone);
+    for (final (i, (y, end)) in [
+      (44.0, 238.0),
+      (54.0, 238.0),
+      (64.0, 226.0),
+    ].indexed) {
+      stroke(
+        Offset(212, y),
+        Offset(end, y),
+        line(AppColors.midGray),
+        part(0.5 + 0.08 * i, 0.65 + 0.08 * i),
+      );
     }
-    // Waiting its turn.
-    canvas.drawCircle(const Offset(225, 100), 13, fill(AppColors.success));
-    canvas.drawLine(
-      const Offset(225, 100),
-      const Offset(225, 92.5),
-      line(AppColors.white, 2.5),
-    );
-    canvas.drawLine(
-      const Offset(225, 100),
-      const Offset(230.5, 103),
-      line(AppColors.white, 2.5),
-    );
+
+    // Waiting its turn: the clock goes round.
+    mark(const Offset(225, 100), part(0.7, 0.9), () {
+      canvas.drawCircle(Offset.zero, 13, fill(AppColors.success));
+      final white = line(AppColors.white, 2.5);
+      for (final (length, turns, from) in [(7.5, 4, 0.0), (6.0, 1, 0.33)]) {
+        final angle = (from + beat * turns) * 2 * math.pi;
+        canvas.drawLine(
+          Offset.zero,
+          Offset(math.sin(angle), -math.cos(angle)) * length,
+          white,
+        );
+      }
+    });
+    mark(const Offset(104, 28), part(0.75, 1) * pulse(beat), () {
+      canvas.drawCircle(Offset.zero, 15, fill(AppColors.white));
+      canvas.drawCircle(Offset.zero, 12.5, fill(accent));
+      final white = line(AppColors.white);
+      canvas.drawLine(const Offset(-4.5, -4.5), const Offset(4.5, 4.5), white);
+      canvas.drawLine(const Offset(4.5, -4.5), const Offset(-4.5, 4.5), white);
+    });
   }
 
   @override
-  bool shouldRepaint(OutagePainter oldDelegate) => false;
+  bool shouldRepaint(OutagePainter old) => old.t != t || old.beat != beat;
 }

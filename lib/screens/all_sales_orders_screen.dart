@@ -369,7 +369,7 @@ class _AllSalesOrdersScreenState extends State<AllSalesOrdersScreen>
       onSelected: (_) => onTap(),
       selectedColor: AppColors.accent,
       labelStyle: TextStyle(
-        color: selected ? AppColors.white : AppColors.black,
+        color: selected ? AppColors.on(AppColors.accent) : AppColors.black,
         fontWeight: FontWeight.w700,
         fontSize: 12,
       ),

@@ -148,7 +148,7 @@ class _StockBalanceScreenState extends State<StockBalanceScreen> {
                                       if (snapshot.hasError) {
                                         return const ListTile(
                                           title: Text(
-                                            'تعذر تحميل تفاصيل الدفعات والسيريال',
+                                            'تعذر تحميل تفاصيل الدفعات والأرقام التسلسلية',
                                           ),
                                         );
                                       }

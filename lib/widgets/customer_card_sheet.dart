@@ -208,7 +208,7 @@ class _CustomerCardState extends State<_CustomerCard> {
             runSpacing: 4,
             children: [
               if (widget.onLogVisit != null)
-                FilledButton.icon(
+                OutlinedButton.icon(
                   onPressed: () => _go((_) => widget.onLogVisit!()),
                   icon: const Icon(Icons.add_location_alt_rounded, size: 18),
                   label: const Text('تسجيل زيارة'),

@@ -2,14 +2,13 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
-import '../services/cache_service.dart';
-import '../utils/arabic_search.dart';
 import '../services/auth_service.dart';
 import '../services/erp_service.dart';
 import '../services/print_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../widgets/loading_indicator.dart';
+import '../widgets/item_picker.dart';
 import '../widgets/search_picker.dart';
 
 class _MovementRow {
@@ -405,35 +404,16 @@ class _StockMovementScreenState extends State<StockMovementScreen>
   }
 
   Future<void> _pickItem() async {
-    final result = await showSearchPicker(
-      context: context,
-      title: 'اختر صنف',
-      search: (query) async {
-        final list = await CacheService.getSearchListCached(
-          cacheDoctype: 'Item_master',
-          query: query,
-          fetch: () => ErpService.getList(
-            'Item',
-            filters: query.isEmpty
-                ? null
-                : [
-                    ['item_name', 'like', arabicLike(query)],
-                  ],
-            fields: const ['name', 'item_name'],
-            limit: 100,
-          ),
-        );
-        return list
-            .map(
-              (i) => PickedRecord(
-                name: i['name'] as String,
-                label: (i['item_name'] as String?) ?? i['name'] as String,
-              ),
-            )
-            .toList();
-      },
+    final picked = await showItemPicker(
+      context,
+      title: 'اختيار الصنف',
+      single: true,
     );
-    if (result == null) return;
+    if (picked.isEmpty || !mounted) return;
+    final result = PickedRecord(
+      name: picked.single.code,
+      label: picked.single.name,
+    );
     setState(() => _selectedItem = result);
     await _loadItemMovements();
   }
@@ -620,11 +600,8 @@ class _StockMovementScreenState extends State<StockMovementScreen>
       backgroundColor: AppColors.lightGray,
       appBar: AppBar(
         title: const Text('حركة المخزون'),
-        bottom: TabBar(
+        bottom: AppTabs(
           controller: _tabController,
-          labelColor: AppColors.accent,
-          unselectedLabelColor: AppColors.midGray,
-          indicatorColor: AppColors.accent,
           tabs: const [
             Tab(text: 'حركة المخزن'),
             Tab(text: 'حركة صنف'),
@@ -735,7 +712,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
                       ),
                     ),
                     const Icon(
-                      Icons.chevron_left_rounded,
+                      Icons.chevron_right_rounded,
                       color: AppColors.midGray,
                     ),
                   ],
@@ -892,7 +869,7 @@ class _StockMovementScreenState extends State<StockMovementScreen>
                       ),
                     if (row.serialNos.isNotEmpty)
                       Text(
-                        'السيريال: ${row.serialNos}',
+                        'الرقم التسلسلي: ${row.serialNos}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

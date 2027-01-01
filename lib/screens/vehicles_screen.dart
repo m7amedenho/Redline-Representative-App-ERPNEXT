@@ -94,7 +94,7 @@ class _VehicleState extends State<_Vehicle> {
                 "${v['make'] ?? ''} • ${v['model'] ?? ''}\nالعداد ${v['last_odometer'] ?? '-'} كم • الوقود ${v['fuel_type'] ?? '-'}",
               ),
             ),
-            FilledButton.icon(
+            OutlinedButton.icon(
               onPressed: () async {
                 await Navigator.push(
                   context,

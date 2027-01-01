@@ -1,0 +1,90 @@
+{
+ "actions": [],
+ "creation": "2027-01-01 21:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "visit_datetime",
+  "visit_type",
+  "notes",
+  "receipt_number",
+  "reference_doctype",
+  "reference_name",
+  "location",
+  "request_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "visit_datetime",
+   "fieldtype": "Datetime",
+   "label": "\u0627\u0644\u0648\u0642\u062a",
+   "in_list_view": 1,
+   "reqd": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "visit_type",
+   "fieldtype": "Data",
+   "label": "\u0646\u0648\u0639 \u0627\u0644\u0632\u064a\u0627\u0631\u0629",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "\u0645\u0644\u0627\u062d\u0638\u0627\u062a",
+   "in_list_view": 1,
+   "columns": 3
+  },
+  {
+   "fieldname": "receipt_number",
+   "fieldtype": "Data",
+   "label": "\u0631\u0642\u0645 \u0627\u0644\u0625\u064a\u0635\u0627\u0644",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "reference_doctype",
+   "fieldtype": "Select",
+   "label": "\u0646\u0648\u0639 \u0627\u0644\u0645\u0633\u062a\u0646\u062f \u0627\u0644\u0645\u0631\u062a\u0628\u0637",
+   "options": "\nSales Order\nSales Invoice\nPayment Entry"
+  },
+  {
+   "fieldname": "reference_name",
+   "fieldtype": "Dynamic Link",
+   "label": "\u0627\u0644\u0645\u0633\u062a\u0646\u062f \u0627\u0644\u0645\u0631\u062a\u0628\u0637",
+   "options": "reference_doctype",
+   "in_list_view": 1,
+   "columns": 2,
+   "search_index": 1
+  },
+  {
+   "fieldname": "location",
+   "fieldtype": "Geolocation",
+   "label": "\u0627\u0644\u0645\u0648\u0642\u0639"
+  },
+  {
+   "fieldname": "request_key",
+   "fieldtype": "Data",
+   "label": "\u0645\u0641\u062a\u0627\u062d \u0627\u0644\u0637\u0644\u0628",
+   "hidden": 1,
+   "no_copy": 1,
+   "print_hide": 1,
+   "search_index": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2027-01-01 21:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Red App",
+ "name": "Customer Visit Stop",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

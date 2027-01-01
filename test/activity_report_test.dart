@@ -185,7 +185,7 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byType(VisitMap), findsOneWidget);
     expect(find.textContaining('قادم من: عميل 1'), findsOneWidget);
-    await tester.tap(find.text('المناديب'));
+    await tester.tap(find.text('المندوبون'));
     await tester.pump();
     await tester.tap(find.text('مندوب B').last);
     expect(picked, 'B');
@@ -233,7 +233,7 @@ void main() {
       ),
     );
     expect(find.text('مندوب A (2 عميل)'), findsOneWidget);
-    await tester.tap(find.text('متأخرين'));
+    await tester.tap(find.text('متأخرون'));
     await tester.pump();
     expect(find.text('محل 2'), findsOneWidget);
     expect(find.text('محل 1'), findsNothing);

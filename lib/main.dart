@@ -51,6 +51,7 @@ import 'utils/attachment_draft.dart';
 import 'utils/companies.dart';
 import 'utils/form_draft.dart';
 import 'widgets/outage_notice.dart';
+import 'widgets/update_gate.dart';
 import 'widgets/search_picker.dart';
 
 Future<void> main() async {
@@ -261,6 +262,22 @@ final _router = GoRouter(
   ],
 );
 
+/// Whether what is being written would be lost by leaving the screen now.
+bool _fillingForm() =>
+    _router.routerDelegate.currentConfiguration.isNotEmpty &&
+    const {
+      '/sales-order',
+      '/sales-invoice',
+      '/payment-entry',
+      '/material-request',
+      '/expenses',
+      '/issues',
+      '/customers',
+      '/customer-visits',
+      '/customer-registration',
+      '/orders/edit',
+    }.contains(_router.state.uri.path);
+
 class RedErpApp extends StatefulWidget {
   const RedErpApp({super.key});
 
@@ -345,9 +362,13 @@ class _RedErpAppState extends State<RedErpApp> {
       builder: (context, child) {
         return Directionality(
           textDirection: TextDirection.rtl,
-          child: OutageNotice(
-            onQueue: () => _router.push('/sync-queue'),
-            child: child ?? const SizedBox.shrink(),
+          child: UpdateGate(
+            routes: _router.routerDelegate,
+            filling: _fillingForm,
+            child: OutageNotice(
+              onQueue: () => _router.push('/sync-queue'),
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         );
       },

@@ -3,10 +3,14 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:red_erp/local_db/app_database.dart';
 import 'package:red_erp/screens/payment_entry_screen.dart';
 import 'package:red_erp/services/auth_service.dart';
+import 'package:red_erp/services/cache_service.dart';
 import 'package:red_erp/services/erp_service.dart';
 import 'package:red_erp/services/secure_store.dart';
 import 'package:red_erp/services/site_settings.dart';
@@ -143,6 +147,7 @@ void main() {
   group('with a server', () {
     late Directory root;
     final asked = <RequestOptions>[];
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     setUp(() {
       asked.clear();
       AuthService.debugOverrideStore(_Store());
@@ -153,6 +158,10 @@ void main() {
         '${site.path}/features.json',
       ).writeAsStringSync('{"field_operations": true}');
       SiteSettings.debugRoot = root;
+      // The saved lists go to a database of no account here.
+      CacheService.useTestDatabase(
+        AppDatabase.forTesting(NativeDatabase.memory()),
+      );
       SiteSettings.instance.debugReset();
     });
     tearDown(() {
@@ -210,6 +219,100 @@ void main() {
       expect(asked[2].uri.queryParameters, isNot(contains('newest_first')));
     });
 
+    testWidgets('money for an invoice not approved yet is kept for it', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      serve(
+        (o) => o.uri.path.endsWith('collection_draft')
+            ? {'company': 'c', 'paid_from': 'a'}
+            : o.uri.path.endsWith('invoice_settlement.waiting')
+            ? [
+                {
+                  'name': 'INV-W',
+                  'grand_total': 500,
+                  'left': 300,
+                  'workflow_state': 'في انتظار الحسابات',
+                },
+              ]
+            : [
+                {
+                  'voucher_type': 'Journal Entry',
+                  'voucher_no': 'JV-1',
+                  'due_date': '2020-01-01',
+                  'outstanding_amount': 100,
+                },
+              ],
+      );
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Directionality(
+              textDirection: TextDirection.rtl,
+              child: PaymentEntryScreen(
+                presetCustomer: PickedRecord(name: 'x', label: 'عميل'),
+                presetInvoice: 'INV-W',
+              ),
+            ),
+          ),
+        );
+        for (var i = 0; i < 40 && find.text('INV-W').evaluate().isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await tester.pump();
+        }
+      });
+      await tester.pump(const Duration(seconds: 1));
+      List<bool?> ticks() => tester
+          .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+          .map((t) => t.value)
+          .toList();
+      // Advance, the waiting invoice, the old debt.
+      expect(ticks(), [false, true, false]);
+      expect(find.text('محجوز للفاتورة المنتظرة'), findsOneWidget);
+      expect(find.text('300.00'), findsNWidgets(2));
+      await tester.enterText(find.byType(TextFormField).first, '350');
+      await tester.pump();
+      expect(find.text('50.00'), findsOneWidget);
+      expect(find.text('دفعة مقدمة لحساب العميل'), findsOneWidget);
+
+      await tester.tap(find.text('JV-1'));
+      await tester.pump();
+      expect(ticks(), [false, false, true]);
+      await tester.tap(find.text('INV-W'));
+      await tester.pump();
+      await tester.tap(find.text('INV-W'));
+      await tester.pump();
+      expect(ticks(), [false, false, true]);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('the chosen invoice is named on the receipt, queued or not', () {
+      final payload = <String, dynamic>{
+        'custom_mobile_receipt_key': 'k',
+        'references': [1],
+      };
+      fillReceipt(
+        payload,
+        documents: const [],
+        shares: const {},
+        advance: false,
+        forInvoice: 'INV-W',
+      );
+      final queued = receiptToQueue(payload, allTicked: false);
+      expect(queued['custom_for_invoice'], 'INV-W');
+      expect(queued['custom_keep_as_advance'], 1);
+      expect(queued, isNot(contains('references')));
+      fillReceipt(
+        payload,
+        documents: const [],
+        shares: const {},
+        advance: true,
+      );
+      expect(payload, isNot(contains('custom_for_invoice')));
+    });
+
     testWidgets('all ticked at first; unticking and the advance re-spread', (
       tester,
     ) async {
@@ -245,12 +348,20 @@ void main() {
             ),
           ),
         );
-        for (var i = 0; i < 40 && find.text('JV-1').evaluate().isEmpty; i++) {
+        for (
+          var i = 0;
+          i < 40 && find.text('تغيير طريقة التوزيع').evaluate().isEmpty;
+          i++
+        ) {
           await Future<void>.delayed(const Duration(milliseconds: 50));
           await tester.pump();
         }
       });
       await tester.pump(const Duration(seconds: 1));
+      // Spread by itself; the documents are there for whoever asks.
+      expect(find.text('JV-1'), findsNothing);
+      await tester.tap(find.text('تغيير طريقة التوزيع'));
+      await tester.pump();
       List<bool?> ticks() => tester
           .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
           .map((t) => t.value)
@@ -267,7 +378,7 @@ void main() {
       await tester.pump();
       expect(ticks(), [false, false, true]);
       expect(find.textContaining('المخصوم: 80.00'), findsOneWidget);
-      expect(find.text('غير موزع'), findsOneWidget);
+      expect(find.text('يُخصم من أقدم المستحقات الأخرى'), findsOneWidget);
       expect(find.text('40.00'), findsOneWidget);
 
       await tester.tap(find.text('دفعة مقدمة'));

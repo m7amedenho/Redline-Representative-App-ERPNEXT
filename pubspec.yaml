@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 2.3.2+36
+version: 2.4.0+37
 
 environment:
   sdk: ^3.12.2
@@ -44,6 +44,7 @@ dependencies:
   local_auth: ^3.0.2
   go_router: ^17.5.0
   flutter_svg: ^2.3.0
+  path_parsing: ^1.1.0
   crypto: ^3.0.7
   dio: ^5.11.0
   geolocator: ^13.0.2
@@ -99,7 +100,6 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/Icons/app/
     # REDLINE's own mark, shown until the site sends its company's logo.
     - assets/Icons/web/icon-512.png
     - assets/Falling Parcel.svg

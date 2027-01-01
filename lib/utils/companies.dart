@@ -67,6 +67,19 @@ class Companies extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// The company work is done in, as the phone knows it: also that of a user
+  /// with only one.
+  static Future<String?> saved() async {
+    final current = instance.current;
+    if (current != null) return current;
+    final list = (await CacheService.read(
+      'Companies',
+      await instance._scope(),
+    ))?.rows.firstOrNull;
+    final names = (list?['companies'] as List?) ?? const [];
+    return names.length == 1 ? names.single as String? : null;
+  }
+
   /// Asks the server for the user's companies. Never throws: offline, or on a
   /// site without this, the saved copy stays.
   Future<void> refresh() async {

@@ -95,7 +95,7 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
         backgroundColor: AppColors.lightGray,
         appBar: AppBar(
           title: const Text('الأوامر'),
-          bottom: const TabBar(
+          bottom: const AppTabs(
             tabs: [
               Tab(text: 'المُرسَلة'),
               Tab(text: 'الواردة'),
@@ -104,7 +104,7 @@ class _StaffOrdersScreenState extends State<StaffOrdersScreen> {
         ),
         floatingActionButton: FloatingActionButton.extended(
           backgroundColor: AppColors.accent,
-          foregroundColor: AppColors.white,
+          foregroundColor: AppColors.on(AppColors.accent),
           onPressed: () => context.push('/orders/edit'),
           icon: const Icon(Icons.add_rounded),
           label: const Text('أمر جديد'),

@@ -3,8 +3,10 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/refusal_card.dart';
 import '../widgets/leave_guard.dart';
 import '../widgets/attachment_field.dart';
+import '../widgets/form_parts.dart';
 import '../utils/attachment_draft.dart';
 import '../utils/arabic_search.dart';
 import '../local_db/app_database.dart';
@@ -462,7 +464,10 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       );
       return true;
     } catch (e) {
-      if (mounted) setState(() => _error = handleErpError(context, e));
+      if (mounted) {
+        setState(() => _error = handleErpError(context, e));
+        showServerRefusal(context, e);
+      }
       return false;
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -528,10 +533,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
           title: const Text('تسجيل مصروف'),
           leading: _step == _Step.chooseType
               ? null
-              : IconButton(
-                  icon: const Icon(Icons.arrow_back_rounded),
-                  onPressed: _handleBack,
-                ),
+              : BackButton(onPressed: _handleBack),
         ),
         body: SafeArea(child: _buildStepBody()),
       ),
@@ -564,7 +566,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
               Expanded(
                 child: _choiceCard(
                   icon: Icons.restaurant_rounded,
-                  label: 'شخصي',
+                  label: 'مصروف شخصي',
                   onTap: () => setState(() {
                     _type = 'personal';
                     _step = _Step.form;
@@ -575,7 +577,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
               Expanded(
                 child: _choiceCard(
                   icon: Icons.directions_car_rounded,
-                  label: 'سيارة',
+                  label: 'مصروف سيارة',
                   onTap: () {
                     setState(() {
                       _type = 'vehicle';
@@ -600,41 +602,32 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         children: [
           _label('نوع مصروف السيارة'),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: _choiceCard(
-                  icon: Icons.local_gas_station_rounded,
-                  label: 'وقود',
-                  onTap: () => _enterVehicleSubtype('fuel'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _choiceCard(
-                  icon: Icons.opacity_rounded,
-                  label: 'زيت',
-                  onTap: () => _enterVehicleSubtype('oil'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _choiceCard(
-                  icon: Icons.build_rounded,
-                  label: 'صيانة',
-                  onTap: () => _enterVehicleSubtype('maintenance'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _choiceCard(
-                  icon: Icons.more_horiz_rounded,
-                  label: 'أخرى',
-                  onTap: () => _enterVehicleSubtype('other'),
-                ),
-              ),
+          for (final pair in const [
+            [
+              ('fuel', 'وقود', Icons.local_gas_station_rounded),
+              ('oil', 'زيت', Icons.opacity_rounded),
             ],
-          ),
+            [
+              ('maintenance', 'صيانة', Icons.build_rounded),
+              ('other', 'أخرى', Icons.more_horiz_rounded),
+            ],
+          ]) ...[
+            Row(
+              children: [
+                for (final (index, (kind, label, icon)) in pair.indexed) ...[
+                  if (index > 0) const SizedBox(width: 12),
+                  Expanded(
+                    child: _choiceCard(
+                      icon: icon,
+                      label: label,
+                      onTap: () => _enterVehicleSubtype(kind),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
         ],
       ),
     );
@@ -658,14 +651,14 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: AppColors.accent, size: 32),
+              Icon(icon, color: AppColors.accentInk, size: 40),
               const SizedBox(height: 10),
               Text(
                 label,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontWeight: FontWeight.w800,
-                  fontSize: 14,
+                  fontSize: 15,
                 ),
               ),
             ],
@@ -687,12 +680,13 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 label: _vehicle?.label,
                 hint: 'اختر السيارة',
                 onTap: _pickVehicle,
+                leadingIcon: Icons.directions_car_rounded,
               ),
               if (_vehicle != null) ...[
                 const SizedBox(height: 4),
                 Text(
                   _loadingLastOdometer
-                      ? 'جاري تحميل آخر قراءة...'
+                      ? 'جارٍ تحميل آخر قراءة...'
                       : (_lastOdometer != null
                             ? 'آخر قراءة مسجلة: ${_lastOdometer!.toStringAsFixed(0)}'
                             : 'القراءة السابقة غير متاحة'),
@@ -707,7 +701,10 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
               TextFormField(
                 controller: _odometerController,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(hintText: 'كم'),
+                decoration: const InputDecoration(
+                  hintText: 'القراءة الحالية',
+                  suffixText: 'كم',
+                ),
                 onChanged: (_) => setState(() {}),
               ),
               if (_vehicleSubtype == 'fuel') ...[
@@ -718,7 +715,10 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: const InputDecoration(hintText: '0.00'),
+                  decoration: const InputDecoration(
+                    hintText: '0.00',
+                    suffixText: 'لتر',
+                  ),
                   onChanged: (_) => setState(() {}),
                 ),
               ],
@@ -740,41 +740,54 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
-                decoration: const InputDecoration(hintText: '0.00'),
+                decoration: const InputDecoration(
+                  hintText: '0.00',
+                  suffixText: 'ج.م',
+                ),
                 onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: 16),
               _label('الخزنة'),
               _pickerField(
                 label: _treasury?.treasuryName,
-                hint: 'اختر الخزنة التي دفعت منها',
+                hint: 'اختر الخزنة التي دُفع منها',
                 onTap: _pickTreasury,
+                leadingIcon: Icons.account_balance_wallet_rounded,
               ),
               const SizedBox(height: 16),
-              _label('ملاحظات '),
+              _label('ملاحظات (اختياري)'),
               TextFormField(
                 controller: _notesController,
                 maxLines: 3,
-                decoration: const InputDecoration(hintText: 'تفاصيل إضافية...'),
+                decoration: const InputDecoration(
+                  hintText: 'اكتب تفاصيل المصروف',
+                ),
               ),
               AttachmentField(draft: _attachments),
               if (_error != null) ...[const SizedBox(height: 12), _errorRow()],
             ],
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: Opacity(
-            opacity: _canSubmitVehicleLog ? 1 : 0.4,
-            child: IgnorePointer(
-              ignoring: !_canSubmitVehicleLog,
-              child: SwipeToConfirmButton(
-                label: 'اسحب لتسجيل المصروف',
-                confirmedLabel: 'تم التسجيل',
-                onConfirmed: _submitVehicleLogPath,
-                wasQueued: () => _lastSubmitWasQueued,
-              ),
-            ),
+        SubmitBar(
+          enabled: _canSubmitVehicleLog,
+          missing: [
+            if (_vehicle == null) 'السيارة',
+            if (!_loadingLastOdometer &&
+                expenseMileage(_odometerController.text, _lastOdometer) == null)
+              'قراءة العداد',
+            if (_vehicleSubtype == 'fuel' &&
+                expenseNumber(_fuelController.text) == null)
+              'كمية الوقود',
+            if (_vehicleSubtype == 'maintenance' && _serviceItem == null)
+              'نوع الصيانة',
+            if (expenseNumber(_amountController.text) == null) 'التكلفة',
+            if (_treasury == null) 'الخزنة',
+          ],
+          child: SwipeToConfirmButton(
+            label: 'اسحب لتسجيل المصروف',
+            confirmedLabel: 'تم التسجيل',
+            onConfirmed: _submitVehicleLogPath,
+            wasQueued: () => _lastSubmitWasQueued,
           ),
         ),
       ],
@@ -810,41 +823,46 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
-                decoration: const InputDecoration(hintText: '0.00'),
+                decoration: const InputDecoration(
+                  hintText: '0.00',
+                  suffixText: 'ج.م',
+                ),
                 onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: 16),
               _label('الخزنة'),
               _pickerField(
                 label: _treasury?.treasuryName,
-                hint: 'اختر الخزنة التي دفعت منها',
+                hint: 'اختر الخزنة التي دُفع منها',
                 onTap: _pickTreasury,
+                leadingIcon: Icons.account_balance_wallet_rounded,
               ),
               const SizedBox(height: 16),
-              _label('ملاحظات '),
+              _label('ملاحظات (اختياري)'),
               TextFormField(
                 controller: _notesController,
                 maxLines: 3,
-                decoration: const InputDecoration(hintText: 'تفاصيل إضافية...'),
+                decoration: const InputDecoration(
+                  hintText: 'اكتب تفاصيل المصروف',
+                ),
               ),
               AttachmentField(draft: _attachments),
               if (_error != null) ...[const SizedBox(height: 12), _errorRow()],
             ],
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: Opacity(
-            opacity: _canSubmitExpenseClaim ? 1 : 0.4,
-            child: IgnorePointer(
-              ignoring: !_canSubmitExpenseClaim,
-              child: SwipeToConfirmButton(
-                label: 'اسحب لتسجيل المصروف',
-                confirmedLabel: 'تم التسجيل',
-                onConfirmed: _submitExpenseClaimPath,
-                wasQueued: () => _lastSubmitWasQueued,
-              ),
-            ),
+        SubmitBar(
+          enabled: _canSubmitExpenseClaim,
+          missing: [
+            if (_expenseType == null) 'نوع المصروف',
+            if (expenseNumber(_amountController.text) == null) 'المبلغ',
+            if (_treasury == null) 'الخزنة',
+          ],
+          child: SwipeToConfirmButton(
+            label: 'اسحب لتسجيل المصروف',
+            confirmedLabel: 'تم التسجيل',
+            onConfirmed: _submitExpenseClaimPath,
+            wasQueued: () => _lastSubmitWasQueued,
           ),
         ),
       ],
@@ -857,35 +875,11 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     required VoidCallback onTap,
     IconData? leadingIcon,
   }) {
-    return Material(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(AppRadius.field),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadius.field),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          child: Row(
-            children: [
-              if (leadingIcon != null) ...[
-                Icon(leadingIcon, color: AppColors.accent, size: 18),
-                const SizedBox(width: 10),
-              ],
-              Expanded(
-                child: Text(
-                  label ?? hint,
-                  style: TextStyle(
-                    color: label == null ? AppColors.midGray : AppColors.black,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13.5,
-                  ),
-                ),
-              ),
-              const Icon(Icons.chevron_left_rounded, color: AppColors.midGray),
-            ],
-          ),
-        ),
-      ),
+    return PickerField(
+      icon: leadingIcon ?? Icons.list_rounded,
+      hint: hint,
+      value: label,
+      onTap: onTap,
     );
   }
 

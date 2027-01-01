@@ -71,6 +71,10 @@ void main() {
   testWidgets('the card says what is missing and offers another treasury', (
     tester,
   ) async {
+    // The drawing never rests, so nothing would settle.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     bool? another;
     await tester.pumpWidget(
       MaterialApp(

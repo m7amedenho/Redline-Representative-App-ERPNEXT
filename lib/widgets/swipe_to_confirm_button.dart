@@ -25,7 +25,7 @@ class SwipeToConfirmButton extends StatefulWidget {
     required this.label,
     required this.onConfirmed,
     this.confirmedLabel = 'تم التأكيد',
-    this.failedLabel = 'حدث خطأ، حاول مرة أخرى',
+    this.failedLabel = 'لم تكتمل العملية، يُرجى المحاولة مرة أخرى',
     this.queuedLabel = 'محفوظ محليًا - سيُرسل عند توفر الاتصال',
     this.wasQueued,
     this.height = 64,
@@ -141,6 +141,37 @@ class _SwipeToConfirmButtonState extends State<SwipeToConfirmButton>
     }
   }
 
+  /// A tap does not save: it asks, for whoever does not know the swipe.
+  Future<void> _onTap() async {
+    if (_locked) return;
+    final label = widget.label.replaceFirst(RegExp('^اسحب ل'), '');
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(label),
+        content: const Text('يُرجى التأكد من صحة البيانات قبل المتابعة.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('مراجعة البيانات'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('تأكيد'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted || _locked) return;
+    _snapController.stop();
+    setState(() {
+      _progress = 1;
+      _confirming = true;
+    });
+    HapticFeedback.mediumImpact();
+    await _runConfirm();
+  }
+
   Future<void> _runConfirm() async {
     bool success;
     try {
@@ -206,15 +237,21 @@ class _SwipeToConfirmButtonState extends State<SwipeToConfirmButton>
         final semanticsLabel = _failed
             ? widget.failedLabel
             : (_confirmed
-                  ? (_confirmedWasQueued ? widget.queuedLabel : widget.confirmedLabel)
+                  ? (_confirmedWasQueued
+                        ? widget.queuedLabel
+                        : widget.confirmedLabel)
                   : widget.label);
 
         return Semantics(
           label: semanticsLabel,
-          hint: 'مقبض قابل للسحب من اليمين لليسار للتأكيد',
+          hint: 'اسحب من اليمين إلى اليسار أو اضغط للتأكيد',
           button: true,
           enabled: !_locked,
-          child: _buildTrack(handleOffset, textOpacity, maxTravel),
+          onTap: _locked ? null : _onTap,
+          child: GestureDetector(
+            onTap: _onTap,
+            child: _buildTrack(handleOffset, textOpacity, maxTravel),
+          ),
         );
       },
     );
@@ -225,7 +262,7 @@ class _SwipeToConfirmButtonState extends State<SwipeToConfirmButton>
     if (_confirmed) {
       return _confirmedWasQueued ? AppColors.midGray : AppColors.success;
     }
-    return AppColors.black;
+    return AppColors.deep;
   }
 
   Widget _buildTrack(
@@ -247,12 +284,20 @@ class _SwipeToConfirmButtonState extends State<SwipeToConfirmButton>
           AnimatedOpacity(
             duration: const Duration(milliseconds: 150),
             opacity: showIdleLabel ? textOpacity : 0,
-            child: Text(
-              widget.label,
-              style: const TextStyle(
-                color: AppColors.white,
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
+            // In the middle of the button: the handle is on one side, the
+            // arrows on the other, and as much is kept free on both.
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 72),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  widget.label,
+                  style: const TextStyle(
+                    color: AppColors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ),
           ),
@@ -324,7 +369,7 @@ class _SwipeToConfirmButtonState extends State<SwipeToConfirmButton>
           ),
           if (!_locked)
             Positioned(
-              right: handleOffset + _handleSize + 10,
+              left: 14,
               child: IgnorePointer(
                 child: Opacity(
                   opacity: (1 - _progress * 2.5).clamp(0.0, 1.0),
@@ -343,7 +388,9 @@ class _SwipeToConfirmButtonState extends State<SwipeToConfirmButton>
                 width: _handleSize,
                 height: _handleSize,
                 decoration: BoxDecoration(
-                  color: (_confirmed || _failed) ? AppColors.white : AppColors.accent,
+                  color: (_confirmed || _failed)
+                      ? AppColors.white
+                      : AppColors.accent,
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
@@ -371,7 +418,9 @@ class _SwipeToConfirmButtonState extends State<SwipeToConfirmButton>
                             ? (_confirmedWasQueued
                                   ? AppColors.midGray
                                   : AppColors.success)
-                            : (_failed ? AppColors.danger : AppColors.white),
+                            : (_failed
+                                  ? AppColors.danger
+                                  : AppColors.on(AppColors.accent)),
                         size: 28,
                       ),
               ),

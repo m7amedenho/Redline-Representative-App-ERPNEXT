@@ -139,7 +139,11 @@ class VisitDetailsView extends StatelessWidget {
     final phones = (more?['phones'] as List? ?? const []).cast<String>();
     final receipts = _rows(more?['receipts']);
     final others = _rows(more?['other_receipts']);
-    final sale = more?['sale'] as Map<String, dynamic>?;
+    // The first one alone, from a server before the visits were joined.
+    final sales = more?['sales'] == null
+        ? [?more?['sale'] as Map<String, dynamic>?]
+        : _rows(more!['sales']);
+    final times = timesOf(doc);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -148,15 +152,15 @@ class VisitDetailsView extends StatelessWidget {
           _line('المندوب', doc['sales_person']),
           _line('نوع الزيارة', doc['visit_type']),
           _line(
-            'الوقت',
+            times.isEmpty ? 'الوقت' : 'أول زيارة',
             '${dayOf(doc['visit_datetime'])}  ${timeOf(doc['visit_datetime'])}',
           ),
           if (more != null)
             _line('ترتيبها في يوم المندوب', 'الزيارة رقم ${more['number']}'),
           _line('قادم من', more?['came_from']),
           _line('خط السير', doc['territory']),
-          _line('رقم الوصل', doc['receipt_number']),
-          _line('ملاحظات', doc['notes']),
+          if (times.isEmpty) _line('رقم الوصل', doc['receipt_number']),
+          if (times.isEmpty) _line('ملاحظات', doc['notes']),
           _line('العنوان', more?['address']),
           for (final phone in phones)
             Align(
@@ -181,6 +185,22 @@ class VisitDetailsView extends StatelessWidget {
               ),
             ),
         ]),
+        if (times.isNotEmpty)
+          _card([
+            _title('زيارات هذا اليوم (${times.length})'),
+            for (final (i, time) in times.indexed) ...[
+              if (i > 0) const Divider(height: 18),
+              Text(
+                '${timeOf(time['visit_datetime'])} · ${time['visit_type']}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 13.5,
+                ),
+              ),
+              _line('رقم الوصل', time['receipt_number']),
+              _line('ملاحظات', time['notes']),
+            ],
+          ]),
         if (onRetry != null)
           _card([
             const Text(
@@ -210,7 +230,7 @@ class VisitDetailsView extends StatelessWidget {
               _title('تحصيلات أخرى من العميل في نفس اليوم'),
               for (final r in others) _document(context, r),
             ]),
-          if (sale != null)
+          for (final sale in sales)
             _card([
               _title(
                 sale['doctype'] == 'Sales Order'

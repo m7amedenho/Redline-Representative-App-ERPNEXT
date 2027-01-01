@@ -335,7 +335,7 @@ class _StaffOrderEditScreenState extends State<StaffOrderEditScreen> {
                 onPressed: _saving ? null : _save,
                 child: Text(
                   _saving
-                      ? 'جاري الحفظ...'
+                      ? 'جارٍ الحفظ...'
                       : editing
                       ? 'حفظ التعديل'
                       : 'إرسال الأمر (${_chosen.length})',

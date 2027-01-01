@@ -9,6 +9,7 @@ import '../screens/treasury_screen.dart'
 import '../utils/activity_report.dart';
 import '../utils/companies.dart';
 import '../utils/staff_orders.dart';
+import '../widgets/item_picker.dart' show carStock;
 
 class PrefetchService {
   static bool _running = false;
@@ -34,6 +35,9 @@ class PrefetchService {
         _warmMasterCaches(),
         _warmDueInvoices(),
         _warmVehicles(),
+        // What an invoice needs from the car when there is no connection.
+        _try(ErpService.keepCarBatches),
+        _try(carStock),
       ]);
       await _try(_warmReports);
       // Needs the customer list warmed above.
@@ -355,7 +359,14 @@ class PrefetchService {
           cacheKey: 'master',
           fetch: () => ErpService.getList(
             'Item',
-            fields: const ['name', 'item_name'],
+            fields: const [
+              'name',
+              'item_name',
+              'item_group',
+              'stock_uom',
+              'has_batch_no',
+              'has_serial_no',
+            ],
             limit: 0,
           ),
         ),

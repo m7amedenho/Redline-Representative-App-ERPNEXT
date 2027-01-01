@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/refusal_card.dart';
 import '../widgets/leave_guard.dart';
 import '../widgets/attachment_field.dart';
+import '../widgets/form_parts.dart';
 import '../utils/attachment_draft.dart';
-import '../utils/arabic_search.dart';
 import '../utils/print_draft.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/cache_service.dart';
@@ -16,7 +17,7 @@ import '../utils/erp_error_handling.dart';
 import '../widgets/loading_indicator.dart';
 import '../widgets/editable_quantity.dart';
 import '../widgets/row_sync_icon.dart';
-import '../widgets/search_picker.dart';
+import '../widgets/item_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
 import 'document_detail_screen.dart';
 
@@ -281,42 +282,26 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
   }
 
   Future<void> _addItem() async {
-    final result = await showSearchPicker(
-      context: context,
-      title: 'اختر صنف',
-      hintText: 'ابحث باسم الصنف...',
-      search: (query) async {
-        final list = await CacheService.getSearchListCached(
-          cacheDoctype: 'Item_master',
-          query: query,
-          fetch: () => ErpService.getList(
-            'Item',
-            filters: query.isEmpty
-                ? null
-                : [
-                    ['item_name', 'like', arabicLike(query)],
-                  ],
-            fields: const ['name', 'item_name'],
-            limit: 100,
-          ),
-        );
-        return list
-            .map(
-              (i) => PickedRecord(
-                name: i['name'] as String,
-                label: (i['item_name'] as String?) ?? i['name'] as String,
-              ),
-            )
-            .toList();
-      },
+    final picked = await showItemPicker(
+      context,
+      stock: carStock,
+      taken: {for (final line in _lines) line.itemCode: line.qty},
+      shortage: false,
     );
-
-    if (result == null) return;
-    setState(
-      () => _lines.add(
-        _RequestLine(itemCode: result.name, itemName: result.label),
-      ),
-    );
+    if (picked.isEmpty || !mounted) return;
+    setState(() {
+      for (final item in picked) {
+        final same = _lines.where((l) => l.itemCode == item.code).firstOrNull;
+        if (same != null) {
+          same.qty += item.quantity;
+        } else {
+          _lines.add(
+            _RequestLine(itemCode: item.code, itemName: item.name)
+              ..qty = item.quantity,
+          );
+        }
+      }
+    });
   }
 
   Future<void> _pickRequiredByDate() async {
@@ -409,6 +394,7 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
       if (!mounted) return false;
       final message = handleErpError(context, e);
       if (message != null) setState(() => _error = message);
+      showServerRefusal(context, e);
       return false;
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -424,13 +410,11 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
         backgroundColor: AppColors.lightGray,
         appBar: AppBar(
           title: const Text('المخزون'),
-          bottom: TabBar(
+          bottom: AppTabs(
             controller: _tabController,
-            labelColor: AppColors.black,
-            indicatorColor: AppColors.accent,
             tabs: const [
               Tab(text: 'طلب مواد'),
-              Tab(text: 'شحنات في طريقي'),
+              Tab(text: 'شحنات واردة'),
               Tab(text: 'شحنات سابقة'),
             ],
           ),
@@ -458,113 +442,40 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              _sectionTitle('مطلوب بتاريخ'),
-              const SizedBox(height: 8),
-              Material(
-                color: AppColors.white,
-                borderRadius: BorderRadius.circular(AppRadius.card),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(AppRadius.card),
-                  onTap: _pickRequiredByDate,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: [
-                        Icon(Icons.event_rounded, color: AppColors.accent),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            _requiredByDate.toIso8601String().split('T').first,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+              FormStep(1, 'الأصناف المطلوبة', done: _lines.isNotEmpty),
+              for (final (index, line) in _lines.indexed)
+                ItemLineCard(
+                  name: line.itemName,
+                  quantity: line.qty,
+                  priced: false,
+                  onQuantity: (qty) => setState(() => line.qty = qty),
+                  onRemove: () => setState(() => _lines.removeAt(index)),
                 ),
+              AddButton(
+                label: _lines.isEmpty ? 'إضافة صنف' : 'إضافة صنف آخر',
+                onPressed: _addItem,
               ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _sectionTitle('الأصناف'),
-                  TextButton.icon(
-                    onPressed: _addItem,
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('إضافة صنف'),
-                  ),
-                ],
+              const SizedBox(height: 24),
+              const FormStep(2, 'تاريخ الاحتياج', done: true),
+              PickerField(
+                icon: Icons.event_rounded,
+                hint: 'اختر التاريخ',
+                value: _requiredByDate.toIso8601String().split('T').first,
+                onTap: _pickRequiredByDate,
               ),
-              const SizedBox(height: 8),
-              if (_lines.isEmpty)
-                _emptyCard('لم تُضف أي أصناف بعد')
-              else
-                ..._lines.asMap().entries.map((entry) {
-                  final index = entry.key;
-                  final line = entry.value;
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.white,
-                      borderRadius: BorderRadius.circular(AppRadius.card),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            line.itemName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.remove_circle_outline_rounded),
-                          color: AppColors.midGray,
-                          onPressed: line.qty > 1
-                              ? () => setState(() => line.qty -= 1)
-                              : null,
-                        ),
-                        EditableQuantity(
-                          value: line.qty,
-                          onChanged: (qty) => setState(() => line.qty = qty),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.add_circle_outline_rounded),
-                          color: AppColors.accent,
-                          onPressed: () => setState(() => line.qty += 1),
-                        ),
-                        IconButton(
-                          icon: const Icon(
-                            Icons.close_rounded,
-                            color: AppColors.midGray,
-                          ),
-                          onPressed: () =>
-                              setState(() => _lines.removeAt(index)),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
               AttachmentField(draft: _attachments),
               if (_error != null) ...[const SizedBox(height: 12), _errorRow()],
             ],
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: Opacity(
-            opacity: canSubmit ? 1 : 0.4,
-            child: IgnorePointer(
-              ignoring: !canSubmit,
-              child: SwipeToConfirmButton(
-                label: 'اسحب لإرسال طلب المواد',
-                confirmedLabel: 'تم إرسال الطلب',
-                onConfirmed: _submitRequest,
-                wasQueued: () => _lastSubmitWasQueued,
-              ),
-            ),
+        SubmitBar(
+          enabled: canSubmit,
+          missing: [if (_lines.isEmpty) 'الأصناف'],
+          child: SwipeToConfirmButton(
+            label: 'اسحب لإرسال طلب المواد',
+            confirmedLabel: 'تم إرسال الطلب',
+            onConfirmed: _submitRequest,
+            wasQueued: () => _lastSubmitWasQueued,
           ),
         ),
       ],
@@ -967,13 +878,6 @@ class _MaterialRequestScreenState extends State<MaterialRequestScreen>
           ),
         ),
       ],
-    );
-  }
-
-  Widget _sectionTitle(String title) {
-    return Text(
-      title,
-      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
     );
   }
 }

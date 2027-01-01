@@ -37,7 +37,7 @@ class ActivityData {
   num total(String key) => reps.fold<num>(0, (sum, r) => sum + (r[key] as num));
 
   int ofType(String type) =>
-      visits.where((v) => v['visit_type'] == type).length;
+      visits.where((v) => visitTypesOf(v['visit_type']).contains(type)).length;
 
   /// Different customers over all reps, so one seen by two reps counts once.
   /// Someone who is not a customer yet is known by name only.
@@ -73,9 +73,24 @@ class ActivityData {
   }();
 
   /// The receipts taken at a visit: the one it points to, else those of the
-  /// same rep, customer and day with the same paper number.
+  /// same rep, customer and day with the same paper number. A visit with more
+  /// than one time has those of each.
   List<Map<String, dynamic>> receiptsOf(Map<String, dynamic> visit) {
     if (isNewCustomer(visit)) return const [];
+    final times = timesOf(visit);
+    if (times.isEmpty) return _receiptsAt(visit);
+    return {
+      for (final time in times)
+        for (final receipt in _receiptsAt({
+          ...time,
+          'customer': visit['customer'],
+          'sales_person': visit['sales_person'],
+        }))
+          receipt['name']: receipt,
+    }.values.toList();
+  }
+
+  List<Map<String, dynamic>> _receiptsAt(Map<String, dynamic> visit) {
     if (visit['reference_doctype'] == 'Payment Entry') {
       final linked = collections
           .where((c) => c['name'] == visit['reference_name'])
@@ -150,8 +165,20 @@ String timeOf(Object? datetime) {
   return text.length >= 16 ? text.substring(11, 16) : '';
 }
 
+/// What a visit was for: «تجارب، تحصيل» is two things.
+List<String> visitTypesOf(Object? value) => [
+  for (final part in '${value ?? ''}'.split('،'))
+    if (part.trim().isNotEmpty) part.trim(),
+];
+
 /// The visit type that may be recorded before the customer is.
 const newCustomerVisit = 'استهداف عميل جديد';
+
+/// Each time the customer was visited that day, when it was more than once.
+List<Map<String, dynamic>> timesOf(Map<String, dynamic> visit) => [
+  for (final row in visit['stops'] as List? ?? const [])
+    Map<String, dynamic>.from(row as Map),
+];
 
 /// A visit to somebody with no customer record.
 bool isNewCustomer(Map<String, dynamic> visit) =>

@@ -5,13 +5,22 @@ import 'package:go_router/go_router.dart';
 
 import '../utils/erp_error_handling.dart';
 import '../services/cache_service.dart';
+import '../services/auth_service.dart';
 import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/money.dart';
+import '../widgets/form_parts.dart';
+import '../widgets/loading_indicator.dart';
 import '../widgets/row_sync_icon.dart';
 import 'document_detail_screen.dart';
 
 class _DoctypeConfig {
-  const _DoctypeConfig(this.label, this.subtitleFields, this.amountField);
+  const _DoctypeConfig(
+    this.label,
+    this.subtitleFields,
+    this.amountField, [
+    this.dueField,
+  ]);
 
   final String label;
 
@@ -21,6 +30,9 @@ class _DoctypeConfig {
   /// unconfirmed field name that could make the whole query error out.
   final List<String> subtitleFields;
   final String? amountField;
+
+  /// When its money is due.
+  final String? dueField;
 }
 
 const _doctypeConfigs = <String, _DoctypeConfig>{
@@ -29,10 +41,12 @@ const _doctypeConfigs = <String, _DoctypeConfig>{
     'customer_name',
     'customer',
   ], 'grand_total'),
-  'Sales Invoice': _DoctypeConfig('فاتورة مبيعات', [
-    'customer_name',
-    'customer',
-  ], 'grand_total'),
+  'Sales Invoice': _DoctypeConfig(
+    'فاتورة مبيعات',
+    ['customer_name', 'customer'],
+    'grand_total',
+    'due_date',
+  ),
   'Payment Entry': _DoctypeConfig('تحصيل', [
     'party_name',
     'party',
@@ -43,7 +57,33 @@ const _doctypeConfigs = <String, _DoctypeConfig>{
   'Vehicle Log': _DoctypeConfig('صيانة/وقود سيارة', [], null),
 };
 
-/// Generic "pending my approval" browser: pick a DocType → pick one of its
+/// The states of [workflow] in which a document waits for somebody with
+/// [roles]: those the user can move on from, leaving out the first one (not
+/// sent yet), and a state from which the user can only send it back.
+List<String> statesWaitingFor(
+  Map<String, dynamic> workflow,
+  List<String> roles,
+) {
+  List<Map> rows(String field) => switch (workflow[field]) {
+    final List list => list.whereType<Map>().toList(),
+    _ => const [],
+  };
+  final order = [for (final s in rows('states')) '${s['state']}'];
+  return [
+    for (final (index, state) in order.indexed)
+      if (index > 0 &&
+          rows('transitions').any(
+            (t) =>
+                t['state'] == state &&
+                roles.contains(t['allowed']) &&
+                order.indexOf('${t['next_state']}') > index,
+          ))
+        state,
+  ];
+}
+
+/// Opens on what waits for the user, of every kind. Below it, every other
+/// state can be looked up. The latter is a generic browser: pick a DocType → pick one of its
 /// *real*, live-fetched workflow states (via `ErpService.getWorkflowDefinition`,
 /// same call already used for the workflow stepper on
 /// [DocumentDetailScreen]) → list documents currently in that state.
@@ -73,6 +113,126 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
   String? _error;
 
   final Set<String> _selectedNames = {};
+
+  /// What waits for the user, by kind of document.
+  Map<String, List<Map<String, dynamic>>> _waiting = {};
+  bool _loadingWaiting = true;
+  String? _waitingError;
+
+  /// The list shown is one kind of [_waiting], not a state looked up.
+  bool get _onWaiting => _selectedState == null && _states.isEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadWaiting();
+  }
+
+  Future<void> _loadWaiting() async {
+    setState(() {
+      _loadingWaiting = true;
+      _waitingError = null;
+    });
+    final roles = await AuthService.currentUserRoles();
+    if (!mounted) return;
+    if (roles.isEmpty) {
+      setState(() {
+        _loadingWaiting = false;
+        _waitingError = 'تعذّر التحقق من صلاحياتك. يُرجى إعادة المحاولة.';
+      });
+      return;
+    }
+    Object? failure;
+    final found = <String, List<Map<String, dynamic>>>{};
+    await Future.wait([
+      for (final doctype in _doctypeConfigs.keys)
+        () async {
+          try {
+            final result = await _waitingOf(doctype, roles);
+            if (result == null) return;
+            found[doctype] = result.rows;
+            if (result.fromCache) _fromCache = true;
+          } catch (e) {
+            failure ??= e;
+          }
+        }(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _loadingWaiting = false;
+      // In the order of the kinds, whichever answered first.
+      _waiting = {
+        for (final doctype in _doctypeConfigs.keys)
+          if (found[doctype]?.isNotEmpty ?? false) doctype: found[doctype]!,
+      };
+      // Part of the list must not look like all of it.
+      if (failure != null) _waitingError = errorText(failure!);
+      if (_onWaiting) {
+        _selectedNames.clear();
+        if (!_waiting.containsKey(_doctype)) _doctype = null;
+        _results = _waiting[_doctype] ?? [];
+      }
+    });
+  }
+
+  Future<CachedListResult?> _waitingOf(
+    String doctype,
+    List<String> roles,
+  ) async {
+    final workflow = (await CacheService.getListCached(
+      cacheDoctype: 'Workflow_active',
+      cacheKey: doctype,
+      fetch: () async {
+        final active = await ErpService.getList(
+          'Workflow',
+          filters: [
+            ['document_type', '=', doctype],
+            ['is_active', '=', 1],
+          ],
+          fields: const ['name'],
+          limit: 1,
+        );
+        if (active.isEmpty) return [];
+        return [
+          await ErpService.getDoc('Workflow', active.first['name'] as String),
+        ];
+      },
+    )).rows.firstOrNull;
+    if (workflow == null) return null;
+    final states = statesWaitingFor(workflow, roles);
+    if (states.isEmpty) return null;
+    final config = _doctypeConfigs[doctype]!;
+    return CacheService.getListCached(
+      cacheDoctype: '${doctype}_pending_list',
+      cacheKey: 'mine',
+      fetch: () => ErpService.getList(
+        doctype,
+        filters: [
+          ['workflow_state', 'in', states],
+        ],
+        fields: [
+          'name',
+          'workflow_state',
+          'modified',
+          ...config.subtitleFields,
+          if (config.amountField != null) config.amountField!,
+          ?config.dueField,
+        ],
+        orderBy: 'modified desc',
+        limit: 50,
+      ),
+    );
+  }
+
+  /// Null shows every kind together.
+  void _showWaiting(String? doctype) => setState(() {
+    _doctype = doctype;
+    _states = [];
+    _selectedState = null;
+    _error = null;
+    _selectedNames.clear();
+    _results = _waiting[doctype] ?? [];
+  });
   bool _bulkApproving = false;
 
   Future<void> _pickDoctype(String doctype) async {
@@ -99,8 +259,7 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
       setState(() {
         _states = parsed;
         if (parsed.isEmpty) {
-          _error =
-              'لا توجد دورة اعتماد نشطة لهذا النوع من المستندات على الخادم';
+          _error = 'لا توجد موافقات مطلوبة لهذا النوع من المستندات';
         }
       });
     } catch (e) {
@@ -147,6 +306,7 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
             'modified',
             ...config.subtitleFields,
             if (config.amountField != null) config.amountField!,
+            ?config.dueField,
           ],
           orderBy: 'modified desc',
           limit: 50,
@@ -166,7 +326,7 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
         setState(() => _loadingResults = false);
         return;
       }
-      setState(() => _error = 'تعذر جلب المستندات: ${errorText(e)}');
+      setState(() => _error = 'تعذّر تحميل المستندات: ${errorText(e)}');
     } finally {
       if (mounted) setState(() => _loadingResults = false);
     }
@@ -250,6 +410,7 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
     );
     final state = _selectedState;
     if (state != null) await _pickState(state);
+    await _loadWaiting();
   }
 
   /// The action to apply, after the user picks and confirms it.
@@ -324,66 +485,27 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
           onRefresh: () async {
             final state = _selectedState;
             if (state != null) await _pickState(state);
+            await _loadWaiting();
           },
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(20),
             children: [
-              const Text(
-                'نوع المستند',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _doctypeConfigs.entries.map((entry) {
-                  final selected = entry.key == _doctype;
-                  return ChoiceChip(
-                    label: Text(entry.value.label),
-                    selected: selected,
-                    onSelected: (_) => _pickDoctype(entry.key),
-                    selectedColor: AppColors.accent,
-                    labelStyle: TextStyle(
-                      color: selected ? AppColors.white : AppColors.black,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    backgroundColor: AppColors.white,
-                  );
-                }).toList(),
-              ),
-              if (_loadingStates) ...[
-                const SizedBox(height: 20),
-                Center(
-                  child: CircularProgressIndicator(color: AppColors.accent),
+              _waitingChips(),
+              const SizedBox(height: 16),
+              if (_onWaiting && _loadingWaiting && _waiting.isEmpty)
+                const LoadingIndicator()
+              else if (_onWaiting && _waitingError != null) ...[
+                _note(_waitingError!),
+                TextButton(
+                  onPressed: _loadWaiting,
+                  child: const Text('إعادة المحاولة'),
                 ),
-              ] else if (_states.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                const Text(
-                  'الحالة',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: _states.map((state) {
-                    final selected = state == _selectedState;
-                    return ChoiceChip(
-                      label: Text(state),
-                      selected: selected,
-                      onSelected: (_) => _pickState(state),
-                      selectedColor: AppColors.accent,
-                      labelStyle: TextStyle(
-                        color: selected ? AppColors.white : AppColors.black,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      backgroundColor: AppColors.white,
-                    );
-                  }).toList(),
-                ),
-              ],
-              const SizedBox(height: 24),
+              ] else if (_onWaiting && _waiting.isEmpty)
+                _note('لا توجد مستندات بانتظار موافقتك.'),
+              if (_onWaiting && _doctype == null)
+                for (final entry in _waiting.entries)
+                  for (final doc in entry.value) _docCard(entry.key, doc),
               if (_loadingResults)
                 Center(
                   child: CircularProgressIndicator(color: AppColors.accent),
@@ -445,105 +567,224 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
                                 : const Icon(Icons.done_all_rounded, size: 16),
                             label: Text(
                               _bulkApproving
-                                  ? 'جاري التنفيذ...'
+                                  ? 'جارٍ التنفيذ...'
                                   : 'إجراء على المحدد (${_selectedNames.length})',
                             ),
                           ),
                       ],
                     ),
                   ),
-                ..._results.map((doc) {
-                  final doctype = _doctype!;
-                  final config = _doctypeConfigs[doctype]!;
-                  final name = doc['name'] as String;
-                  String subtitle = doctype;
-                  for (final field in config.subtitleFields) {
-                    final value = doc[field] as String?;
-                    if (value != null && value.isNotEmpty) {
-                      subtitle = value;
-                      break;
-                    }
-                  }
-                  final amount = config.amountField != null
-                      ? doc[config.amountField]
-                      : null;
-                  final selected = _selectedNames.contains(name);
-
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    decoration: BoxDecoration(
-                      color: AppColors.white,
-                      borderRadius: BorderRadius.circular(AppRadius.card),
-                    ),
-                    child: Material(
-                      color: Colors.transparent,
-                      borderRadius: BorderRadius.circular(AppRadius.card),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(AppRadius.card),
-                        onTap: () =>
-                            context.push(documentDetailRoute(doctype, name)),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Row(
-                            children: [
-                              Checkbox(
-                                value: selected,
-                                activeColor: AppColors.accent,
-                                onChanged: (checked) => setState(() {
-                                  if (checked == true) {
-                                    _selectedNames.add(name);
-                                  } else {
-                                    _selectedNames.remove(name);
-                                  }
-                                }),
-                              ),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      name,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 13.5,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      subtitle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: AppColors.midGray,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (amount != null)
-                                Text(
-                                  '$amount',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              const SizedBox(width: 6),
-                              RowSyncIcon(fromCache: _fromCache),
-                              const Icon(
-                                Icons.chevron_left_rounded,
-                                color: AppColors.midGray,
-                              ),
-                            ],
-                          ),
+                for (final doc in _results) _docCard(_doctype!, doc),
+              ],
+              const SizedBox(height: 16),
+              MoreFields(
+                key: const ValueKey('more'),
+                title: 'البحث في جميع المستندات حسب الحالة',
+                children: [
+                  const SizedBox(height: 8),
+                  const Text(
+                    'نوع المستند',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _doctypeConfigs.entries.map((entry) {
+                      final selected = entry.key == _doctype;
+                      return ChoiceChip(
+                        label: Text(entry.value.label),
+                        selected: selected,
+                        onSelected: (_) => _pickDoctype(entry.key),
+                        selectedColor: AppColors.accent,
+                        labelStyle: TextStyle(
+                          color: selected
+                              ? AppColors.on(AppColors.accent)
+                              : AppColors.black,
+                          fontWeight: FontWeight.w700,
                         ),
+                        backgroundColor: AppColors.white,
+                      );
+                    }).toList(),
+                  ),
+                  if (_loadingStates) ...[
+                    const SizedBox(height: 20),
+                    Center(
+                      child: CircularProgressIndicator(color: AppColors.accent),
+                    ),
+                  ] else if (_states.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    const Text(
+                      'الحالة',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
-                  );
-                }),
-              ],
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _states.map((state) {
+                        final selected = state == _selectedState;
+                        return ChoiceChip(
+                          label: Text(state),
+                          selected: selected,
+                          onSelected: (_) => _pickState(state),
+                          selectedColor: AppColors.accent,
+                          labelStyle: TextStyle(
+                            color: selected
+                                ? AppColors.on(AppColors.accent)
+                                : AppColors.black,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          backgroundColor: AppColors.white,
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ],
+              ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _note(String text) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(20),
+    decoration: BoxDecoration(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(AppRadius.card),
+    ),
+    child: Text(
+      text,
+      textAlign: TextAlign.center,
+      style: const TextStyle(color: AppColors.midGray),
+    ),
+  );
+
+  Widget _waitingChips() => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final doctype in [null, ..._waiting.keys])
+        ChoiceChip(
+          showCheckmark: false,
+          label: Text(
+            doctype == null
+                ? 'بانتظار موافقتي (${_waiting.values.fold(0, (n, l) => n + l.length)})'
+                : '${_doctypeConfigs[doctype]!.label} (${_waiting[doctype]!.length})',
+          ),
+          selected: _onWaiting && _doctype == doctype,
+          onSelected: (_) => _showWaiting(doctype),
+          selectedColor: AppColors.accent,
+          labelStyle: TextStyle(
+            color: _onWaiting && _doctype == doctype
+                ? AppColors.on(AppColors.accent)
+                : AppColors.black,
+            fontWeight: FontWeight.w700,
+          ),
+          backgroundColor: AppColors.white,
+        ),
+    ],
+  );
+
+  Widget _docCard(String doctype, Map<String, dynamic> doc) {
+    final config = _doctypeConfigs[doctype]!;
+    final name = doc['name'] as String;
+    String subtitle = config.label;
+    for (final field in config.subtitleFields) {
+      final value = doc[field] as String?;
+      if (value != null && value.isNotEmpty) {
+        subtitle = value;
+        break;
+      }
+    }
+    final amount = config.amountField != null ? doc[config.amountField] : null;
+    final selected = _selectedNames.contains(name);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          onTap: () => context.push(documentDetailRoute(doctype, name)),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                // One action fits one kind of document only.
+                if (_doctype != null)
+                  Checkbox(
+                    value: selected,
+                    onChanged: (checked) => setState(() {
+                      if (checked == true) {
+                        _selectedNames.add(name);
+                      } else {
+                        _selectedNames.remove(name);
+                      }
+                    }),
+                  ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        [
+                          if (subtitle != config.label) config.label,
+                          name,
+                          ?doc['workflow_state'] as String?,
+                        ].join(' | '),
+                        style: const TextStyle(
+                          color: AppColors.midGray,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                      if (doc[config.dueField] case final String due)
+                        Text(
+                          'تاريخ الاستحقاق: $due',
+                          style: const TextStyle(
+                            color: AppColors.black,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (amount != null)
+                  Text(
+                    amount is num ? '${formatMoney(amount)} ج.م' : '$amount',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                    ),
+                  ),
+                const SizedBox(width: 6),
+                RowSyncIcon(fromCache: _fromCache),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.midGray,
+                ),
+              ],
+            ),
           ),
         ),
       ),

@@ -147,7 +147,7 @@ class _ReminderSheetState extends State<ReminderSheet> {
                       onSelected: _saving ? null : (_) => _toggle(day),
                       showCheckmark: false,
                       backgroundColor: AppColors.lightGray,
-                      selectedColor: AppColors.black,
+                      selectedColor: AppColors.accent,
                       side: BorderSide.none,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -156,7 +156,7 @@ class _ReminderSheetState extends State<ReminderSheet> {
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                         color: _chosen.days.contains(day)
-                            ? AppColors.white
+                            ? AppColors.on(AppColors.accent)
                             : AppColors.black,
                       ),
                     ),
@@ -180,7 +180,7 @@ class _ReminderSheetState extends State<ReminderSheet> {
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.black,
+                      color: AppColors.deep,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(

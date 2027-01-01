@@ -148,7 +148,7 @@ class _SearchPickerScreenState extends State<_SearchPickerScreen> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
               child: TextField(
                 controller: _controller,
                 autofocus: true,

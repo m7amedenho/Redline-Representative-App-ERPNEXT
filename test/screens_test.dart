@@ -344,6 +344,8 @@ void main() {
       }),
     );
     await show(tester, const SalesInvoiceScreen());
+    // The whole page at once.
+    tester.view.physicalSize = const Size(360, 1800);
     await settle(tester);
     expect(tester.takeException(), isNull);
     expect(find.textContaining('تابع من حيث توقفت'), findsOneWidget);

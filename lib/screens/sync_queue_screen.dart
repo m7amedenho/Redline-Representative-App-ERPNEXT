@@ -30,7 +30,7 @@ const _jobTypeLabels = <String, String>{
 
 const _statusLabels = <String, String>{
   'pending': 'بانتظار الاتصال',
-  'inProgress': 'جاري الإرسال...',
+  'inProgress': 'جارٍ الإرسال...',
   'success': 'تم الإرسال',
   'failed': 'فشل',
   'needsReview': 'يحتاج مراجعة',

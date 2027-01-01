@@ -1,0 +1,209 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 1,
+ "autoname": "CV-.YYYY.-.#####",
+ "creation": "2026-09-05 10:32:43.497214",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "customer",
+  "customer_name",
+  "sales_person",
+  "territory",
+  "visit_type",
+  "receipt_number",
+  "visit_datetime",
+  "notes",
+  "stops",
+  "location",
+  "reference_doctype",
+  "reference_name"
+ ],
+ "fields": [
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "label": "\u0627\u0644\u0639\u0645\u064a\u0644",
+   "mandatory_depends_on": "eval:doc.visit_type != '\u0627\u0633\u062a\u0647\u062f\u0627\u0641 \u0639\u0645\u064a\u0644 \u062c\u062f\u064a\u062f'",
+   "options": "Customer"
+  },
+  {
+   "fetch_from": "customer.customer_name",
+   "fieldname": "customer_name",
+   "fieldtype": "Data",
+   "in_global_search": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "\u0627\u0633\u0645 \u0627\u0644\u0639\u0645\u064a\u0644",
+   "mandatory_depends_on": "eval:doc.visit_type == '\u0627\u0633\u062a\u0647\u062f\u0627\u0641 \u0639\u0645\u064a\u0644 \u062c\u062f\u064a\u062f' && !doc.customer",
+   "read_only_depends_on": "eval:doc.customer || doc.visit_type != '\u0627\u0633\u062a\u0647\u062f\u0627\u0641 \u0639\u0645\u064a\u0644 \u062c\u062f\u064a\u062f'"
+  },
+  {
+   "fieldname": "sales_person",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "\u0627\u0644\u0645\u0646\u062f\u0648\u0628",
+   "options": "Sales Person"
+  },
+  {
+   "fieldname": "territory",
+   "fieldtype": "Link",
+   "label": "\u062e\u0637 \u0627\u0644\u0633\u064a\u0631",
+   "options": "Territory"
+  },
+  {
+   "default": "\u0645\u062a\u0627\u0628\u0639\u0629",
+   "fieldname": "visit_type",
+   "fieldtype": "Autocomplete",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "\u0646\u0648\u0639 \u0627\u0644\u0632\u064a\u0627\u0631\u0629",
+   "options": "\u0645\u062a\u0627\u0628\u0639\u0629\n\u062a\u0646\u0634\u064a\u0637\n\u062a\u062c\u0627\u0631\u0628\n\u062a\u062d\u0635\u064a\u0644\n\u0628\u064a\u0639\n\u0627\u0633\u062a\u0647\u062f\u0627\u0641 \u0639\u0645\u064a\u0644 \u062c\u062f\u064a\u062f",
+   "reqd": 1
+  },
+  {
+   "depends_on": "eval:(doc.visit_type || '').includes('\u062a\u062d\u0635\u064a\u0644')",
+   "fieldname": "receipt_number",
+   "fieldtype": "Data",
+   "label": "\u0631\u0642\u0645 \u0627\u0644\u0625\u064a\u0635\u0627\u0644"
+  },
+  {
+   "default": "Now",
+   "fieldname": "visit_datetime",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "\u0648\u0642\u062a \u0627\u0644\u0632\u064a\u0627\u0631\u0629",
+   "reqd": 1
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "\u0645\u0644\u0627\u062d\u0638\u0627\u062a",
+   "mandatory_depends_on": "eval:doc.visit_type == '\u0627\u0633\u062a\u0647\u062f\u0627\u0641 \u0639\u0645\u064a\u0644 \u062c\u062f\u064a\u062f' && !doc.customer"
+  },
+  {
+   "depends_on": "eval:(doc.stops || []).length",
+   "description": "\u0633\u062c\u0651\u0644 \u0627\u0644\u0645\u0646\u062f\u0648\u0628 \u0623\u0643\u062b\u0631 \u0645\u0646 \u0632\u064a\u0627\u0631\u0629 \u0644\u0647\u0630\u0627 \u0627\u0644\u0639\u0645\u064a\u0644 \u0641\u064a \u0627\u0644\u064a\u0648\u0645 \u0646\u0641\u0633\u0647\u060c \u0648\u0643\u0644 \u0632\u064a\u0627\u0631\u0629 \u0647\u0646\u0627 \u0628\u0648\u0642\u062a\u0647\u0627 \u0648\u0645\u0644\u0627\u062d\u0638\u0627\u062a\u0647\u0627.",
+   "fieldname": "stops",
+   "fieldtype": "Table",
+   "label": "\u0645\u0631\u0627\u062a \u0627\u0644\u0632\u064a\u0627\u0631\u0629 \u0641\u064a \u0627\u0644\u064a\u0648\u0645",
+   "options": "Customer Visit Stop",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "location",
+   "fieldtype": "Geolocation",
+   "label": "\u0627\u0644\u0645\u0648\u0642\u0639"
+  },
+  {
+   "fieldname": "reference_doctype",
+   "fieldtype": "Select",
+   "label": "\u0646\u0648\u0639 \u0627\u0644\u0645\u0633\u062a\u0646\u062f \u0627\u0644\u0645\u0631\u062a\u0628\u0637",
+   "options": "\nSales Order\nSales Invoice\nPayment Entry"
+  },
+  {
+   "fieldname": "reference_name",
+   "fieldtype": "Dynamic Link",
+   "label": "\u0627\u0644\u0645\u0633\u062a\u0646\u062f \u0627\u0644\u0645\u0631\u062a\u0628\u0637",
+   "options": "reference_doctype"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2027-01-01 21:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Red App",
+ "name": "Customer Visit",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "WF - Sales Rep",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "WF - Region Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "WF - General Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "WF - Accounts Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Field Sales Rep",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "search_fields": "customer_name",
+ "sort_field": "visit_datetime",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "customer_name",
+ "track_changes": 1,
+ "track_seen": 1,
+ "track_views": 1
+}

@@ -5,11 +5,9 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:red_erp/local_db/app_database.dart';
 import 'package:red_erp/local_db/sync_job_type.dart';
-import 'package:red_erp/screens/treasury_screen.dart';
 import 'package:red_erp/services/auth_service.dart';
 import 'package:red_erp/services/erp_service.dart';
 import 'package:red_erp/services/secure_store.dart';
@@ -17,15 +15,9 @@ import 'package:red_erp/services/site_settings.dart';
 import 'package:red_erp/services/sync_engine.dart';
 import 'package:red_erp/services/sync_status_service.dart';
 import 'package:red_erp/utils/treasury_funds.dart';
-import 'package:red_erp/widgets/invoice_receipt.dart';
 
-const _box = TreasuryInfo(
-  name: 'T-1',
-  treasuryName: 'نقدي',
-  modeOfPayment: 'Cash',
-  account: '1110',
-);
-
+/// Versions 2.3.0 to 2.3.2 took the money with the invoice. What they left in
+/// a queue is still sent.
 class _Store implements SecureStore {
   final data = <String, String>{
     'red_erp_domain': 'https://erp.example.com',
@@ -71,84 +63,6 @@ class _Server implements HttpClientAdapter {
 }
 
 void main() {
-  InvoiceReceipt filled({bool full = true, String amount = ''}) =>
-      InvoiceReceipt()
-        ..on = true
-        ..full = full
-        ..amount.text = amount
-        ..treasury = _box;
-
-  test('what may be saved, and what not', () {
-    final none = InvoiceReceipt();
-    expect(none.problem(100), isNull);
-    expect(none.paidOf(100), 0);
-    expect(none.toServer(100), isNull);
-
-    expect(filled().problem(100), isNull);
-    expect(filled().paidOf(100.004), 100);
-    expect(filled().problem(null), contains('جزء منها'));
-    expect(filled(full: false, amount: '40').problem(null), isNull);
-    expect(filled(full: false, amount: '40').problem(100), isNull);
-    expect(filled(full: false, amount: '101').problem(100), contains('أكبر'));
-    for (final bad in ['', '0', '-5', 'x']) {
-      expect(filled(full: false, amount: bad).problem(100), isNotNull);
-    }
-    expect((filled()..treasury = null).problem(100), contains('الخزنة'));
-  });
-
-  test('the unfinished form comes back with it', () {
-    final kept = jsonDecode(
-      jsonEncode(filled(full: false, amount: '40').toDraft()),
-    );
-    final back = InvoiceReceipt()..restore(kept);
-    expect(back.toServer(100), {
-      'amount': 40,
-      'full': 0,
-      'paid_to': '1110',
-      'mode_of_payment': 'Cash',
-    });
-    expect((InvoiceReceipt()..restore(null)).on, isFalse);
-    expect((back..clear()).toDraft(), isNull);
-  });
-
-  testWidgets('filled in on a narrow screen with large text', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(320, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final receipt = InvoiceReceipt();
-    await tester.pumpWidget(
-      MaterialApp(
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: const TextScaler.linear(1.4)),
-          child: Directionality(
-            textDirection: TextDirection.rtl,
-            child: child!,
-          ),
-        ),
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: InvoiceReceiptCard(
-              receipt: receipt,
-              total: 500,
-              pick: (_) async => _box,
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(find.text('كامل الفاتورة'), findsNothing);
-    await tester.tap(find.byType(Switch));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('جزء منها'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).first, '200');
-    await tester.tap(find.text('اختر الخزنة *'));
-    await tester.pumpAndSettle();
-    expect(receipt.problem(500), isNull);
-    expect(find.textContaining('المتبقي على الفاتورة: 300'), findsOneWidget);
-  });
-
   group('sent', () {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     SyncStatusService.disableBackgroundWorkForTests = true;
@@ -173,7 +87,13 @@ void main() {
       'customer': 'C',
       '_mobileKey': 'a' * 48,
       '_print': {'x': 1},
-      if (paid) ErpService.receiptKey: filled().toServer(500),
+      if (paid)
+        ErpService.receiptKey: {
+          'amount': 500,
+          'full': 1,
+          'paid_to': '1110',
+          'mode_of_payment': 'Cash',
+        },
     };
 
     test('from the queue, both in one request under one key', () async {

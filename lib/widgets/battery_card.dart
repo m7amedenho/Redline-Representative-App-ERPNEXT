@@ -169,10 +169,6 @@ class _BatteryCardState extends State<BatteryCard> {
             ),
             const SizedBox(height: 18),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.black,
-                foregroundColor: AppColors.white,
-              ),
               onPressed: _settings,
               child: const Text('فتح الإعدادات'),
             ),
@@ -238,32 +234,22 @@ class _BatteryTileState extends State<BatteryTile> {
   @override
   Widget build(BuildContext context) {
     if (!BatteryRequest.onAndroid) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Material(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        clipBehavior: Clip.antiAlias,
-        child: ListTile(
-          leading: Icon(
-            Icons.battery_charging_full_rounded,
-            color: AppColors.accent,
-          ),
-          title: const Text(
-            'العمل في الخلفية',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-          ),
-          subtitle: Text(switch (_free) {
-            null => '',
-            true => 'مفعّل. تُرسل عملياتك حتى والتطبيق مغلق',
-            false => 'غير مفعّل. قد يتأخر الإرسال والتطبيق مغلق',
-          }, style: const TextStyle(color: AppColors.midGray, fontSize: 12)),
-          trailing: _free == false
-              ? const Icon(Icons.chevron_left_rounded)
-              : null,
-          onTap: _free == false ? () => BatteryRequest.show(context) : null,
-        ),
+    return ListTile(
+      leading: Icon(
+        Icons.battery_charging_full_rounded,
+        color: AppColors.accentInk,
       ),
+      title: const Text(
+        'العمل في الخلفية',
+        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+      ),
+      subtitle: Text(switch (_free) {
+        null => '',
+        true => 'مفعّل. تُرسل عملياتك حتى والتطبيق مغلق',
+        false => 'غير مفعّل. قد يتأخر الإرسال والتطبيق مغلق',
+      }, style: const TextStyle(color: AppColors.midGray, fontSize: 13)),
+      trailing: _free == false ? const Icon(Icons.chevron_right_rounded) : null,
+      onTap: _free == false ? () => BatteryRequest.show(context) : null,
     );
   }
 }

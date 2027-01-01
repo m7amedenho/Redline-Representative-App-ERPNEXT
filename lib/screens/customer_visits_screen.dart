@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../widgets/leave_guard.dart';
 import '../widgets/attachment_field.dart';
+import '../widgets/form_parts.dart';
 import '../utils/attachment_draft.dart';
 import '../services/cache_service.dart';
 import '../utils/arabic_search.dart';
@@ -20,11 +21,13 @@ import '../utils/activity_report.dart';
 import '../widgets/activity_report.dart';
 import '../widgets/due_visits_list.dart';
 import '../widgets/search_picker.dart';
+import '../widgets/refusal_card.dart';
+import '../widgets/visit_type_chips.dart';
 import '../widgets/swipe_to_confirm_button.dart';
 
 /// زيارات العملاء. تابين، والسيرفر هو اللي بيحدد كل واحد يشوف إيه:
 /// - "زياراتي": تقرير شغل المستخدم نفسه بخط السير على الخريطة.
-/// - "عملاء متأخرين": العملاء اللي لم تتم زيارتهم أو اتأخرت، كل عميل تحت
+/// - "عملاء متأخرون": العملاء اللي لم تتم زيارتهم أو اتأخرت، كل عميل تحت
 ///   المندوب المسؤول عنه.
 class CustomerVisitsScreen extends StatefulWidget {
   const CustomerVisitsScreen({super.key});
@@ -73,12 +76,10 @@ class _CustomerVisitsScreenState extends State<CustomerVisitsScreen> {
         backgroundColor: AppColors.lightGray,
         appBar: AppBar(
           title: const Text('زيارات العملاء'),
-          bottom: TabBar(
-            labelColor: AppColors.black,
-            indicatorColor: AppColors.accent,
+          bottom: AppTabs(
             tabs: const [
               Tab(text: 'زياراتي'),
-              Tab(text: 'عملاء متأخرين'),
+              Tab(text: 'عملاء متأخرون'),
             ],
           ),
         ),
@@ -127,7 +128,7 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
 
   /// From ERPNext — see [ErpService.visitTypes]. `null` until loaded.
   List<String>? _visitTypes;
-  String? _visitType;
+  Set<String> _chosen = {};
   final _notesController = TextEditingController();
   final _newNameController = TextEditingController();
   final _receiptController = TextEditingController();
@@ -153,21 +154,20 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
     ];
     setState(() {
       _visitTypes = types;
-      if (_visitType == null || !types.contains(_visitType)) {
-        _visitType = types.isNotEmpty ? types.first : null;
-      }
+      _chosen = _chosen.intersection(types.toSet());
     });
   }
 
   final _attachments = AttachmentDraft();
 
   /// Somebody not recorded yet: a name is written instead of being chosen.
-  bool get _isNew => _visitType == newCustomerVisit;
+  bool get _isNew => _chosen.contains(newCustomerVisit);
+  bool get _collects => _chosen.contains('تحصيل');
 
   bool get _ready => _isNew
       ? _newNameController.text.trim().isNotEmpty &&
             _notesController.text.trim().isNotEmpty
-      : _customer != null;
+      : _customer != null && _chosen.isNotEmpty;
 
   @override
   void dispose() {
@@ -277,14 +277,10 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
   Future<bool> _submit() async {
     if (!_ready) return false;
     final customer = _isNew ? null : _customer;
-    if (_visitType == null) {
-      setState(() => _error = 'اختر نوع الزيارة');
-      return false;
-    }
     // رقم الوصل إجباري لو الزيارة "تحصيل" — لا معنى لتسجيل تحصيل بدون
     // إثبات الوصل الورقي اللي اتحصّل بيه.
     final receipt = _receiptController.text.trim();
-    if (_visitType == 'تحصيل' && receipt.isEmpty) {
+    if (_collects && receipt.isEmpty) {
       setState(() => _receiptError = 'رقم الوصل مطلوب لتسجيل تحصيل');
       return false;
     }
@@ -305,7 +301,12 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
           _error =
               'لا يمكن تسجيل الزيارة بدون الموقع. شغّل GPS وامنح التطبيق صلاحية الموقع.';
         });
-        await _openRelevantLocationSettings();
+        await showRefusal(
+          context,
+          kind: Refusal.location,
+          message: _error!,
+          action: ('فتح الإعدادات', _openRelevantLocationSettings),
+        );
         return false;
       }
       body = <String, dynamic>{
@@ -313,9 +314,8 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
           'customer_name': _newNameController.text.trim()
         else
           'customer': customer.name,
-        'visit_type': _visitType,
-        if (_visitType == 'تحصيل' && receipt.isNotEmpty)
-          'receipt_number': receipt,
+        'visit_type': _visitTypes!.where(_chosen.contains).join('، '),
+        if (_collects && receipt.isNotEmpty) 'receipt_number': receipt,
         if (customer?.subtitle?.isNotEmpty ?? false)
           'territory': customer!.subtitle!.split(' • ').first,
         if (_notesController.text.trim().isNotEmpty)
@@ -352,7 +352,7 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
       if (createdName != null) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('تم تسجيل الزيارة بنجاح')));
+        ).showSnackBar(SnackBar(content: Text(visitSaved(created))));
       }
       return true;
     } catch (e) {
@@ -381,6 +381,7 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
       final message = handleErpError(context, e);
       if (message == null) return false;
       setState(() => _error = message);
+      showServerRefusal(context, e);
       return false;
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -439,48 +440,20 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
                     onChanged: (_) => setState(() {}),
                   ),
                 ] else
-                  Material(
-                    color: AppColors.lightGray,
-                    borderRadius: BorderRadius.circular(AppRadius.field),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(AppRadius.field),
-                      onTap: widget.presetCustomer != null
-                          ? null
-                          : _pickCustomer,
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.storefront_rounded,
-                              color: AppColors.accent,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                _customer?.label ?? 'اختر العميل',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: _customer == null
-                                      ? AppColors.midGray
-                                      : AppColors.black,
-                                ),
-                              ),
-                            ),
-                            if (widget.presetCustomer == null)
-                              const Icon(
-                                Icons.chevron_left_rounded,
-                                color: AppColors.midGray,
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
+                  PickerField(
+                    icon: Icons.storefront_rounded,
+                    hint: 'اختر العميل',
+                    value: _customer?.label,
+                    onTap: widget.presetCustomer != null ? null : _pickCustomer,
                   ),
                 const SizedBox(height: 16),
                 const Text(
                   'نوع الزيارة',
                   style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                ),
+                const Text(
+                  'يمكن اختيار أكثر من نوع',
+                  style: TextStyle(color: AppColors.midGray, fontSize: 12),
                 ),
                 const SizedBox(height: 8),
                 if (_visitTypes == null)
@@ -490,7 +463,7 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
                     children: [
                       Expanded(
                         child: Text(
-                          'تعذر تحميل أنواع الزيارة من الخادم',
+                          'تعذّر تحميل أنواع الزيارة',
                           style: TextStyle(
                             color: AppColors.accent,
                             fontSize: 12.5,
@@ -507,31 +480,20 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
                     ],
                   )
                 else
-                  Wrap(
-                    spacing: 8,
-                    children: _visitTypes!.map((type) {
-                      final selected = _visitType == type;
-                      return ChoiceChip(
-                        label: Text(type),
-                        selected: selected,
-                        selectedColor: AppColors.accent,
-                        labelStyle: TextStyle(
-                          color: selected ? AppColors.white : AppColors.black,
-                          fontWeight: FontWeight.w700,
-                        ),
-                        onSelected: (_) => setState(() {
-                          _visitType = type;
-                          _receiptError = null;
-                        }),
-                      );
-                    }).toList(),
+                  VisitTypeChips(
+                    types: _visitTypes!,
+                    chosen: _chosen,
+                    onChanged: (chosen) => setState(() {
+                      _chosen = chosen;
+                      _receiptError = null;
+                    }),
                   ),
-                if (_visitType == 'تحصيل') ...[
+                if (_collects) ...[
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _receiptController,
                     decoration: InputDecoration(
-                      hintText: 'رقم الوصل (إن تم التحصيل)',
+                      hintText: 'رقم الإيصال الورقي',
                       errorText: _receiptError,
                     ),
                     onChanged: (_) {
@@ -544,7 +506,7 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
                   OutlinedButton.icon(
                     onPressed: _customer == null ? null : _goToCollection,
                     icon: const Icon(Icons.payments_rounded, size: 18),
-                    label: const Text('الذهاب لتحصيل جديد من هذا العميل'),
+                    label: const Text('تسجيل تحصيل من هذا العميل'),
                   ),
                 ],
                 const SizedBox(height: 12),
@@ -554,7 +516,7 @@ class _LogVisitSheetState extends State<LogVisitSheet> {
                   decoration: InputDecoration(
                     hintText: _isNew
                         ? 'ما الذي تم في الزيارة؟'
-                        : 'ملاحظات (اختياري)...',
+                        : 'ملاحظات (اختياري)',
                   ),
                   onChanged: (_) {
                     if (_isNew) setState(() {});

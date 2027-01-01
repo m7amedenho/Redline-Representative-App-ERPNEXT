@@ -43,26 +43,18 @@ class CompanySetting extends StatelessWidget {
     builder: (context, _) {
       final companies = Companies.instance;
       if (companies.names.isEmpty) return const SizedBox.shrink();
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 24),
-        child: Material(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(AppRadius.card),
-          clipBehavior: Clip.antiAlias,
-          child: ListTile(
-            leading: Icon(Icons.business_rounded, color: AppColors.accent),
-            title: const Text(
-              'الشركة',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-            ),
-            subtitle: Text(
-              companies.current ?? 'اختر الشركة',
-              style: const TextStyle(color: AppColors.midGray, fontSize: 12),
-            ),
-            trailing: const Icon(Icons.chevron_left_rounded),
-            onTap: () => _choose(context),
-          ),
+      return ListTile(
+        leading: Icon(Icons.business_rounded, color: AppColors.accentInk),
+        title: const Text(
+          'الشركة',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
         ),
+        subtitle: Text(
+          companies.current ?? 'اختر الشركة',
+          style: const TextStyle(color: AppColors.midGray, fontSize: 13),
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => _choose(context),
       );
     },
   );

@@ -22,14 +22,19 @@ ROWS = [{"name": "P1", "paper": None}, {"name": "P2", "paper": " 77 "}]
 
 
 class VisitTest(unittest.TestCase):
-    def names(self, linked, paper):
-        return [[r["name"] for r in part] for part in m.split_receipts(ROWS, linked, paper)]
+    def names(self, *times):
+        if not isinstance(times[0], tuple):
+            times = [times]
+        return [[r["name"] for r in part] for part in m.split_receipts(ROWS, times)]
 
     def test_receipts(self):
         self.assertEqual(self.names("P1", "77"), [["P1"], ["P2"]])  # the link wins
         self.assertEqual(self.names(None, "77"), [["P2"], ["P1"]])
         self.assertEqual(self.names(None, ""), [[], ["P1", "P2"]])  # no number never matches no number
         self.assertEqual(self.names("GONE", "9"), [[], ["P1", "P2"]])
+
+    def test_each_time_of_the_day_has_its_own(self):
+        self.assertEqual(self.names(("P1", "1"), (None, "77"), (None, "")), [["P1", "P2"], []])
 
 
 if __name__ == "__main__":

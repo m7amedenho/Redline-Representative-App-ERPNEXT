@@ -337,8 +337,9 @@ class ErpService {
   /// (item names, prices shown to the rep). Never sent to the server.
   static const localPrintKey = '_print';
 
-  /// Part of an invoice: the money taken with it, see `InvoiceReceipt`. The
-  /// server records both or neither.
+  /// Part of an invoice: the money taken with it, as versions 2.3.0 to 2.3.2
+  /// sent it. Kept for what they left in a queue; the server records both or
+  /// neither.
   static const receiptKey = '_receipt';
 
   static Future<Map<String, dynamic>> updateDoc(
@@ -1224,18 +1225,37 @@ class ErpService {
   /// nothing here should block the caller's own primary flow.
   static Future<List<String>> getCurrentRepWarehouses() async {
     try {
-      final salesPerson = await resolveCurrentSalesPerson();
-      if (salesPerson == null) return const [];
-      final spDoc = await getDoc('Sales Person', salesPerson);
-      final warehouses = <String>{};
-      final car = spDoc['custom_car_warehouse'] as String?;
-      final transit = spDoc['custom_transit_warehouse'] as String?;
-      if (car != null && car.isNotEmpty) warehouses.add(car);
-      if (transit != null && transit.isNotEmpty) warehouses.add(transit);
-      return warehouses.toList();
+      final (:car, :transit) = await _ownWarehouses();
+      return {?car, ?transit}.toList();
     } catch (_) {
       return const [];
     }
+  }
+
+  /// Kept on the phone: an invoice cannot be written without the car's
+  /// warehouse, and it is written with or without a connection.
+  static Future<({String? car, String? transit})> _ownWarehouses() async {
+    final salesPerson = await resolveCurrentSalesPerson();
+    if (salesPerson == null) return (car: null, transit: null);
+    final row = (await CacheService.getListCached(
+      cacheDoctype: 'Sales Person_warehouses',
+      cacheKey: salesPerson,
+      fetch: () async {
+        final doc = await getDoc('Sales Person', salesPerson);
+        return [
+          {
+            'car': doc['custom_car_warehouse'],
+            'transit': doc['custom_transit_warehouse'],
+          },
+        ];
+      },
+    )).rows.single;
+    String? name(String key) {
+      final value = (row[key] as String?)?.trim();
+      return value == null || value.isEmpty ? null : value;
+    }
+
+    return (car: name('car'), transit: name('transit'));
   }
 
   /// Warehouses from which the current rep may actually sell. Goods in the
@@ -1243,11 +1263,7 @@ class ErpService {
   /// be offered on an invoice before receipt is confirmed.
   static Future<List<String>> getCurrentRepSellingWarehouses() async {
     try {
-      final salesPerson = await resolveCurrentSalesPerson();
-      if (salesPerson == null) return const [];
-      final spDoc = await getDoc('Sales Person', salesPerson);
-      final car = (spDoc['custom_car_warehouse'] as String?)?.trim();
-      return car == null || car.isEmpty ? const [] : [car];
+      return [?(await _ownWarehouses()).car];
     } catch (_) {
       return const [];
     }
@@ -1263,14 +1279,62 @@ class ErpService {
     required String itemCode,
     required String warehouse,
   }) async {
-    final list = await callMethodList(
-      '/api/method/erpnext.stock.doctype.batch.batch.get_batch_qty',
-      params: {'item_code': itemCode, 'warehouse': warehouse},
-    );
-    return list
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
+    try {
+      return _maps(
+        await callMethodList(
+          '/api/method/erpnext.stock.doctype.batch.batch.get_batch_qty',
+          params: {'item_code': itemCode, 'warehouse': warehouse},
+        ),
+      );
+    } on ErpException catch (e) {
+      if (!e.isConnectivityFailure) rethrow;
+      final kept = await CacheService.read('Batches', warehouse);
+      if (kept == null) rethrow;
+      return kept.rows.where((row) => row['item'] == itemCode).toList();
+    }
+  }
+
+  static List<Map<String, dynamic>> _maps(List<dynamic> rows) => [
+    for (final row in rows)
+      if (row is Map) Map<String, dynamic>.from(row),
+  ];
+
+  /// Every batch in the car with its item, for [getAvailableBatches] when
+  /// there is no connection.
+  static Future<void> keepCarBatches() async {
+    for (final warehouse in await getCurrentRepSellingWarehouses()) {
+      await CacheService.getListCached(
+        cacheDoctype: 'Batches',
+        cacheKey: warehouse,
+        fetch: () async {
+          final batches = _maps(
+            await callMethodList(
+              '/api/method/erpnext.stock.doctype.batch.batch.get_batch_qty',
+              params: {'warehouse': warehouse},
+            ),
+          );
+          if (batches.isEmpty) return const [];
+          final items = {
+            for (final row in await getList(
+              'Batch',
+              filters: [
+                [
+                  'name',
+                  'in',
+                  {for (final b in batches) b['batch_no']}.toList(),
+                ],
+              ],
+              fields: const ['name', 'item'],
+              limit: 0,
+            ))
+              row['name']: row['item'],
+          };
+          return [
+            for (final b in batches) {...b, 'item': items[b['batch_no']]},
+          ];
+        },
+      );
+    }
   }
 
   /// Serial numbers currently available in one selling warehouse.
@@ -1369,6 +1433,40 @@ class ErpService {
     );
   }
 
+  /// What a receipt starts from. The server fills it in again when the
+  /// receipt arrives, so without a connection the customer and the company
+  /// are enough: money must never wait for a server.
+  static Future<Map<String, dynamic>> _collectionDraft(String customer) async {
+    final user = '${await AuthService.currentUserId()}';
+    try {
+      final draft = await callMethod(
+        '${operations}collection_draft',
+        params: {'customer': customer},
+      );
+      await CacheService.put('CollectionCompany', user, [
+        {'name': draft['company']},
+      ]);
+      return draft;
+    } on ErpException catch (e) {
+      if (!e.isConnectivityFailure) rethrow;
+      final company =
+          await Companies.saved() ??
+          (await CacheService.read(
+            'CollectionCompany',
+            user,
+          ))?.rows.firstOrNull?['name'];
+      if (company == null) rethrow;
+      return {
+        'doctype': 'Payment Entry',
+        'payment_type': 'Receive',
+        'company': company,
+        'party_type': 'Customer',
+        'party': customer,
+        'posting_date': DateTime.now().toIso8601String().split('T').first,
+      };
+    }
+  }
+
   /// `erpnext.selling.doctype.customer.customer.make_payment_entry` â€”
   /// confirmed, `source_name` (= customer name) required. Returns a draft
   /// Payment Entry doc that still needs to be POSTed to
@@ -1376,12 +1474,7 @@ class ErpService {
   static Future<Map<String, dynamic>> makePaymentEntryFromCustomer(
     String customerName,
   ) async {
-    if (await isFieldSite) {
-      return callMethod(
-        '${operations}collection_draft',
-        params: {'customer': customerName},
-      );
-    }
+    if (await mayBeFieldSite) return _collectionDraft(customerName);
     return callMethod(
       '/api/method/erpnext.selling.doctype.customer.customer.make_payment_entry',
       params: {'source_name': customerName},

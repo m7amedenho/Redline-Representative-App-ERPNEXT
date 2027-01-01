@@ -6,6 +6,7 @@ import '../utils/money.dart';
 import '../utils/arabic_search.dart';
 import '../utils/companies.dart';
 import '../utils/phone.dart';
+import '../services/calendar_service.dart';
 import '../services/erp_service.dart';
 import '../services/cache_service.dart';
 import '../services/auth_service.dart';
@@ -64,6 +65,9 @@ class _DueInvoicesScreenState extends State<DueInvoicesScreen> {
   List<Map<String, dynamic>> rows = [];
   Map<String, List<String>> phones = {};
   bool loading = true;
+
+  /// Null until it is known whether the dates go into the calendar.
+  bool? inCalendar;
   String search = '', bucket = 'الكل', area = '';
   DateTime? cached;
   String? error;
@@ -71,7 +75,44 @@ class _DueInvoicesScreenState extends State<DueInvoicesScreen> {
   void initState() {
     super.initState();
     load();
+    _readCalendar();
   }
+
+  Future<void> _readCalendar() async {
+    final saved = await CalendarService.reminders();
+    if (mounted) setState(() => inCalendar = saved.auto);
+  }
+
+  Future<void> _chooseReminders() async {
+    await showReminderSheet(context);
+    await _readCalendar();
+  }
+
+  /// The dates reach the calendar only once the user asks for it.
+  Widget _offerCalendar() => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Material(
+      color: AppColors.accent.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(AppRadius.field),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        onTap: _chooseReminders,
+        leading: Icon(Icons.edit_calendar_rounded, color: AppColors.accentInk),
+        title: const Text(
+          'إضافة المواعيد إلى تقويم الهاتف',
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+        ),
+        subtitle: const Text(
+          'تُضاف مواعيد الاستحقاق تلقائيًا مع تنبيه قبلها.',
+          style: TextStyle(fontSize: 12.5, color: AppColors.midGray),
+        ),
+        trailing: const Icon(
+          Icons.chevron_right_rounded,
+          color: AppColors.midGray,
+        ),
+      ),
+    ),
+  );
 
   Future<void> load() async {
     setState(() {
@@ -200,7 +241,7 @@ class _DueInvoicesScreenState extends State<DueInvoicesScreen> {
         actions: [
           IconButton(
             tooltip: 'تنبيهات الاستحقاق',
-            onPressed: () => showReminderSheet(context),
+            onPressed: _chooseReminders,
             icon: const Icon(Icons.notification_add_outlined),
           ),
         ],
@@ -279,12 +320,12 @@ class _DueInvoicesScreenState extends State<DueInvoicesScreen> {
                         showCheckmark: false,
                         side: BorderSide.none,
                         backgroundColor: AppColors.white,
-                        selectedColor: AppColors.black,
+                        selectedColor: AppColors.accent,
                         labelStyle: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: bucket == b
-                              ? AppColors.white
+                              ? AppColors.on(AppColors.accent)
                               : AppColors.black,
                         ),
                         onSelected: (_) => setState(() => bucket = b),
@@ -325,6 +366,7 @@ class _DueInvoicesScreenState extends State<DueInvoicesScreen> {
                               ),
                             )
                           else ...[
+                            if (inCalendar == false) _offerCalendar(),
                             _total(totals, filtered.length),
                             for (final r in filtered) _invoice(r, now),
                           ],
@@ -342,7 +384,7 @@ class _DueInvoicesScreenState extends State<DueInvoicesScreen> {
     margin: const EdgeInsets.only(bottom: 12),
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
-      color: AppColors.black,
+      color: AppColors.deep,
       borderRadius: BorderRadius.circular(AppRadius.card),
     ),
     child: Column(
@@ -447,15 +489,10 @@ class _DueInvoicesScreenState extends State<DueInvoicesScreen> {
                         ),
                       ),
                     ),
-                    FilledButton(
+                    OutlinedButton(
                       onPressed: () => collect(r),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.black,
-                        foregroundColor: AppColors.white,
-                        minimumSize: const Size(88, 44),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(88, 48),
                       ),
                       child: const Text('تحصيل'),
                     ),

@@ -8,6 +8,7 @@ import '../utils/money.dart';
 import '../utils/arabic_search.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/auth_service.dart';
+import '../services/cache_service.dart';
 import '../services/calendar_service.dart';
 import '../services/erp_service.dart';
 import '../services/print_service.dart';
@@ -16,16 +17,21 @@ import '../services/sync_engine.dart';
 import '../services/sync_status_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/doc_status.dart';
+import '../utils/document_facts.dart';
 import '../utils/erp_error_handling.dart';
 import '../utils/html_text.dart';
+import '../widgets/refusal_card.dart';
 import '../widgets/reminder_sheet.dart';
+import '../widgets/form_parts.dart';
 import '../widgets/loading_indicator.dart';
 import '../widgets/log_visit_prompt.dart';
 import '../utils/display_name.dart';
 import '../widgets/search_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
+import '../widgets/approval_path.dart';
 import '../widgets/document_attachments.dart';
 import '../widgets/visit_details.dart';
+import 'payment_entry_screen.dart';
 import 'treasury_screen.dart';
 
 /// Route path for [DocumentDetailScreen] — doctype/name are URL-encoded
@@ -115,6 +121,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
 
   List<Map<String, dynamic>> _comments = [];
   bool _loadingComments = true;
+  bool _commentsFailed = false;
   List<Map<String, dynamic>> _activity = [];
   bool _loadingActivity = true;
   final _commentController = TextEditingController();
@@ -449,6 +456,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       if (!mounted) return;
       final message = handleErpError(context, e);
       if (message == null) return;
+      if (showServerRefusal(context, e)) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
@@ -503,7 +511,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       final error = result.error;
       if (error != null) {
         final message = handleErpError(context, error);
-        if (message != null) {
+        if (message != null && !showServerRefusal(context, error)) {
           ScaffoldMessenger.of(
             context,
           ).showSnackBar(SnackBar(content: Text(message)));
@@ -542,9 +550,15 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     if (doc == null) return false;
     if (widget.doctype != 'Sales Invoice') return false;
     if (_resolvedDiscountTier == null) return false;
-    final docstatus = (doc['docstatus'] as num?)?.toInt() ?? 0;
-    return docstatus != 2;
+    return _isMyTurn;
   }
+
+  /// The server takes a change only before the approval, from the one the
+  /// document waits for. Without a connection nobody knows here whose turn it
+  /// is, and the server decides when the change arrives.
+  bool get _isMyTurn =>
+      ((_doc?['docstatus'] as num?)?.toInt() ?? 0) == 0 &&
+      (_transitions.isNotEmpty || !SyncStatusService().isOnline);
 
   /// Per-item discount editing — Sales Order and Sales Invoice both, unlike
   /// [_canEditDiscount] above.
@@ -688,6 +702,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       if (!mounted) return;
       final message = handleErpError(context, e);
       if (message == null) return;
+      if (showServerRefusal(context, e)) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
@@ -748,6 +763,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       if (!mounted) return;
       final message = handleErpError(context, e);
       if (message == null) return;
+      if (showServerRefusal(context, e)) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
@@ -755,6 +771,31 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       if (mounted) setState(() => _sharingPdf = false);
     }
   }
+
+  /// Money is often taken before the invoice is approved. It is kept for it.
+  bool _canCollectEarly(Map<String, dynamic> doc) =>
+      widget.doctype == 'Sales Invoice' &&
+      ((doc['docstatus'] as num?) ?? 0) == 0 &&
+      doc['is_return'] != 1 &&
+      doc['is_pos'] != 1 &&
+      doc['customer'] is String &&
+      doc['name'] is String &&
+      !const {'مرفوض', 'Rejected'}.contains(doc['workflow_state']);
+
+  Future<void> _collectEarly(Map<String, dynamic> doc) =>
+      Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => PaymentEntryScreen(
+            presetCustomer: PickedRecord(
+              name: doc['customer'] as String,
+              label:
+                  doc['customer_name'] as String? ?? doc['customer'] as String,
+              subtitle: doc['territory'] as String?,
+            ),
+            presetInvoice: doc['name'] as String,
+          ),
+        ),
+      );
 
   /// Collect a payment against THIS specific invoice — reuses the standard
   /// ERPNext "Create > Payment" RPC (`ErpService.getPaymentEntryForDoc`,
@@ -921,6 +962,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       if (!mounted) return;
       final message = handleErpError(context, e);
       if (message == null) return;
+      if (showServerRefusal(context, e)) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
@@ -1283,6 +1325,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       if (!mounted) return;
       final message = handleErpError(context, e);
       if (message == null) return;
+      if (showServerRefusal(context, e)) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
@@ -1294,57 +1337,69 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   Future<void> _loadComments() async {
     setState(() => _loadingComments = true);
     try {
-      final list = await ErpService.getList(
-        'Comment',
-        filters: [
-          ['reference_doctype', '=', widget.doctype],
-          ['reference_name', '=', widget.name],
-          ['comment_type', '=', 'Comment'],
-        ],
-        fields: const [
-          'name',
-          'content',
-          'comment_by',
-          'comment_email',
-          'creation',
-        ],
-        orderBy: 'creation desc',
-        limit: 100,
+      final result = await CacheService.getListCached(
+        cacheDoctype: 'DocumentComments',
+        cacheKey: '${widget.doctype}|${widget.name}',
+        fetch: _fetchComments,
       );
-      final emails = list
-          .map((row) => row['comment_email']?.toString())
-          .whereType<String>()
-          .where((value) => value.isNotEmpty)
-          .toSet()
-          .toList();
-      final names = <String, String>{};
-      if (emails.isNotEmpty) {
-        final users = await ErpService.getList(
-          'User',
-          filters: [
-            ['name', 'in', emails],
-          ],
-          fields: const ['name', 'full_name'],
-          limit: emails.length,
-        );
-        for (final user in users) {
-          names[user['name'].toString()] = user['full_name']?.toString() ?? '';
-        }
-      }
-      for (final row in list) {
-        final email = row['comment_email']?.toString();
-        row['author_label'] = commentAuthorLabel(
-          rawAuthor: row['comment_by']?.toString() ?? email,
-          resolvedName: email == null ? null : names[email],
-        );
-      }
       if (!mounted) return;
-      setState(() => _comments = list);
+      setState(() {
+        _comments = result.rows;
+        _commentsFailed = false;
+      });
     } catch (_) {
-      // Best-effort — comments section just stays empty on failure.
+      if (mounted) setState(() => _commentsFailed = true);
     } finally {
       if (mounted) setState(() => _loadingComments = false);
     }
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchComments() async {
+    final list = await ErpService.getList(
+      'Comment',
+      filters: [
+        ['reference_doctype', '=', widget.doctype],
+        ['reference_name', '=', widget.name],
+        ['comment_type', '=', 'Comment'],
+      ],
+      fields: const [
+        'name',
+        'content',
+        'comment_by',
+        'comment_email',
+        'creation',
+      ],
+      orderBy: 'creation desc',
+      limit: 100,
+    );
+    final emails = list
+        .map((row) => row['comment_email']?.toString())
+        .whereType<String>()
+        .where((value) => value.isNotEmpty)
+        .toSet()
+        .toList();
+    final names = <String, String>{};
+    if (emails.isNotEmpty) {
+      final users = await ErpService.getList(
+        'User',
+        filters: [
+          ['name', 'in', emails],
+        ],
+        fields: const ['name', 'full_name'],
+        limit: emails.length,
+      );
+      for (final user in users) {
+        names[user['name'].toString()] = user['full_name']?.toString() ?? '';
+      }
+    }
+    for (final row in list) {
+      final email = row['comment_email']?.toString();
+      row['author_label'] = commentAuthorLabel(
+        rawAuthor: row['comment_by']?.toString() ?? email,
+        resolvedName: email == null ? null : names[email],
+      );
+    }
+    return list;
   }
 
   Future<void> _loadActivity() async {
@@ -1518,7 +1573,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.lightGray,
-      appBar: AppBar(title: Text(_isVisit ? 'تفاصيل الزيارة' : widget.doctype)),
+      appBar: AppBar(title: Text(documentTitle(widget.doctype))),
       body: SafeArea(
         child: _loadingDoc
             ? const LoadingIndicator()
@@ -1562,7 +1617,8 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                 doc['party_name'] ??
                 doc['party'])
             ?.toString();
-    final amount = (doc['grand_total'] ?? doc['paid_amount'])?.toString();
+    final total = doc['grand_total'] ?? doc['paid_amount'];
+    final amount = total is num ? '${formatMoney(total)} ج.م' : null;
 
     // Exactly one available transition for the CURRENT user is the only
     // unambiguous "send" case — gets the swipe button. Zero transitions
@@ -1733,6 +1789,8 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
             ),
           ),
           if (_isVisit) VisitDetails(doc: doc),
+          if (!_isVisit) RefusedDocument(doc['workflow_state']),
+          ?_buildFactsSection(doc),
           ?_buildItemsSection(doc),
           ?_buildTotalsSection(doc),
           ?_buildIssueDetailsSection(doc),
@@ -1753,7 +1811,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                     )
                   : const Icon(Icons.picture_as_pdf_rounded, size: 16),
               label: Text(
-                _sharingPdf ? 'جاري التجهيز...' : 'مشاركة / طباعة PDF',
+                _sharingPdf ? 'جارٍ التجهيز...' : 'مشاركة / طباعة PDF',
               ),
             ),
           ],
@@ -1766,24 +1824,28 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
               docstatus == 1 &&
               ((doc['outstanding_amount'] as num?) ?? 0) > 0) ...[
             const SizedBox(height: 12),
-            FilledButton.icon(
+            OutlinedButton.icon(
               onPressed: _collectingPayment ? null : _collectPayment,
-              style: FilledButton.styleFrom(backgroundColor: AppColors.success),
               icon: _collectingPayment
                   ? const SizedBox(
                       width: 14,
                       height: 14,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: AppColors.white,
-                      ),
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.payments_rounded, size: 16),
               label: Text(
                 _collectingPayment
-                    ? 'جاري التسجيل...'
-                    : 'تحصيل دفعة (المستحق: ${doc['outstanding_amount']})',
+                    ? 'جارٍ التسجيل...'
+                    : 'تحصيل دفعة (المستحق: ${formatMoney(doc['outstanding_amount'] as num)})',
               ),
+            ),
+          ],
+          if (_canCollectEarly(doc)) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => _collectEarly(doc),
+              icon: const Icon(Icons.payments_rounded, size: 16),
+              label: const Text('تحصيل قيمة هذه الفاتورة'),
             ),
           ],
           if (_canEditDiscount) ...[
@@ -1797,7 +1859,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.percent_rounded, size: 16),
-              label: Text(_editingDiscount ? 'جاري الحفظ...' : 'تعديل الخصم'),
+              label: Text(_editingDiscount ? 'جارٍ الحفظ...' : 'تعديل الخصم'),
             ),
           ],
           if (_canCloseIssue) ...[
@@ -1855,18 +1917,18 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
               height: 56,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: AppColors.success,
+                border: Border.all(color: AppColors.success),
                 borderRadius: BorderRadius.circular(28),
               ),
               child: const Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.check_rounded, color: AppColors.white, size: 18),
+                  Icon(Icons.check_rounded, color: AppColors.success, size: 18),
                   SizedBox(width: 6),
                   Text(
                     'تم الإرسال',
                     style: TextStyle(
-                      color: AppColors.white,
+                      color: AppColors.success,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -1893,10 +1955,10 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 12),
-            _WorkflowStepper(
+            ApprovalPath(
               states: _workflowStates,
-              currentState: doc['workflow_state'] as String?,
-              originState: _originState,
+              current: doc['workflow_state'] as String?,
+              origin: _originState,
             ),
             if (_originActorName != null) ...[
               const SizedBox(height: 8),
@@ -1934,10 +1996,25 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
               children: _transitions.map((t) {
                 final action = t['action']?.toString();
                 if (action == null) return const SizedBox.shrink();
-                return ElevatedButton(
-                  onPressed: _applyingAction
-                      ? null
-                      : () => _applyAction(action),
+                final onPressed = _applyingAction
+                    ? null
+                    : () => _applyAction(action);
+                // Only what moves the document on is a full button.
+                final refuse = action.contains('رفض');
+                if (!refuse && !action.contains('تعديل')) {
+                  return ElevatedButton(
+                    onPressed: onPressed,
+                    child: Text(action),
+                  );
+                }
+                final color = refuse ? AppColors.danger : AppColors.warning;
+                return OutlinedButton(
+                  onPressed: onPressed,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                    foregroundColor: color,
+                    side: BorderSide(color: color),
+                  ),
                   child: Text(action),
                 );
               }).toList(),
@@ -1959,10 +2036,12 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                 color: AppColors.white,
                 borderRadius: BorderRadius.circular(AppRadius.card),
               ),
-              child: const Center(
+              child: Center(
                 child: Text(
-                  'لا توجد تعليقات بعد',
-                  style: TextStyle(color: AppColors.midGray),
+                  _commentsFailed
+                      ? 'تعذر تحميل التعليقات. يُرجى السحب لأسفل للتحديث.'
+                      : 'لا توجد تعليقات بعد',
+                  style: const TextStyle(color: AppColors.midGray),
                 ),
               ),
             )
@@ -2055,6 +2134,8 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
             final qty = item['qty'];
             final rate = item['rate'];
             final amount = item['amount'];
+            String number(Object? value) =>
+                value is num ? formatMoney(value) : '${value ?? '-'}';
             final discountPercentage = item['discount_percentage'] as num?;
             final itemCode = item['item_code'] as String?;
             final discountLimit = itemCode != null
@@ -2080,8 +2161,8 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                         ),
                         Text(
                           qty != null && rate != null
-                              ? '$qty × $rate = ${amount ?? ''}'
-                              : (amount?.toString() ?? '-'),
+                              ? '$qty × ${number(rate)} = ${number(amount)}'
+                              : number(amount),
                           style: const TextStyle(
                             color: AppColors.midGray,
                             fontSize: 12,
@@ -2091,7 +2172,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                             (item['batch_no']?.toString().trim().isNotEmpty ??
                                 false))
                           Text(
-                            'الدفعة: ${item['batch_no']}',
+                            'التشغيلة: ${item['batch_no']}',
                             style: const TextStyle(
                               color: AppColors.midGray,
                               fontSize: 11.5,
@@ -2099,7 +2180,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                           ),
                         for (final batch in batches.whereType<Map>())
                           Text(
-                            'Batch: ${batch['batch_no']}'
+                            'التشغيلة: ${batch['batch_no']}'
                             '${(batch['expiry_date']?.toString().isNotEmpty ?? false) ? ' • الصلاحية: ${batch['expiry_date']}' : ''}',
                             style: const TextStyle(
                               color: AppColors.midGray,
@@ -2108,7 +2189,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                           ),
                         if (serials.isNotEmpty)
                           Text(
-                            'Serial: ${serials.join('، ')}',
+                            'الأرقام التسلسلية: ${serials.join('، ')}',
                             style: const TextStyle(
                               color: AppColors.midGray,
                               fontSize: 11.5,
@@ -2118,7 +2199,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                             (item['serial_no']?.toString().trim().isNotEmpty ??
                                 false))
                           Text(
-                            'السيريال: ${item['serial_no'].toString().replaceAll('\n', '، ')}',
+                            'الرقم التسلسلي: ${item['serial_no'].toString().replaceAll('\n', '، ')}',
                             style: const TextStyle(
                               color: AppColors.midGray,
                               fontSize: 11.5,
@@ -2136,7 +2217,9 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                       ],
                     ),
                   ),
-                  if (_canEditItemDiscount && discountLimit != null)
+                  if (_canEditItemDiscount &&
+                      _isMyTurn &&
+                      discountLimit != null)
                     busy
                         ? const Padding(
                             padding: EdgeInsets.all(8),
@@ -2159,6 +2242,17 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           }),
         ],
       ),
+    );
+  }
+
+  Widget? _buildFactsSection(Map<String, dynamic> doc) {
+    const kinds = {'Sales Invoice', 'Sales Order', 'Material Request'};
+    if (!kinds.contains(widget.doctype)) return null;
+    final facts = documentFacts(doc);
+    if (facts.isEmpty) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: FactsCard(facts),
     );
   }
 
@@ -2321,12 +2415,9 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   /// [CalendarService]), so the rep gets an actual notification on/near
   /// the due date without this app needing to run in the background.
   Widget? _buildPaymentScheduleSection(Map<String, dynamic> doc) {
-    final schedule = doc['payment_schedule'];
-    if (schedule is! List || schedule.isEmpty) return null;
-    final rows = schedule
-        .whereType<Map>()
-        .map((r) => Map<String, dynamic>.from(r))
-        .toList();
+    final rows = dueDatesOf(doc);
+    if (rows.isEmpty) return null;
+    final today = DateUtils.dateOnly(DateTime.now());
     final customerName =
         (doc['customer_name'] ?? doc['customer'] ?? doc['party_name'] ?? '-')
             .toString();
@@ -2345,7 +2436,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text(
-                'جدول الدفعات',
+                'مواعيد الاستحقاق',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
               ),
               TextButton.icon(
@@ -2361,7 +2452,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                     : const Icon(Icons.event_available_rounded, size: 16),
                 label: Text(
                   _addingAllReminders
-                      ? 'جاري الإضافة...'
+                      ? 'جارٍ الإضافة...'
                       : 'إضافة الكل للتقويم',
                 ),
               ),
@@ -2375,6 +2466,10 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
             final amount =
                 (row['outstanding'] as num?) ?? (row['payment_amount'] as num?);
             final busy = _addingReminderIndices.contains(index);
+            final late =
+                doc['docstatus'] == 1 &&
+                (amount ?? 0) > 0 &&
+                (DateTime.tryParse(dueDate ?? '')?.isBefore(today) ?? false);
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Row(
@@ -2384,10 +2479,11 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          dueDate ?? '-',
-                          style: const TextStyle(
+                          '${dueDate ?? '-'}${late ? ' | متأخرة' : ''}',
+                          style: TextStyle(
                             fontWeight: FontWeight.w700,
-                            fontSize: 13,
+                            fontSize: 14,
+                            color: late ? AppColors.danger : AppColors.black,
                           ),
                         ),
                         if (row['payment_term'] != null)
@@ -2491,8 +2587,11 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                     ),
                   ),
                   Text('${row['allocated_percentage'] ?? 0}%'),
-                  const SizedBox(width: 12),
-                  Text('${row['allocated_amount'] ?? 0} ج.م'),
+                  if (row['allocated_amount'] case final num share
+                      when share != 0) ...[
+                    const SizedBox(width: 12),
+                    Text('${formatMoney(share)} ج.م'),
+                  ],
                 ],
               ),
             ),
@@ -2591,7 +2690,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
             ),
           ),
           Text(
-            '$value',
+            value is num ? '${formatMoney(value)} ج.م' : '$value',
             style: TextStyle(
               fontSize: 13,
               fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
@@ -2651,200 +2750,6 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// Horizontal step-by-step approval diagram — e.g. "المندوب → مدير المنطقة
-/// → مدير الحسابات → مدير الشركة" — built entirely from [states], the real,
-/// ordered state list read live from this site's own `Workflow` definition
-/// (see `ErpService.getWorkflowDefinition`). Assumes the states' order in
-/// that definition reflects a linear progression, which is true for the
-/// common single-path approval workflow this represents but won't fully
-/// capture a workflow with real branches.
-/// Minimal step-by-step approval progress — a filled circle per state
-/// connected by a line that animates its own fill color as steps complete,
-/// plus a one-time staggered fade/slide-in per step when this document
-/// first loads. Deliberately understated (no extra icons/shadows/gradients)
-/// per explicit request for something simple and clean.
-class _WorkflowStepper extends StatelessWidget {
-  const _WorkflowStepper({
-    required this.states,
-    required this.currentState,
-    this.originState,
-  });
-
-  final List<String> states;
-  final String? currentState;
-
-  /// The real `workflow_state` value immediately before [currentState],
-  /// read from this document's own `Version` audit trail
-  /// (`ErpService.getPreviousWorkflowState`) — null falls back to the old
-  /// "assume the previous state in the list" behavior. This is what lets
-  /// the stepper draw a real branch (e.g. a manager's "طلب تعديل" sending
-  /// the document back from partway through) instead of blindly marking
-  /// every earlier-indexed state as done, which is wrong whenever the
-  /// current state sits later in the list than states it actually skipped.
-  final String? originState;
-
-  static const _transition = Duration(milliseconds: 350);
-
-  @override
-  Widget build(BuildContext context) {
-    final currentIndex = currentState == null
-        ? -1
-        : states.indexOf(currentState!);
-    final rawOriginIndex = originState == null
-        ? -1
-        : states.indexOf(originState!);
-    // Only trust the looked-up origin when it actually precedes the
-    // current state in the list — a null/not-found/backward-jump origin
-    // (e.g. a rep resubmitting from "مطلوب تعديل" back to an earlier-
-    // indexed state) falls back to the safe default of "nothing beyond the
-    // current state is known to be done".
-    final originIndex = (rawOriginIndex >= 0 && rawOriginIndex < currentIndex)
-        ? rawOriginIndex
-        : currentIndex - 1;
-    // True only when the actual last hop skipped over states this list
-    // would otherwise show as "done" — the real bug behind states like
-    // "في انتظار الحسابات" wrongly appearing completed after a "طلب
-    // تعديل" sent back from "في انتظار مدير المنطقة".
-    // Requires the origin to actually be BEHIND the current position in
-    // the list — a backward jump (e.g. resubmitting from "مطلوب تعديل" to
-    // an earlier-indexed state) isn't "done" history at all, so it gets no
-    // marker here; it's simply today's current/future step, not a flagged
-    // past one.
-    final anomalousOriginIndex =
-        (rawOriginIndex >= 0 &&
-            rawOriginIndex < currentIndex &&
-            rawOriginIndex != currentIndex - 1)
-        ? rawOriginIndex
-        : -1;
-
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: List.generate(states.length, (i) {
-          final isAnomalousOrigin = i == anomalousOriginIndex;
-          final isDone =
-              currentIndex >= 0 && i < currentIndex && i <= originIndex;
-          final isCurrent = i == currentIndex;
-          final color = isAnomalousOrigin
-              ? AppColors.accent
-              : isDone
-              ? AppColors.success
-              : isCurrent
-              ? AppColors.accent
-              : AppColors.midGray;
-          // The anomalous origin is filled (matches a "done" circle) but
-          // must show a warning icon and never a green checkmark/connecting
-          // line — those would falsely claim it was a normal completed step
-          // instead of the one whose action actually branched the document
-          // away to the current state.
-          final showCheck = isDone && !isAnomalousOrigin;
-
-          final step = TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: 1),
-            // Each step takes a little longer to fully appear than the one
-            // before it — a soft cascading entrance since they all start
-            // together but "catch up" in sequence, without needing an
-            // AnimationController just for a one-time stagger.
-            duration: Duration(milliseconds: 280 + i * 90),
-            curve: Curves.easeOut,
-            builder: (context, t, child) => Opacity(
-              opacity: t,
-              child: Transform.translate(
-                offset: Offset(0, (1 - t) * 8),
-                child: child,
-              ),
-            ),
-            child: SizedBox(
-              width: 84,
-              child: Column(
-                children: [
-                  AnimatedContainer(
-                    duration: _transition,
-                    curve: Curves.easeOut,
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: isDone || isCurrent ? color : AppColors.white,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: color, width: 2),
-                    ),
-                    child: AnimatedSwitcher(
-                      duration: _transition,
-                      child: isAnomalousOrigin
-                          ? const Icon(
-                              Icons.priority_high_rounded,
-                              key: ValueKey('error'),
-                              color: AppColors.white,
-                              size: 15,
-                            )
-                          : showCheck
-                          ? const Icon(
-                              Icons.check_rounded,
-                              key: ValueKey('done'),
-                              color: AppColors.white,
-                              size: 15,
-                            )
-                          : Center(
-                              key: const ValueKey('num'),
-                              child: Text(
-                                '${i + 1}',
-                                style: TextStyle(
-                                  color: isCurrent
-                                      ? AppColors.white
-                                      : AppColors.midGray,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    states[i],
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: (isCurrent || isAnomalousOrigin)
-                          ? FontWeight.w800
-                          : FontWeight.w500,
-                      color: isAnomalousOrigin
-                          ? AppColors.accent
-                          : isCurrent
-                          ? AppColors.black
-                          : AppColors.midGray,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-
-          if (i == states.length - 1) return step;
-
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              step,
-              AnimatedContainer(
-                duration: _transition,
-                curve: Curves.easeOut,
-                width: 28,
-                height: 2,
-                margin: const EdgeInsets.only(top: 12),
-                color: showCheck ? AppColors.success : AppColors.lightGray,
-              ),
-            ],
-          );
-        }),
       ),
     );
   }

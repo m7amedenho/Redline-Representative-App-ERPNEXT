@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../utils/money.dart';
+import 'drawing_loop.dart';
 
 /// Said by red_app.mobile_expenses when the treasury holds less than asked.
 bool isLowBalance(String? serverMessage) =>
@@ -52,20 +53,7 @@ class LowBalanceCard extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ExcludeSemantics(
-                child: SizedBox(
-                  height: 140,
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween(begin: 0, end: 1),
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 900),
-                    curve: Curves.easeOutCubic,
-                    builder: (_, t, _) =>
-                        CustomPaint(painter: EmptyWalletPainter(t)),
-                  ),
-                ),
-              ),
+              const DrawingLoop(height: 140, painter: EmptyWalletPainter.new),
               const SizedBox(height: 14),
               const Text(
                 'عفوًا، الرصيد لا يسمح',
@@ -105,10 +93,6 @@ class LowBalanceCard extends StatelessWidget {
               ),
               const SizedBox(height: 18),
               ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.black,
-                  foregroundColor: AppColors.white,
-                ),
                 onPressed: () => Navigator.of(context).pop(true),
                 child: const Text('اختيار خزنة أخرى'),
               ),
@@ -152,9 +136,10 @@ class LowBalanceCard extends StatelessWidget {
 /// An open wallet with nothing in it. It is drawn as [t] goes from 0 to 1:
 /// the outline first, then the mark that refuses.
 class EmptyWalletPainter extends CustomPainter {
-  const EmptyWalletPainter(this.t);
+  const EmptyWalletPainter(this.t, [this.beat = 0]);
 
   final double t;
+  final double beat;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -227,7 +212,7 @@ class EmptyWalletPainter extends CustomPainter {
     if (mark == 0) return;
     canvas.save();
     canvas.translate(52, 44);
-    canvas.scale(mark);
+    canvas.scale(mark * pulse(beat));
     canvas.drawCircle(Offset.zero, 20, fill(AppColors.white));
     canvas.drawCircle(Offset.zero, 16.5, fill(AppColors.accent));
     canvas.drawLine(
@@ -244,5 +229,6 @@ class EmptyWalletPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(EmptyWalletPainter oldDelegate) => oldDelegate.t != t;
+  bool shouldRepaint(EmptyWalletPainter oldDelegate) =>
+      oldDelegate.t != t || oldDelegate.beat != beat;
 }

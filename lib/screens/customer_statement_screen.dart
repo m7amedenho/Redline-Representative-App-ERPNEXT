@@ -246,11 +246,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [AppColors.black, Color(0xFF2A2A2A)],
-              begin: Alignment.topRight,
-              end: Alignment.bottomLeft,
-            ),
+            color: AppColors.deep,
             borderRadius: BorderRadius.circular(AppRadius.card),
           ),
           child: Column(
@@ -258,7 +254,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
             children: [
               const Text(
                 'رصيد آخر المدة',
-                style: TextStyle(color: AppColors.midGray, fontSize: 12.5),
+                style: TextStyle(color: Colors.white70, fontSize: 12.5),
               ),
               const SizedBox(height: 6),
               Text(

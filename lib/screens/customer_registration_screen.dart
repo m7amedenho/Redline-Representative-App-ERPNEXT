@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/refusal_card.dart';
 import '../widgets/leave_guard.dart';
 import '../widgets/attachment_field.dart';
+import '../widgets/form_parts.dart';
 import '../utils/attachment_draft.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/auth_service.dart';
@@ -506,6 +508,7 @@ class _CustomerRegistrationScreenState
       if (!mounted) return false;
       final message = handleErpError(context, e);
       if (message != null) setState(() => _error = message);
+      showServerRefusal(context, e);
       return false;
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -555,28 +558,19 @@ class _CustomerRegistrationScreenState
                     ),
                     const SizedBox(height: 16),
                     _label('نوع العميل'),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 14,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.white,
-                        borderRadius: BorderRadius.circular(AppRadius.field),
-                      ),
-                      child: const Text(
-                        '\u0641\u0631\u062f',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
+                    const PickerField(
+                      icon: Icons.person_outline_rounded,
+                      hint: '',
+                      value: 'فرد',
+                      onTap: null,
                     ),
                     const SizedBox(height: 16),
-                    _label('الرقم القومي'),
+                    _label('الرقم القومي (اختياري)'),
                     TextFormField(
                       controller: _nationalIdController,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
-                        hintText: 'الرقم القومي للعميل المكون من 14 رقم',
+                        hintText: 'مكوَّن من 14 رقمًا',
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -592,7 +586,7 @@ class _CustomerRegistrationScreenState
                       onChanged: (_) => setState(() {}),
                     ),
                     const SizedBox(height: 16),
-                    _label('رقم هاتف آخر'),
+                    _label('رقم هاتف آخر (اختياري)'),
                     TextFormField(
                       controller: _phone2Controller,
                       textDirection: TextDirection.ltr,
@@ -603,7 +597,7 @@ class _CustomerRegistrationScreenState
                       ),
                     ),
                     const SizedBox(height: 16),
-                    _label('العنوان '),
+                    _label('العنوان (اختياري)'),
                     TextFormField(
                       controller: _addressController,
                       decoration: const InputDecoration(
@@ -647,7 +641,7 @@ class _CustomerRegistrationScreenState
                                 child: Text(
                                   _capturedLocationGeoJson != null
                                       ? (_locationStatus ?? 'تم تحديد الموقع')
-                                      : 'تسجيل الموقع',
+                                      : 'تحديد الموقع الحالي',
                                   style: TextStyle(
                                     color: _capturedLocationGeoJson != null
                                         ? AppColors.black
@@ -668,12 +662,12 @@ class _CustomerRegistrationScreenState
                       controller: _guaranteesController,
                       maxLines: 3,
                       decoration: const InputDecoration(
-                        hintText: 'تفاصيل الضمانات...',
+                        hintText: 'اكتب الضمانات المقدَّمة من العميل',
                       ),
                       onChanged: (_) => setState(() {}),
                     ),
                     const SizedBox(height: 16),
-                    _label('سقف الدين المقترح '),
+                    _label('سقف الدين المقترح (اختياري)'),
                     TextFormField(
                       controller: _creditLimitController,
                       keyboardType: const TextInputType.numberWithOptions(
@@ -695,7 +689,7 @@ class _CustomerRegistrationScreenState
                       )
                     else if (_territoryChoices.isEmpty)
                       Text(
-                        _territory ?? 'سيتم تحديدها لاحقًا',
+                        _territory ?? 'تُحدَّد لاحقًا',
                         style: const TextStyle(
                           color: AppColors.midGray,
                           fontSize: 13,
@@ -715,21 +709,25 @@ class _CustomerRegistrationScreenState
                   ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                child: Opacity(
-                  opacity: _canSubmit ? 1 : 0.4,
-                  child: IgnorePointer(
-                    ignoring: !_canSubmit,
-                    child: SwipeToConfirmButton(
-                      label: _isEditing
-                          ? 'اسحب لحفظ التعديلات'
-                          : 'اسحب لتسجيل العميل',
-                      confirmedLabel: 'تم الحفظ',
-                      onConfirmed: _submit,
-                      wasQueued: () => _lastSubmitWasQueued,
-                    ),
-                  ),
+              SubmitBar(
+                enabled: _canSubmit,
+                missing: [
+                  if (_nameController.text.trim().isEmpty) 'اسم العميل',
+                  if (_phone1Controller.text.trim().isEmpty) 'رقم الهاتف',
+                  if (_guaranteesController.text.trim().isEmpty) 'الضمانات',
+                  if (!_isEditing &&
+                      !_resolvingTerritory &&
+                      _territoryRequired &&
+                      _territory == null)
+                    'المنطقة',
+                ],
+                child: SwipeToConfirmButton(
+                  label: _isEditing
+                      ? 'اسحب لحفظ التعديلات'
+                      : 'اسحب لتسجيل العميل',
+                  confirmedLabel: 'تم الحفظ',
+                  onConfirmed: _submit,
+                  wasQueued: () => _lastSubmitWasQueued,
                 ),
               ),
             ],
@@ -744,31 +742,11 @@ class _CustomerRegistrationScreenState
     required String hint,
     required VoidCallback onTap,
   }) {
-    return Material(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(AppRadius.field),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadius.field),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label ?? hint,
-                  style: TextStyle(
-                    color: label == null ? AppColors.midGray : AppColors.black,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13.5,
-                  ),
-                ),
-              ),
-              const Icon(Icons.chevron_left_rounded, color: AppColors.midGray),
-            ],
-          ),
-        ),
-      ),
+    return PickerField(
+      icon: Icons.map_outlined,
+      hint: hint,
+      value: label,
+      onTap: onTap,
     );
   }
 

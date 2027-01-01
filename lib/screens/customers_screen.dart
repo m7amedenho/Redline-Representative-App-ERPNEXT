@@ -545,11 +545,11 @@ class _CustomersScreenState extends State<CustomersScreen> {
         actions: [
           if (_availableTerritories.length > 1)
             IconButton(
-              icon: Icon(
-                Icons.tune_rounded,
-                color: _selectedTerritories.isNotEmpty
-                    ? AppColors.accent
-                    : null,
+              tooltip: 'تحديد المناطق',
+              icon: Badge(
+                isLabelVisible: _selectedTerritories.isNotEmpty,
+                label: Text('${_selectedTerritories.length}'),
+                child: const Icon(Icons.tune_rounded),
               ),
               onPressed: _openTerritoryFilter,
             ),
@@ -559,12 +559,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
               child: TextField(
                 controller: _controller,
                 onChanged: _onChanged,
                 decoration: const InputDecoration(
-                  hintText: 'ابحث باسم العميل...',
+                  hintText: 'ابحث باسم العميل',
                   prefixIcon: Icon(Icons.search_rounded),
                 ),
               ),
@@ -716,7 +716,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                       RowSyncIcon(fromCache: _fromCache),
                       const SizedBox(width: 6),
                       const Icon(
-                        Icons.chevron_left_rounded,
+                        Icons.chevron_right_rounded,
                         color: AppColors.midGray,
                         size: 20,
                       ),

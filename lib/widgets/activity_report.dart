@@ -33,9 +33,12 @@ enum _Period {
 /// With [mine] it is the user's own work only; without it, whatever the
 /// server says the user manages, all together or one rep at a time.
 class ActivityReport extends StatefulWidget {
-  const ActivityReport({super.key, required this.mine});
+  const ActivityReport({super.key, required this.mine, this.rep});
 
   final bool mine;
+
+  /// The one to start with.
+  final String? rep;
 
   @override
   State<ActivityReport> createState() => ActivityReportState();
@@ -45,7 +48,7 @@ class ActivityReportState extends State<ActivityReport>
     with AutomaticKeepAliveClientMixin {
   _Period _period = _Period.today;
   DateTimeRange? _customRange;
-  String? _rep;
+  late String? _rep = widget.rep;
   ActivityData? _data;
   DateTime? _cachedAt;
   int _waiting = 0;
@@ -159,7 +162,7 @@ class ActivityReportState extends State<ActivityReport>
     final from = data.json['from_date'], to = data.json['to_date'];
     final who = data.reps.length == 1
         ? data.reps.single['label']
-        : 'كل المناديب';
+        : 'جميع المندوبين';
     final title = '${format.title} - $who';
     final file = '$title $from - $to';
     try {
@@ -333,7 +336,7 @@ class _ActivityViewState extends State<ActivityView> {
       _Section.visits: 'الزيارات (${data.visits.length})',
       _Section.collections: 'التحصيلات (${data.collections.length})',
       _Section.sales: 'المبيعات (${data.sales.length})',
-      if (data.reps.length > 1) _Section.reps: 'المناديب',
+      if (data.reps.length > 1) _Section.reps: 'المندوبون',
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -348,7 +351,7 @@ class _ActivityViewState extends State<ActivityView> {
                       isExpanded: true,
                       decoration: const InputDecoration(labelText: 'المندوب'),
                       items: [
-                        const DropdownMenuItem(child: Text('كل المناديب')),
+                        const DropdownMenuItem(child: Text('جميع المندوبين')),
                         for (final r in data.choices)
                           DropdownMenuItem(
                             value: r['name'] as String,
@@ -592,7 +595,9 @@ class _ActivityViewState extends State<ActivityView> {
       }
       final cards = <Widget>[];
       for (final v in own) {
-        if (_type != null && v['visit_type'] != _type) continue;
+        if (_type != null && !visitTypesOf(v['visit_type']).contains(_type)) {
+          continue;
+        }
         cards.add(
           _card(
             leading: CircleAvatar(

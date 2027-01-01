@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 /// Full-page loading state — a slow network read on a plain spinner reads
 /// as a frozen/hung screen, especially on the janky connections this app's
-/// reps actually have in the field. Swaps in an animated GIF on a plain white 
+/// reps actually have in the field. Swaps in an animated GIF on a plain white
 /// background instead, so a genuine wait still looks alive.
 class LoadingIndicator extends StatelessWidget {
   const LoadingIndicator({super.key});

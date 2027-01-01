@@ -1,42 +1,34 @@
 import 'package:flutter/material.dart';
 
-import '../utils/money.dart';
-import '../utils/arabic_search.dart';
-import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/activity_report.dart' show customerOf, timeOf;
+import '../utils/arabic_search.dart';
 import '../utils/erp_error_handling.dart';
+import '../utils/money.dart';
+import '../utils/team_data.dart';
 import '../widgets/activity_report.dart';
+import '../widgets/cached_at_banner.dart';
+import '../widgets/customer_card_sheet.dart';
 import '../widgets/loading_indicator.dart';
+import '../widgets/team_parts.dart';
+import 'team_member_screen.dart';
 
-class _RepSummary {
-  const _RepSummary({
-    required this.salesPerson,
-    required this.label,
-    required this.achieved,
-    required this.target,
-    required this.inFlightCount,
-    required this.collections,
-    required this.expenses,
-    required this.debt,
-    required this.visitCount,
-  });
+/// What the reps are put in order by, the largest first. The manager judges;
+/// no single score does.
+enum _Order {
+  sales('المبيعات', 'achieved'),
+  collections('التحصيل', 'collections'),
+  visits('الزيارات', 'visit_count'),
+  overdue('المتأخرات', 'overdue'),
+  debt('المديونية', 'debt'),
+  expenses('المصروفات', 'expenses');
 
-  final String salesPerson;
+  const _Order(this.label, this.field);
   final String label;
-  final num achieved;
-  final num? target;
-  final int inFlightCount;
-  final num collections;
-  final num expenses;
-  final num debt;
-  final int visitCount;
+  final String field;
 }
 
-/// معايير الترتيب — معروضة جنب بعض (مش رقم نهائي واحد يجمعهم) بقرار
-/// صريح من المستخدم: "معايير منفصلة، أحكم أنا بنفسي مين الأفضل عمومًا".
-enum _SortMetric { sales, collections, expenses, debt, visits }
-
-/// Server-authorized team totals; errors are never represented as zero.
+/// The manager's team: the whole of it, each rep, and where they have been.
 class TeamDashboardScreen extends StatefulWidget {
   const TeamDashboardScreen({super.key});
 
@@ -45,15 +37,12 @@ class TeamDashboardScreen extends StatefulWidget {
 }
 
 class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
-  bool _loading = true;
-  String? _error;
-  List<_RepSummary> _reps = [];
-  num _regionAchieved = 0;
-  num _regionExpenses = 0;
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  TeamData? _data;
+  String? _error;
+  int _request = 0;
   String _query = '';
-  String _currency = '';
-  _SortMetric _sortMetric = _SortMetric.sales;
+  _Order _order = _Order.sales;
 
   @override
   void initState() {
@@ -62,405 +51,533 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    final request = ++_request;
     try {
-      final data = await ErpService.callMethod(
-        '/api/method/red_app.mobile_team.dashboard',
-        params: {
-          'month':
-              '${_month.year}-${_month.month.toString().padLeft(2, '0')}-01',
-        },
-      );
-      final summaries = (data['reps'] as List)
-          .map(
-            (r) => _RepSummary(
-              salesPerson: r['sales_person'] as String,
-              label: r['label'] as String,
-              achieved: r['achieved'] as num,
-              target: r['target'] as num?,
-              expenses: r['expenses'] as num,
-              collections: r['collections'] as num,
-              debt: r['debt'] as num,
-              visitCount: (r['visit_count'] as num).toInt(),
-              inFlightCount: (r['in_flight_count'] as num).toInt(),
-            ),
-          )
-          .toList();
-      _sortSummaries(summaries);
-      if (!mounted) return;
+      final data = await TeamData.load(_month);
+      if (!mounted || request != _request) return;
       setState(() {
-        _reps = summaries;
-        _regionAchieved = data['region_achieved'] as num;
-        _regionExpenses = data['region_expenses'] as num;
-        _currency = data['currency'] as String;
-        _loading = false;
+        _data = data;
+        _error = null;
       });
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = handleErpError(context, e) ?? 'تعذر تحميل بيانات الفريق';
-      });
+      if (!mounted || request != _request) return;
+      final message = handleErpError(context, e);
+      if (message != null) setState(() => _error = message);
     }
   }
 
-  void _sortSummaries(List<_RepSummary> summaries) {
-    switch (_sortMetric) {
-      case _SortMetric.sales:
-        summaries.sort((a, b) => b.achieved.compareTo(a.achieved));
-        break;
-      case _SortMetric.collections:
-        summaries.sort((a, b) => b.collections.compareTo(a.collections));
-        break;
-      case _SortMetric.expenses:
-        // الأقل مصروفات هو الأفضل هنا — ترتيب تصاعدي.
-        summaries.sort((a, b) => a.expenses.compareTo(b.expenses));
-        break;
-      case _SortMetric.debt:
-        // الأقل مديونية على عملائه هو الأفضل — ترتيب تصاعدي.
-        summaries.sort((a, b) => a.debt.compareTo(b.debt));
-        break;
-      case _SortMetric.visits:
-        summaries.sort((a, b) => b.visitCount.compareTo(a.visitCount));
-        break;
-    }
-  }
-
-  void _changeSortMetric(_SortMetric metric) {
+  void _show(DateTime month) {
     setState(() {
-      _sortMetric = metric;
-      _sortSummaries(_reps);
+      _month = month;
+      _data = null;
+      _error = null;
     });
+    _load();
   }
 
   @override
-  Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        backgroundColor: AppColors.lightGray,
-        appBar: AppBar(
-          title: const Text('لوحة فريقي'),
-          bottom: TabBar(
-            labelColor: AppColors.black,
-            indicatorColor: AppColors.accent,
-            tabs: const [
-              Tab(text: 'أداء الفريق'),
-              Tab(text: 'الزيارات وخط السير'),
-            ],
-          ),
-        ),
-        body: SafeArea(
-          child: TabBarView(
-            children: [_buildPerformance(), const ActivityReport(mine: false)],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPerformance() {
-    return _loading
-        ? const LoadingIndicator()
-        : _error != null
-        ? Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(
-                _error!,
-                style: const TextStyle(color: AppColors.danger),
-                textAlign: TextAlign.center,
-              ),
-            ),
-          )
-        : RefreshIndicator(
-            color: AppColors.accent,
-            onRefresh: _load,
-            child: ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                Row(
-                  children: [
-                    IconButton(
-                      tooltip: 'الشهر السابق',
-                      icon: const Icon(Icons.chevron_right),
-                      onPressed: () {
-                        _month = DateTime(_month.year, _month.month - 1);
-                        _load();
-                      },
-                    ),
-                    Expanded(
-                      child: Text(
-                        'شهر ${_month.month} / ${_month.year}',
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'الشهر التالي',
-                      icon: const Icon(Icons.chevron_left),
-                      onPressed: () {
-                        _month = DateTime(_month.year, _month.month + 1);
-                        _load();
-                      },
-                    ),
-                  ],
-                ),
-                const Text(
-                  'المبيعات والمصروفات والتحصيل والزيارات للشهر المحدد؛ المديونية الحالية لكل عملاء المندوب.',
-                  style: TextStyle(fontSize: 12, color: AppColors.midGray),
-                ),
-                const SizedBox(height: 12),
-                _buildRegionSummaryCard(),
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'المندوبين',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                _buildSortSelector(),
-                const SizedBox(height: 12),
-                TextField(
-                  onChanged: (v) => setState(() => _query = v),
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search),
-                    hintText: 'ابحث باسم المندوب',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ..._reps
-                    .where((r) => arabicMatches(r.label, _query))
-                    .map(_buildRepCard),
-              ],
-            ),
-          );
-  }
-
-  Widget _buildSortSelector() {
-    const options = [
-      (_SortMetric.sales, 'الأعلى مبيعات'),
-      (_SortMetric.collections, 'الأعلى تحصيل'),
-      (_SortMetric.expenses, 'الأقل مصروفات'),
-      (_SortMetric.debt, 'الأقل مديونية'),
-      (_SortMetric.visits, 'الأكثر زيارات'),
-    ];
-    return SizedBox(
-      height: 34,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: options.length,
-        separatorBuilder: (context, i) => const SizedBox(width: 8),
-        itemBuilder: (context, i) {
-          final (metric, label) = options[i];
-          final selected = _sortMetric == metric;
-          return ChoiceChip(
-            label: Text(label, style: const TextStyle(fontSize: 12)),
-            selected: selected,
-            selectedColor: AppColors.accent,
-            labelStyle: TextStyle(
-              color: selected ? AppColors.white : AppColors.black,
-              fontWeight: FontWeight.w700,
-            ),
-            onSelected: (_) => _changeSortMetric(metric),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildRegionSummaryCard() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'مبيعات المنطقة هذا الشهر',
-                  style: TextStyle(color: AppColors.midGray, fontSize: 12),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '${formatMoney(_regionAchieved, 0)} $_currency',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 16,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(width: 1, height: 32, color: AppColors.lightGray),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'مصروفات المنطقة هذا الشهر',
-                  style: TextStyle(color: AppColors.midGray, fontSize: 12),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '${formatMoney(_regionExpenses, 0)} $_currency',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 16,
-                    color: AppColors.accent,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRepCard(_RepSummary rep) {
-    final target = rep.target;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  rep.label,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13.5,
-                  ),
-                ),
-              ),
-              if (rep.inFlightCount > 0)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.lightGray,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    '${rep.inFlightCount} قيد التنفيذ',
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      color: AppColors.midGray,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            target != null
-                ? '${formatMoney(rep.achieved, 0)} / ${formatMoney(target, 0)} $_currency'
-                : '${formatMoney(rep.achieved, 0)} $_currency (لا يوجد هدف محدد)',
-            style: const TextStyle(color: AppColors.midGray, fontSize: 12),
-          ),
-          if (target != null && target > 0) ...[
-            const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                value: (rep.achieved / target).clamp(0, 1),
-                minHeight: 6,
-                backgroundColor: AppColors.lightGray,
-                color: rep.achieved >= target
-                    ? AppColors.success
-                    : AppColors.accent,
-              ),
-            ),
+  Widget build(BuildContext context) => DefaultTabController(
+    length: 3,
+    child: Scaffold(
+      backgroundColor: AppColors.lightGray,
+      appBar: AppBar(
+        title: const Text('فريق العمل'),
+        bottom: const AppTabs(
+          tabs: [
+            Tab(text: 'ملخص الفريق'),
+            Tab(text: 'المندوبون'),
+            Tab(text: 'الزيارات'),
           ],
-          const SizedBox(height: 12),
-          const Divider(height: 1),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _kpiTile(
-                  'تحصيل الشهر',
-                  '${formatMoney(rep.collections, 0)} $_currency',
-                  AppColors.success,
-                ),
+        ),
+      ),
+      body: SafeArea(
+        child: TabBarView(
+          children: [
+            _page(_summary),
+            _page(_reps),
+            const ActivityReport(mine: false),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _page(List<Widget> Function(TeamData data) content) {
+    final data = _data;
+    return RefreshIndicator(
+      color: AppColors.accent,
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        children: [
+          MonthBar(month: _month, onChanged: _show),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                children: [
+                  Text(
+                    _error!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: AppColors.danger),
+                  ),
+                  TextButton(
+                    onPressed: () => _show(_month),
+                    child: const Text('إعادة المحاولة'),
+                  ),
+                ],
               ),
-              Expanded(
-                child: _kpiTile(
-                  'مصروفات الشهر',
-                  '${formatMoney(rep.expenses, 0)} $_currency',
-                  AppColors.accent,
+            )
+          else if (data == null)
+            const Padding(
+              padding: EdgeInsets.only(top: 80),
+              child: LoadingIndicator(),
+            )
+          else ...[
+            if (data.savedAt case final at?) CachedAtBanner(cachedAt: at),
+            if (data.reps.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(28),
+                child: Text(
+                  'لا يوجد مندوبون مسجلون ضمن فريقك',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.midGray),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: _kpiTile(
-                  'مديونية عملائه',
-                  '${formatMoney(rep.debt, 0)} $_currency',
-                  AppColors.black,
-                ),
-              ),
-              Expanded(
-                child: _kpiTile(
-                  'زيارات الشهر',
-                  '${rep.visitCount}',
-                  AppColors.black,
-                ),
-              ),
-            ],
-          ),
+              )
+            else
+              ...content(data),
+          ],
         ],
       ),
     );
   }
 
-  Widget _kpiTile(String label, String value, Color valueColor) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(color: AppColors.midGray, fontSize: 10.5),
+  DateTime _now(TeamData data) =>
+      DateTime.tryParse('${data.json['now']}') ?? DateTime.now();
+
+  void _customer(Map<String, dynamic> row) => showCustomerCard(
+    context,
+    customer: row['name'] as String,
+    label: '${row['label'] ?? row['name']}',
+  );
+
+  List<Widget> _summary(TeamData data) {
+    final currency = data.currency;
+    String money(num value) => '${formatMoney(value, 0)} $currency';
+    final sales = data.total('achieved') ?? 0;
+    final target = data.totalOfKnown('target');
+    final collections = data.total('collections') ?? 0;
+    final overdue = data.total('overdue');
+    final cash = data.totalOfKnown('cash');
+    final today = data.total('visits_today');
+    final active = data.reps
+        .where((r) => (r['visits_today'] as num? ?? 0) > 0)
+        .length;
+    final now = _now(data);
+    final current = now.year == _month.year && now.month == _month.month;
+    final notes = [
+      for (final rep in data.reps)
+        (rep: rep, notes: attention(rep, _month, now, currency)),
+    ].where((n) => n.notes.isNotEmpty).toList();
+    final change = changeOf(sales, data.total('last_sales'));
+    final invoices = data.total('invoices');
+    final returned = data.total('returned');
+    final fresh = data.total('new_customers');
+    return [
+      Container(
+        padding: const EdgeInsets.all(18),
+        margin: const EdgeInsets.only(bottom: 12),
+        decoration: BoxDecoration(
+          color: AppColors.deep,
+          borderRadius: BorderRadius.circular(AppRadius.card),
         ),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          style: TextStyle(
-            fontWeight: FontWeight.w800,
-            fontSize: 13,
-            color: valueColor,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'مبيعات الفريق',
+              style: TextStyle(color: Colors.white70, fontSize: 13.5),
+            ),
+            const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                money(sales),
+                style: const TextStyle(
+                  color: AppColors.white,
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            if (change != null) ChangeLabel(change, color: AppColors.white),
+            if (target != null && target > 0) ...[
+              const SizedBox(height: 12),
+              TargetBar(
+                sales: sales,
+                target: target,
+                currency: currency,
+                dark: true,
+              ),
+            ],
+          ],
+        ),
+      ),
+      TileGrid([
+        StatTile(
+          icon: Icons.payments_outlined,
+          label: 'التحصيل',
+          value: money(collections),
+          change: changeOf(collections, data.total('last_collections')),
+        ),
+        StatTile(
+          icon: Icons.receipt_long_outlined,
+          label: 'المصروفات',
+          value: money(data.total('expenses') ?? 0),
+        ),
+        StatTile(
+          icon: Icons.account_balance_outlined,
+          label: 'مديونية العملاء',
+          value: money(data.total('debt') ?? 0),
+        ),
+        if (overdue != null)
+          StatTile(
+            icon: Icons.event_busy_outlined,
+            label: 'مستحقات متأخرة',
+            value: money(overdue),
+            warn: overdue > 0,
+            note: 'عدد العملاء: ${data.total('overdue_customers') ?? 0}',
+          ),
+        if (cash != null)
+          StatTile(
+            icon: Icons.account_balance_wallet_outlined,
+            label: 'النقدية لدى المندوبين',
+            value: money(cash),
+          ),
+        StatTile(
+          icon: Icons.place_outlined,
+          label: 'زيارات الشهر',
+          value: '${data.total('visit_count') ?? 0}',
+          note: current && today != null
+              ? 'اليوم: $today | مندوبون في الميدان: $active من ${data.reps.length}'
+              : null,
+        ),
+        if (invoices != null)
+          StatTile(
+            icon: Icons.description_outlined,
+            label: 'الفواتير المعتمدة',
+            value: '$invoices',
+            note: returned != null && returned > 0
+                ? 'المرتجعات: ${money(returned)}'
+                : null,
+          ),
+        if (fresh != null)
+          StatTile(
+            icon: Icons.person_add_alt_outlined,
+            label: 'عملاء جدد',
+            value: '$fresh',
+            note: 'إجمالي العملاء: ${data.total('customers') ?? 0}',
+          ),
+      ]),
+      if (notes.isNotEmpty)
+        TeamCard(
+          icon: Icons.notification_important_outlined,
+          title: 'يحتاج إلى متابعة',
+          child: Column(
+            children: [
+              for (final (:rep, :notes) in notes)
+                InkWell(
+                  onTap: () => _open(rep, data),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${rep['label']}',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              for (final note in notes)
+                                Text(
+                                  note,
+                                  style: const TextStyle(
+                                    color: AppColors.warning,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: AppColors.midGray,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      if (data.json['days'] is List && data.rows('days').isNotEmpty)
+        DaysCard(data.rows('days'), currency: currency),
+      if (data.json['debtors'] is List) ...[
+        TeamCard(
+          icon: Icons.account_balance_outlined,
+          title: 'أكبر المديونيات',
+          folded: true,
+          child: RankList(debtorRows(data, _customer)),
+        ),
+        TeamCard(
+          icon: Icons.storefront_outlined,
+          title: 'أكثر العملاء شراءً',
+          folded: true,
+          child: RankList(
+            buyerRows(data, _customer),
+            empty: 'لا توجد مبيعات معتمدة في هذا الشهر',
+          ),
+        ),
+        TeamCard(
+          icon: Icons.inventory_2_outlined,
+          title: 'الأصناف الأكثر مبيعًا',
+          folded: true,
+          child: RankList(
+            itemRows(data),
+            empty: 'لا توجد مبيعات معتمدة في هذا الشهر',
           ),
         ),
       ],
+    ];
+  }
+
+  void _open(Map<String, dynamic> rep, TeamData data) =>
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => TeamMemberScreen(
+            rep: rep,
+            month: _month,
+            currency: data.currency,
+            now: _now(data),
+          ),
+        ),
+      );
+
+  List<Widget> _reps(TeamData data) {
+    final field = _order.field;
+    final reps =
+        data.reps.where((r) => arabicMatches('${r['label']}', _query)).toList()
+          ..sort(
+            (a, b) => (b[field] as num? ?? 0).compareTo(a[field] as num? ?? 0),
+          );
+    return [
+      TextField(
+        onChanged: (v) => setState(() => _query = v),
+        decoration: const InputDecoration(
+          prefixIcon: Icon(Icons.search_rounded),
+          hintText: 'ابحث باسم المندوب',
+        ),
+      ),
+      const SizedBox(height: 10),
+      SizedBox(
+        height: 46,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: [
+            const Padding(
+              padding: EdgeInsetsDirectional.only(end: 8),
+              child: Center(
+                child: Text(
+                  'الترتيب حسب',
+                  style: TextStyle(color: AppColors.midGray, fontSize: 13),
+                ),
+              ),
+            ),
+            for (final order in _Order.values)
+              if (order != _Order.overdue || data.total('overdue') != null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: ChoiceChip(
+                    label: Text(order.label),
+                    selected: order == _order,
+                    showCheckmark: false,
+                    backgroundColor: AppColors.white,
+                    selectedColor: AppColors.accent,
+                    shape: const StadiumBorder(),
+                    labelStyle: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: order == _order
+                          ? AppColors.on(AppColors.accent)
+                          : AppColors.black,
+                    ),
+                    onSelected: (_) => setState(() => _order = order),
+                  ),
+                ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 8),
+      for (final rep in reps) _repCard(rep, data),
+    ];
+  }
+
+  Widget _repCard(Map<String, dynamic> rep, TeamData data) {
+    final currency = data.currency;
+    final target = rep['target'] as num?;
+    final sales = rep['achieved'] as num;
+    final last = rep['last_visit'] as Map?;
+    final overdue = rep['overdue'] as num?;
+    final pending = rep['in_flight_count'] as num? ?? 0;
+    final change = changeOf(sales, rep['last_sales'] as num?);
+    Widget fact(String label, num value, {bool warn = false}) => Expanded(
+      child: Column(
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              formatMoney(value, 0),
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: warn ? AppColors.warning : AppColors.black,
+              ),
+            ),
+          ),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.midGray, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: AppColors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.field),
+          side: const BorderSide(color: AppColors.line),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _open(rep, data),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    CircleAvatar(
+                      backgroundColor: AppColors.accent.withValues(alpha: 0.12),
+                      foregroundColor: AppColors.accentInk,
+                      child: Text(
+                        '${rep['label']}'.characters.firstOrNull ?? '',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${rep['label']}',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          if (last != null)
+                            Text(
+                              'آخر زيارة: ${lastVisit(last, _now(data))}',
+                              style: const TextStyle(
+                                color: AppColors.midGray,
+                                fontSize: 12,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppColors.midGray,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'المبيعات: ${formatMoney(sales, 0)} $currency',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (change != null) Flexible(child: ChangeLabel(change)),
+                  ],
+                ),
+                if (target != null && target > 0) ...[
+                  const SizedBox(height: 6),
+                  TargetBar(sales: sales, target: target, currency: currency),
+                ],
+                const Divider(height: 22, color: AppColors.line),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    fact('التحصيل', rep['collections'] as num),
+                    fact(
+                      overdue == null ? 'المديونية' : 'المتأخرات',
+                      overdue ?? rep['debt'] as num,
+                      warn: (overdue ?? 0) > 0,
+                    ),
+                    fact('الزيارات', rep['visit_count'] as num),
+                  ],
+                ),
+                if (pending > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(
+                      'مستندات بانتظار الاعتماد: $pending',
+                      style: const TextStyle(
+                        color: AppColors.midGray,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
+}
+
+/// «اليوم 10:30 | محل السلام».
+String lastVisit(Map<dynamic, dynamic> visit, DateTime now) {
+  final at = DateTime.tryParse('${visit['at']}');
+  if (at == null) return '-';
+  final days = DateUtils.dateOnly(
+    now,
+  ).difference(DateUtils.dateOnly(at)).inDays;
+  final when = switch (days) {
+    0 => 'اليوم ${timeOf(visit['at'])}',
+    1 => 'أمس ${timeOf(visit['at'])}',
+    _ => '${at.day}/${at.month}/${at.year}',
+  };
+  final who = customerOf({'customer_name': visit['customer']});
+  return who == '-' ? when : '$when | $who';
 }

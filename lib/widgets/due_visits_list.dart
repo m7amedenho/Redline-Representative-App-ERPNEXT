@@ -148,7 +148,7 @@ class _DueVisitsListState extends State<DueVisitsList> {
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'المندوب'),
               items: [
-                const DropdownMenuItem(child: Text('كل المناديب')),
+                const DropdownMenuItem(child: Text('جميع المندوبين')),
                 for (final g in groups)
                   DropdownMenuItem(
                     value: g['name'] as String,
@@ -166,7 +166,7 @@ class _DueVisitsListState extends State<DueVisitsList> {
               for (final (value, label) in const [
                 (null, 'الكل'),
                 (true, 'لم تتم زيارتهم'),
-                (false, 'متأخرين'),
+                (false, 'متأخرون'),
               ])
                 ChoiceChip(
                   label: Text(label),

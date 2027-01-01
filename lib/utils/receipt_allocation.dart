@@ -58,19 +58,53 @@ Map<String, num> spreadReceipt(
   return result;
 }
 
+/// An invoice nobody approved yet, as `invoice_settlement.waiting` lists it.
+/// It owes nothing in the books, so money for it is kept until it does.
+class WaitingInvoice {
+  const WaitingInvoice({
+    required this.name,
+    required this.total,
+    required this.left,
+    this.state,
+  });
+
+  static WaitingInvoice? of(Object? row) {
+    if (row is! Map || row['name'] is! String || row['left'] is! num) {
+      return null;
+    }
+    return WaitingInvoice(
+      name: row['name'] as String,
+      total: row['grand_total'] as num? ?? 0,
+      left: row['left'] as num,
+      state: row['workflow_state'] as String?,
+    );
+  }
+
+  final String name;
+  final num total;
+
+  /// Still to be collected, after the money already kept for it.
+  final num left;
+  final String? state;
+}
+
 /// Writes the choice into the receipt: only shares above 0, since the server
-/// refuses a 0, or the advance flag and no documents at all.
+/// refuses a 0, or the advance flag and no documents at all. Money for a
+/// waiting invoice is such an advance too, with the invoice named on it.
 void fillReceipt(
   Map<String, dynamic> payload, {
   required Iterable<OutstandingDocument> documents,
   required Map<String, num> shares,
   required bool advance,
+  String? forInvoice,
 }) {
   payload
     ..remove('references')
-    ..remove('custom_keep_as_advance');
-  if (advance) {
+    ..remove('custom_keep_as_advance')
+    ..remove('custom_for_invoice');
+  if (advance || forInvoice != null) {
     payload['custom_keep_as_advance'] = 1;
+    if (forInvoice != null) payload['custom_for_invoice'] = forInvoice;
     return;
   }
   payload['references'] = [

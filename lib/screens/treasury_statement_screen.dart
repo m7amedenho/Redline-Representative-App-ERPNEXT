@@ -136,7 +136,7 @@ class _TreasuryStatementScreenState extends State<TreasuryStatementScreen> {
                     Container(
                       padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
-                        color: AppColors.black,
+                        color: AppColors.deep,
                         borderRadius: BorderRadius.circular(AppRadius.card),
                       ),
                       child: Column(

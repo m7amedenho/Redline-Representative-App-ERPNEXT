@@ -127,7 +127,10 @@ class _DraftCardsState extends State<DraftCards> {
           padding: const EdgeInsets.only(bottom: 16),
           child: Material(
             color: AppColors.white,
-            borderRadius: BorderRadius.circular(AppRadius.card),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.card),
+              side: const BorderSide(color: Color(0xFFEAEAEA)),
+            ),
             clipBehavior: Clip.antiAlias,
             child: ListTile(
               onTap: () => context.push(draft.route),

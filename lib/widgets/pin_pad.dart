@@ -53,7 +53,9 @@ class _PinSheetState extends State<_PinSheet> {
 
   String get _title {
     if (widget.mode == _PinMode.enter) return 'أدخل الرقم السري';
-    return _first == null ? 'اختر رقمًا سريًا من 4 أرقام' : 'أعد إدخال الرقم السري';
+    return _first == null
+        ? 'اختر رقمًا سريًا من 4 أرقام'
+        : 'أعد إدخال الرقم السري';
   }
 
   Future<void> _onDigit(String d) async {
@@ -153,11 +155,7 @@ class _PinSheetState extends State<_PinSheet> {
                 color: AppColors.accent.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
-              child: Icon(
-                Icons.pin_rounded,
-                color: AppColors.accent,
-                size: 28,
-              ),
+              child: Icon(Icons.pin_rounded, color: AppColors.accent, size: 28),
             ),
             const SizedBox(height: 14),
             Text(

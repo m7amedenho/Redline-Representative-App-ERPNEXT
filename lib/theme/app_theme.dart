@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:google_fonts/google_fonts.dart';
 
 /// The app's palette. [accent] belongs to the site, not to the app: it is the
@@ -20,6 +21,39 @@ class AppColors {
 
   /// Needs attention soon.
   static const Color warning = Color(0xFFA85800);
+
+  /// From 1, the same brightness, to 21, black on white.
+  static double contrast(Color a, Color b) {
+    final x = a.computeLuminance() + 0.05, y = b.computeLuminance() + 0.05;
+    return x > y ? x / y : y / x;
+  }
+
+  /// What is written over [background]: light over dark, dark over light.
+  static Color on(Color background) =>
+      contrast(white, background) >= 3 ? white : black;
+
+  /// The company colour as it can be seen on a white page: itself, or darker
+  /// when it is a pale one.
+  static Color get accentInk {
+    var ink = accent;
+    for (var i = 0; i < 12 && contrast(ink, white) < 3; i++) {
+      ink = Color.lerp(ink, black, 0.15)!;
+    }
+    return ink;
+  }
+
+  /// The company colour deep enough for white writing, whatever it is: the
+  /// cards with a total.
+  static Color get deep {
+    var deep = Color.lerp(accent, black, 0.58)!;
+    for (var i = 0; i < 12 && contrast(deep, white) < 7; i++) {
+      deep = Color.lerp(deep, black, 0.15)!;
+    }
+    return deep;
+  }
+
+  /// Around a field or a card on a light page.
+  static const Color line = Color(0xFFCBD0CD);
 }
 
 class AppRadius {
@@ -28,6 +62,64 @@ class AppRadius {
   static const double card = 20.0;
   static const double button = 18.0;
   static const double field = 16.0;
+}
+
+/// The button at the start of the bar: back, or close.
+class _BarButton extends StatelessWidget {
+  const _BarButton(this.icon);
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 42,
+    height: 42,
+    decoration: BoxDecoration(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: AppColors.line),
+    ),
+    child: Icon(icon, size: 21, color: AppColors.black),
+  );
+}
+
+/// The tabs of a screen: a white strip under its title, with the chosen one
+/// in the company colour.
+class AppTabs extends StatelessWidget implements PreferredSizeWidget {
+  const AppTabs({super.key, required this.tabs, this.controller});
+
+  final List<Widget> tabs;
+  final TabController? controller;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(60);
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: 50,
+    margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+    padding: const EdgeInsets.all(4),
+    decoration: BoxDecoration(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(AppRadius.field),
+      border: Border.all(color: AppColors.line),
+    ),
+    child: TabBar(
+      controller: controller,
+      tabs: [
+        for (final tab in tabs)
+          tab is Tab && tab.text != null
+              ? Tab(
+                  height: 40,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(tab.text!),
+                  ),
+                )
+              : tab,
+      ],
+    ),
+  );
 }
 
 class AppTheme {
@@ -46,7 +138,7 @@ class AppTheme {
           brightness: Brightness.light,
         ).copyWith(
           primary: AppColors.accent,
-          onPrimary: AppColors.white,
+          onPrimary: AppColors.on(AppColors.accent),
           secondary: AppColors.black,
           onSecondary: AppColors.white,
           surface: AppColors.white,
@@ -61,14 +153,75 @@ class AppTheme {
       splashColor: AppColors.accent.withValues(alpha: 0.08),
       highlightColor: Colors.transparent,
       appBarTheme: AppBarTheme(
-        backgroundColor: AppColors.white,
+        // The page goes on behind it: a title, not a band of colour.
+        backgroundColor: Colors.transparent,
         foregroundColor: AppColors.black,
         elevation: 0,
-        centerTitle: true,
+        scrolledUnderElevation: 0,
+        centerTitle: false,
+        toolbarHeight: 64,
+        leadingWidth: 68,
+        titleSpacing: 20,
+        actionsPadding: const EdgeInsetsDirectional.only(end: 12),
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
+        titleTextStyle: GoogleFonts.ibmPlexSansArabic(
+          fontSize: 21,
+          fontWeight: FontWeight.w800,
+          color: AppColors.black,
+        ),
+      ),
+      actionIconTheme: ActionIconThemeData(
+        backButtonIconBuilder: (_) =>
+            const _BarButton(Icons.arrow_back_rounded),
+        closeButtonIconBuilder: (_) => const _BarButton(Icons.close_rounded),
+      ),
+      // See [AppTabs], the strip they are in.
+      tabBarTheme: TabBarThemeData(
+        labelColor: AppColors.on(AppColors.accent),
+        unselectedLabelColor: AppColors.midGray,
+        indicator: BoxDecoration(
+          color: AppColors.accent,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        indicatorSize: TabBarIndicatorSize.tab,
+        dividerColor: Colors.transparent,
+        labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+        splashBorderRadius: BorderRadius.circular(12),
+        labelStyle: GoogleFonts.ibmPlexSansArabic(
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+        ),
+        unselectedLabelStyle: GoogleFonts.ibmPlexSansArabic(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: AppColors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.card),
+        ),
         titleTextStyle: GoogleFonts.ibmPlexSansArabic(
           fontSize: 18,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w800,
           color: AppColors.black,
+        ),
+        contentTextStyle: GoogleFonts.ibmPlexSansArabic(
+          fontSize: 14.5,
+          height: 1.6,
+          color: AppColors.black,
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: AppColors.white,
+        surfaceTintColor: Colors.transparent,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: AppColors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.field),
         ),
       ),
       cardTheme: CardThemeData(
@@ -83,7 +236,7 @@ class AppTheme {
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.accent,
-          foregroundColor: AppColors.white,
+          foregroundColor: AppColors.on(AppColors.accent),
           disabledBackgroundColor: AppColors.accent.withValues(alpha: 0.5),
           minimumSize: const Size.fromHeight(56),
           shape: RoundedRectangleBorder(
@@ -98,13 +251,24 @@ class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: AppColors.midGray,
+          foregroundColor: AppColors.accentInk,
+          textStyle: GoogleFonts.ibmPlexSansArabic(fontWeight: FontWeight.w700),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.accentInk,
+          side: BorderSide(color: AppColors.accentInk.withValues(alpha: 0.6)),
+          minimumSize: const Size(64, 48),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.field),
+          ),
           textStyle: GoogleFonts.ibmPlexSansArabic(fontWeight: FontWeight.w700),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.lightGray,
+        fillColor: AppColors.white,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 16,
@@ -115,11 +279,11 @@ class AppTheme {
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.field),
-          borderSide: BorderSide.none,
+          borderSide: const BorderSide(color: AppColors.line),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.field),
-          borderSide: BorderSide(color: AppColors.accent, width: 1.5),
+          borderSide: BorderSide(color: AppColors.accentInk, width: 1.8),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.field),
@@ -127,7 +291,7 @@ class AppTheme {
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.field),
-          borderSide: BorderSide(color: AppColors.accent, width: 1.5),
+          borderSide: BorderSide(color: AppColors.accentInk, width: 1.8),
         ),
         hintStyle: GoogleFonts.ibmPlexSansArabic(color: AppColors.midGray),
         labelStyle: GoogleFonts.ibmPlexSansArabic(color: AppColors.midGray),

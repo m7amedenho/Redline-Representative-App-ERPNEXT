@@ -281,7 +281,7 @@ class _MyExpensesScreenState extends State<MyExpensesScreen> {
           if (mounted) await _load();
         },
         backgroundColor: AppColors.accent,
-        foregroundColor: AppColors.white,
+        foregroundColor: AppColors.on(AppColors.accent),
         icon: const Icon(Icons.add_rounded),
         label: const Text('مصروف جديد'),
       ),
@@ -354,7 +354,7 @@ class _MyExpensesScreenState extends State<MyExpensesScreen> {
   Widget _summaryCard(num total, int count) => Container(
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
-      color: AppColors.black,
+      color: AppColors.deep,
       borderRadius: BorderRadius.circular(AppRadius.card),
     ),
     child: Row(

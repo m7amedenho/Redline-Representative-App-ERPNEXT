@@ -131,6 +131,12 @@ def report(from_date, to_date, sales_person=None, mine=0):
         row.point = point_of(row.pop("location"))
         row.sales_person = row.sales_person or by_owner.get(row.owner, row.owner)
         row.pop("owner")
+    from red_app.visit_day import stops_of
+
+    stops = stops_of([row.name for row in visits])
+    for row in visits:
+        if row.name in stops:
+            row.stops = stops[row.name]
     for row in [*collections, *sales]:
         row.sales_person = row.sales_person or by_user[row.pop("owner")]
         row.pop("owner", None)
@@ -138,13 +144,13 @@ def report(from_date, to_date, sales_person=None, mine=0):
     for row in sales:
         row.pending = row.pop("docstatus") == 0
 
-    from red_app.field_operations import visit_type_options
+    from red_app.field_operations import split_visit_types, visit_type_options
 
     types = visit_type_options()
     return {
         "from_date": str(start), "to_date": str(end),
         "currency": frappe.db.get_default("currency") or "",
-        "visit_types": types + sorted({v.visit_type for v in visits} - set(types)),
+        "visit_types": types + sorted({t for v in visits for t in split_visit_types(v.visit_type)} - set(types)),
         "choices": [{"name": p.name, "label": _label(p)} for p in allowed],
         "reps": [{"name": p.name, "label": _label(p),
                   **totals(p.name, visits, collections, sales)} for p in reps],
@@ -153,10 +159,13 @@ def report(from_date, to_date, sales_person=None, mine=0):
 
 
 def totals(rep, visits, collections, sales):
+    from red_app.field_operations import split_visit_types
+
     mine = [v for v in visits if v["sales_person"] == rep]
     types = {}
     for visit in mine:
-        types[visit["visit_type"]] = types.get(visit["visit_type"], 0) + 1
+        for kind in split_visit_types(visit["visit_type"]):
+            types[kind] = types.get(kind, 0) + 1
     return {
         "visits": len(mine), "customers": len({v["customer"] or v.get("customer_name") for v in mine}), "types": types,
         "collections": round(sum(c["amount"] for c in collections if c["sales_person"] == rep), 2),

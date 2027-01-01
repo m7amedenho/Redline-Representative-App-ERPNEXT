@@ -5,7 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
 import '../utils/money.dart';
-import '../widgets/invoice_receipt.dart';
+import '../widgets/refusal_card.dart';
 import '../widgets/leave_guard.dart';
 import '../widgets/attachment_field.dart';
 import '../utils/attachment_draft.dart';
@@ -26,7 +26,10 @@ import '../utils/html_text.dart';
 import '../widgets/log_visit_prompt.dart';
 import '../widgets/draft_notice.dart';
 import '../widgets/editable_quantity.dart';
+import '../widgets/form_parts.dart';
+import '../widgets/item_picker.dart';
 import '../widgets/search_picker.dart';
+import '../widgets/source_document_picker.dart';
 import '../widgets/swipe_to_confirm_button.dart';
 import 'all_sales_invoices_screen.dart';
 import 'document_detail_screen.dart';
@@ -159,6 +162,26 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
 
   /// An invoice made from a document stays in that document's company.
   String? _sourceCompany;
+
+  /// The document as it was in the list, to show which one it is.
+  Map<String, dynamic>? _sourceInfo;
+
+  /// Lets go of the source document, and of the rows that came from it: each
+  /// carries its own link to it.
+  void _unlink() {
+    _sourceDoc = null;
+    _sourceCompany = null;
+    _sourceInfo = null;
+    _lines.removeWhere((line) => line.sourceRow != null);
+  }
+
+  /// No more comes back than was sold; no more is sold than the batch has.
+  double? _maximum(_InvoiceLine line) {
+    if (!_isReturn) return line.batchAvailableQty;
+    final sold = line.sourceRow?['qty'];
+    return _sourceDoc == null || sold is! num ? null : sold.toDouble().abs();
+  }
+
   bool _loadingDraft = false;
 
   /// Return/credit-note mode — negates every line's quantity at submit
@@ -184,17 +207,11 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       _termsController.addListener(_draft.touch);
       _paperInvoiceNumberController.addListener(_draft.touch);
       _attachments.addListener(_draft.touch);
-      _receipt.addListener(_onReceipt);
       unawaited(_restoreDraft());
     }
   }
 
   final _attachments = AttachmentDraft();
-  final _receipt = InvoiceReceipt();
-
-  /// Money is taken only with a new invoice, never with a return.
-  bool get _takesMoney => !_isEditing && !_isReturn;
-  num get _collected => _takesMoney ? _receipt.paidOf(_grandTotal) ?? 0 : 0;
 
   late final FormDraft _draft = FormDraft('sales-invoice', _toDraft);
 
@@ -229,15 +246,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
           'paperNumber': _paperInvoiceNumberController.text,
           'sourceDoc': pickedToJson(_sourceDoc),
           'sourceCompany': _sourceCompany,
+          'sourceInfo': _sourceInfo,
           'isReturn': _isReturn,
           'files': _attachments.paths,
-          'receipt': _receipt.toDraft(),
         };
-
-  void _onReceipt() {
-    _draft.touch();
-    if (mounted) setState(() {});
-  }
 
   Future<void> _restoreDraft() async {
     final kept = await _draft.load();
@@ -274,10 +286,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       _paperInvoiceNumberController.text = data['paperNumber'] as String;
       _sourceDoc = pickedFromJson(data['sourceDoc']);
       _sourceCompany = data['sourceCompany'] as String?;
+      _sourceInfo = data['sourceInfo'] as Map<String, dynamic>?;
       _isReturn = data['isReturn'] as bool;
     });
     _attachments.restore((data['files'] as List).cast<String>());
-    _receipt.restore(data['receipt']);
     if (terms != null) unawaited(_applyPaymentTerms(terms));
     if (customer != null) await _loadCustomerDetails(customer);
   }
@@ -354,7 +366,6 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     _tabController.dispose();
     _termsController.dispose();
     _paperInvoiceNumberController.dispose();
-    _receipt.dispose();
     // Still being saved: the files are on their way to the queue.
     if (!_submitting) _attachments.dispose(keepFiles: _draft.isKept);
     super.dispose();
@@ -570,7 +581,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         result.name,
       ).timeout(const Duration(seconds: 2));
       if (customerDoc.isEmpty) {
-        _creditLimitStatus = 'تعذر جلب بيانات العميل من الخادم';
+        _creditLimitStatus = 'تعذّر تحميل بيانات العميل';
         _priceListStatus = _creditLimitStatus;
       } else {
         // Credit limit lives in the `credit_limits` child table (rows of
@@ -595,17 +606,14 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
           matchedRow ??= rows.first;
           final limit = matchedRow['credit_limit'] as num?;
           if (limit == null || limit == 0) {
-            _creditLimitStatus =
-                'سقف الدين لهذا العميل مسجّل بقيمة صفر أو فارغة';
+            _creditLimitStatus = 'لم يُحدَّد سقف دين لهذا العميل';
           } else {
             _creditLimit = limit;
           }
         } else if (creditLimitRows is List) {
-          _creditLimitStatus =
-              'لا يوجد سقف دين مسجّل لهذا العميل (جدول الحدود فارغ)';
+          _creditLimitStatus = 'لم يُحدَّد سقف دين لهذا العميل';
         } else {
-          _creditLimitStatus =
-              'حقل حدود الائتمان غير ظاهر لحسابك (على الأغلب محمي بصلاحية على الخادم)';
+          _creditLimitStatus = 'سقف الدين غير متاح';
         }
 
         _priceList = customerDoc['default_price_list'] as String?;
@@ -613,13 +621,11 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
           _priceList = await ErpService.getSellingSettingsPriceList();
         }
         if (_priceList == null) {
-          _priceListStatus =
-              'لا توجد قائمة أسعار افتراضية للعميل ولا في إعدادات البيع';
+          _priceListStatus = 'لم تُحدَّد قائمة أسعار لهذا العميل';
         }
       }
     } catch (e) {
-      _creditLimitStatus =
-          'فشل الاتصال بالخادم أثناء جلب بيانات العميل: ${errorText(e)}';
+      _creditLimitStatus = 'تعذّر تحميل بيانات العميل. ${errorText(e)}';
       _priceListStatus = _creditLimitStatus;
     }
 
@@ -631,7 +637,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       result.name,
     ).timeout(const Duration(seconds: 2), onTimeout: () => null);
     if (outstanding == null) {
-      _outstandingStatus = 'تعذر جلب المديونية الحالية لهذا العميل';
+      _outstandingStatus = 'المديونية غير متاحة حاليًا';
     } else {
       _currentOutstanding = outstanding;
     }
@@ -756,71 +762,78 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     );
   }
 
-  Future<void> _addItem() async {
-    final result = await showSearchPicker(
-      context: context,
-      title: 'اختر صنف',
-      hintText: 'ابحث باسم الصنف...',
-      search: (query) async {
-        final list = await CacheService.getSearchListCached(
-          cacheDoctype: 'Item_master',
-          query: query,
-          fetch: () => ErpService.getList(
-            'Item',
-            filters: query.isEmpty
-                ? null
-                : [
-                    ['item_name', 'like', arabicLike(query)],
-                  ],
-            fields: const ['name', 'item_name'],
-            limit: 100,
-          ),
-        );
-        return list
-            .map(
-              (i) => PickedRecord(
-                name: i['name'] as String,
-                label: (i['item_name'] as String?) ?? i['name'] as String,
-              ),
-            )
-            .toList();
-      },
-    );
-    if (result == null) return;
+  Map<String, double> get _taken {
+    final taken = <String, double>{};
+    for (final line in _lines) {
+      taken[line.itemCode] = (taken[line.itemCode] ?? 0) + line.qty;
+    }
+    return taken;
+  }
 
-    final line = _InvoiceLine(itemCode: result.name, itemName: result.label);
-
-    bool hasBatchNo = false;
+  /// Which of the items go by batch or by serial number, as the phone last
+  /// knew it when the server cannot be asked.
+  Future<Map<String, Map<String, dynamic>>> _trackedItems(
+    List<String> codes,
+  ) async {
+    var rows = const <Map<String, dynamic>>[];
     try {
-      final itemRows = await ErpService.getList(
+      rows = await ErpService.getList(
         'Item',
         filters: [
-          ['name', '=', result.name],
+          ['name', 'in', codes],
         ],
-        fields: const ['has_batch_no', 'has_serial_no'],
-        limit: 1,
+        fields: const ['name', 'has_batch_no', 'has_serial_no'],
+        limit: codes.length,
       );
-      hasBatchNo = itemRows.isNotEmpty && itemRows.first['has_batch_no'] == 1;
-      line.hasSerialNo =
-          itemRows.isNotEmpty && itemRows.first['has_serial_no'] == 1;
     } catch (_) {
-      // فشل التحقق يترك الصنف عاديًا (بدون لوط) بدل ما يوقف الإضافة بالكامل.
+      final kept = await CacheService.read('Item_master', 'master');
+      rows = kept?.rows ?? const [];
     }
+    return {for (final row in rows) row['name'] as String: row};
+  }
 
-    if (hasBatchNo) {
-      final picked = await _pickBatchForLine(line);
-      if (!picked) {
-        return; // الصنف ده لازم لوط — من غير ما يختار واحد، مش بيتضاف خالص.
+  Future<void> _addItem() async {
+    final priceList = _priceList;
+    final picked = await showItemPicker(
+      context,
+      title: _isReturn ? 'اختيار الأصناف المرتجعة' : 'اختيار الأصناف',
+      prices: priceList == null ? null : () => pricesIn(priceList),
+      // What comes back is not taken from the car.
+      stock: _isReturn ? null : carStock,
+      taken: _taken,
+    );
+    if (picked.isEmpty || !mounted) return;
+
+    final tracked = await _trackedItems([for (final i in picked) i.code]);
+    for (final item in picked) {
+      if (!mounted) return;
+      final batch = tracked[item.code]?['has_batch_no'] == 1;
+      final serial = tracked[item.code]?['has_serial_no'] == 1;
+      final same = batch || serial
+          ? null
+          : _lines
+                .where(
+                  (l) =>
+                      l.itemCode == item.code &&
+                      l.sourceRow == null &&
+                      l.batchNo == null &&
+                      !l.hasSerialNo,
+                )
+                .firstOrNull;
+      if (same != null) {
+        setState(() => same.qty += item.quantity);
+        continue;
       }
+      final line = _InvoiceLine(itemCode: item.code, itemName: item.name)
+        ..qty = item.quantity
+        ..hasSerialNo = serial;
+      // الصنف ده لازم لوط — من غير ما يختار واحد، مش بيتضاف خالص.
+      if (batch && !await _pickBatchForLine(line)) continue;
+      if (serial && !await _pickSerialsForLine(line)) continue;
+      if (!mounted) return;
+      setState(() => _lines.add(line));
+      await _fetchPriceForLine(line);
     }
-
-    if (line.hasSerialNo) {
-      final picked = await _pickSerialsForLine(line);
-      if (!picked) return;
-    }
-
-    setState(() => _lines.add(line));
-    await _fetchPriceForLine(line);
   }
 
   /// يجمع كل اللوطات المتاحة فعليًا (كمية > 0) لـ[line.itemCode] في كل
@@ -835,7 +848,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'هذا الصنف يتطلب رقم لوط، ولا يوجد مخزن مسجل على حسابك',
+              'هذا الصنف يتطلب رقم تشغيلة، ولا يوجد مخزن مسجل على حسابك',
             ),
           ),
         );
@@ -861,7 +874,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'لا يوجد رصيد من أي لوط لصنف "${line.itemName}" في مخزنك',
+              'لا يوجد رصيد من أي تشغيلة للصنف "${line.itemName}" في مخزنك',
             ),
           ),
         );
@@ -886,7 +899,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(
-                  'اختر رقم اللوط - ${line.itemName}',
+                  'اختر رقم التشغيلة - ${line.itemName}',
                   style: const TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 15,
@@ -924,7 +937,9 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     // Cap rather than reset — a line converted from a source order/return
     // already carries a real quantity that must survive this step; a
     // freshly hand-added line is always 1 already at this point.
-    if (line.batchAvailableQty != null && line.qty > line.batchAvailableQty!) {
+    if (!_isReturn &&
+        line.batchAvailableQty != null &&
+        line.qty > line.batchAvailableQty!) {
       line.qty = line.batchAvailableQty!;
     }
     return true;
@@ -969,7 +984,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'لا توجد أرقام سيريال متاحة لهذا الصنف في مخزن السيارة',
+              'لا توجد أرقام تسلسلية متاحة لهذا الصنف في مخزن السيارة',
             ),
           ),
         );
@@ -983,7 +998,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('اختر أرقام السيريال'),
+          title: const Text('اختر الأرقام التسلسلية'),
           content: SizedBox(
             width: double.maxFinite,
             child: ListView(
@@ -1068,7 +1083,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'أُزيلت من الفاتورة أصناف تتطلب رقم لوط ولم يُختر لها (${toRemove.length})',
+            'أُزيلت من الفاتورة أصناف تتطلب رقم تشغيلة ولم يُختر لها (${toRemove.length})',
           ),
         ),
       );
@@ -1135,9 +1150,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       }
       final rate = prices.first['price_list_rate'] as num?;
       if (rate == null) {
-        setState(
-          () => line.priceStatus = 'سعر مسجل لهذا الصنف لكن قيمته فارغة',
-        );
+        setState(() => line.priceStatus = 'لم يُحدَّد سعر لهذا الصنف');
       } else {
         setState(() {
           line.unitPrice = rate;
@@ -1146,60 +1159,9 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       }
     } catch (e) {
       if (mounted) {
-        setState(
-          () =>
-              line.priceStatus = 'فشل الاتصال أثناء جلب السعر: ${errorText(e)}',
-        );
+        setState(() => line.priceStatus = 'تعذّر تحميل السعر. ${errorText(e)}');
       }
     }
-  }
-
-  Future<void> _pickWarehouseForLine(_InvoiceLine line) async {
-    // Invoices may only consume confirmed stock in the rep's car warehouse.
-    // Transit stock remains visible in stock movement, never in selling.
-    final sellingWarehouses = await ErpService.getCurrentRepSellingWarehouses();
-    if (!mounted) return;
-    if (sellingWarehouses.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('لا يوجد مخزن سيارة مرتبط بالمندوب')),
-      );
-      return;
-    }
-    setState(() => line.warehouse = sellingWarehouses.first);
-    final result = await showSearchPicker(
-      context: context,
-      title: 'اختر المخزن',
-      hintText: 'ابحث باسم المخزن...',
-      search: (query) async {
-        final list = await CacheService.getSearchListCached(
-          cacheDoctype: 'Warehouse_master',
-          query: query,
-          fetch: () => ErpService.getList(
-            'Warehouse',
-            filters: [
-              ['name', 'in', sellingWarehouses],
-              ['disabled', '=', 0],
-              ['is_group', '=', 0],
-              if (query.isNotEmpty)
-                ['warehouse_name', 'like', arabicLike(query)],
-            ],
-            fields: const ['name', 'warehouse_name'],
-            limit: 20,
-          ),
-          searchFilter: (row) => sellingWarehouses.contains(row['name']),
-        );
-        return list
-            .map(
-              (w) => PickedRecord(
-                name: w['name'] as String,
-                label: (w['warehouse_name'] as String?) ?? w['name'] as String,
-              ),
-            )
-            .toList();
-      },
-    );
-    if (result == null) return;
-    setState(() => line.warehouse = result.name);
   }
 
   Future<void> _pickPriceList() async {
@@ -1301,10 +1263,9 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         result.name,
       );
       if (template.isEmpty) {
-        _paymentScheduleStatus = 'تعذر جلب تفاصيل القالب من الخادم';
+        _paymentScheduleStatus = 'تعذّر تحميل تفاصيل الدفعات';
       } else if (!template.containsKey('terms')) {
-        _paymentScheduleStatus =
-            'حقل تفاصيل الدفعات غير ظاهر لحسابك (على الأغلب محمي بصلاحية على الخادم)';
+        _paymentScheduleStatus = 'تفاصيل الدفعات غير متاحة';
       } else {
         final terms = template['terms'];
         if (terms is List && terms.isNotEmpty) {
@@ -1457,34 +1418,24 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     if (currentOutstanding == null) return true;
 
     try {
-      // What is paid on the spot is no debt.
-      final paid = _collected;
-      final projected = currentOutstanding + grandTotal - paid;
+      final projected = currentOutstanding + grandTotal;
       if (projected <= creditLimit) return true;
 
       if (!mounted) return false;
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadius.card),
+      await showRefusal(
+        context,
+        kind: Refusal.limit,
+        message:
+            'لا يمكن إصدار الفاتورة لأنها تتجاوز سقف الدين المسموح لهذا العميل.',
+        lines: [
+          ('سقف الدين المسموح', '${formatMoney(creditLimit, 0)} ج.م'),
+          (
+            'مديونية العميل الحالية',
+            '${formatMoney(currentOutstanding, 0)} ج.م',
           ),
-          title: const Text('تخطي سقف الدين'),
-          content: Text(
-            'سقف الدين المسموح: ${formatMoney(creditLimit, 0)} ج.م\n'
-            'مديونية العميل الحالية: ${formatMoney(currentOutstanding, 0)} ج.م\n'
-            'إجمالي هذه الفاتورة: ${formatMoney(grandTotal)} ج.م\n'
-            '${paid > 0 ? 'المحصّل الآن: ${formatMoney(paid)} ج.م\n' : ''}'
-            'الإجمالي بعد الفاتورة: ${formatMoney(projected)} ج.م\n\n'
-            'لا يمكن إصدار الفاتورة لأنها ستتجاوز سقف الدين المسموح لهذا العميل.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('حسنًا'),
-            ),
-          ],
-        ),
+          ('إجمالي هذه الفاتورة', '${formatMoney(grandTotal)} ج.م'),
+          ('الإجمالي بعد الفاتورة', '${formatMoney(projected)} ج.م'),
+        ],
       );
       return false;
     } catch (_) {
@@ -1554,23 +1505,14 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       if (fix != null) await fix();
       if (!mounted) return null;
 
-      final retry = Completer<void>();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            _locationStatus ?? 'يجب تفعيل الموقع (GPS) قبل الإرسال',
-          ),
-          duration: const Duration(seconds: 12),
-          action: SnackBarAction(
-            label: 'أعد المحاولة',
-            onPressed: () {
-              if (!retry.isCompleted) retry.complete();
-            },
-          ),
-        ),
+      // Backing out ends the saving; the form stays as it is.
+      final again = await showRefusal(
+        context,
+        kind: Refusal.location,
+        message: _locationStatus ?? 'يجب تفعيل الموقع (GPS) قبل الإرسال',
+        action: ('أعد المحاولة', () {}),
       );
-      await retry.future;
-      if (!mounted) return null;
+      if (!again || !mounted) return null;
     }
   }
 
@@ -1578,59 +1520,21 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
   /// it) or Sales Invoice (crediting a return against it) — never
   /// required, just a shortcut. [isOrder] picks which doctype/RPC.
   Future<void> _pickSourceDoc({required bool isOrder}) async {
-    final result = await showSearchPicker(
-      context: context,
-      title: isOrder ? 'اختر طلبية' : 'اختر فاتورة أصلية',
-      hintText: 'ابحث بالرقم أو اسم العميل...',
-      search: (query) async {
-        final doctype = isOrder ? 'Sales Order' : 'Sales Invoice';
-        // Orders: only approved ones that still have something left to
-        // invoice. Invoices (for a linked return): only submitted ones —
-        // can't return a Draft that was never actually issued.
-        final filters = <List<dynamic>>[
-          ['docstatus', '=', 1],
-          if (isOrder) ['billing_status', '!=', 'Fully Billed'],
-          if (query.isNotEmpty) ['customer_name', 'like', arabicLike(query)],
-        ];
-        final list = await ErpService.getList(
-          doctype,
-          filters: filters,
-          fields: [
-            'name',
-            'customer',
-            'customer_name',
-            'grand_total',
-            if (isOrder) 'per_billed',
-          ],
-          limit: 20,
-        );
-        return list.map((d) {
-          final grandTotal = d['grand_total'] as num?;
-          // For an order, what's actually useful to see here isn't its
-          // full total — it's how much of that is STILL unbilled
-          // (`per_billed`, standard field), since that's what this
-          // pick is actually going to invoice.
-          final perBilled = (d['per_billed'] as num?) ?? 0;
-          final remaining = isOrder && grandTotal != null
-              ? grandTotal * (100 - perBilled) / 100
-              : grandTotal;
-          return PickedRecord(
-            name: d['name'] as String,
-            label:
-                '${d['name']} | ${(d['customer_name'] as String?) ?? (d['customer'] as String?) ?? ''}',
-            subtitle: remaining != null
-                ? (isOrder
-                      ? 'المتبقي للفوترة: ${formatMoney(remaining)}'
-                      : 'الإجمالي: $remaining')
-                : null,
-          );
-        }).toList();
-      },
+    final row = await showSourceDocumentPicker(
+      context,
+      order: isOrder,
+      customer: _customer,
     );
-    if (result == null) return;
+    if (row == null || !mounted) return;
+    final result = PickedRecord(
+      name: row['name'] as String,
+      label: row['name'] as String,
+    );
 
     setState(() {
       _sourceDoc = result;
+      _sourceInfo = row;
+      _isReturn = !isOrder;
       _sourceCompany = null;
       _loadingDraft = true;
       _error = null;
@@ -1642,7 +1546,6 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
           : await ErpService.makeSalesReturn(result.name);
       if (!mounted) return;
       setState(() {
-        if (!isOrder) _isReturn = true;
         _sourceCompany = draft['company'] as String?;
         final customerName = draft['customer'] as String?;
         if (customerName != null) {
@@ -1675,6 +1578,8 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       }
     } catch (e) {
       if (!mounted) return;
+      // Not filled in from it, so not linked to it either.
+      setState(_unlink);
       final message = handleErpError(context, e);
       if (message == null) return;
       setState(() => _error = message);
@@ -1708,10 +1613,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     }
     for (final entry in batchTotals.entries) {
       final available = batchAvailable[entry.key];
-      if (available != null && entry.value > available) {
+      if (!_isReturn && available != null && entry.value > available) {
         setState(() {
           _error =
-              'الكمية المطلوبة من إحدى الدفعات أكبر من المتاح في مخزن السيارة';
+              'الكمية المطلوبة من إحدى التشغيلات أكبر من المتاح في مخزن السيارة';
         });
         return false;
       }
@@ -1719,7 +1624,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     for (final line in _lines.where((line) => line.hasSerialNo)) {
       if (line.serialNos.isEmpty || line.qty != line.serialNos.length) {
         setState(() {
-          _error = 'اختر رقم سيريال لكل وحدة من الصنف ${line.itemName}';
+          _error = 'اختر رقمًا تسلسليًا لكل وحدة من الصنف ${line.itemName}';
         });
         return false;
       }
@@ -1730,7 +1635,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     // The rep decides on the advance before anything is saved; backing out
     // of the dialog cancels the save.
     bool? applyAdvance;
-    if (_hasAdvance && _collected <= 0) {
+    if (_hasAdvance) {
       applyAdvance = await _askApplyAdvance();
       if (applyAdvance == null) return false;
     }
@@ -1820,7 +1725,6 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
         if (applyAdvance != null)
           'allocate_advances_automatically': applyAdvance ? 1 : 0,
         if (applyAdvance == false && widget.editDoc != null) 'advances': [],
-        if (_takesMoney) ErpService.receiptKey: ?_receipt.toServer(_grandTotal),
       };
 
       final editDoc = widget.editDoc;
@@ -1962,6 +1866,16 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       if (!mounted) return false;
       final message = handleErpError(context, e);
       if (message != null) setState(() => _error = message);
+      showServerRefusal(
+        context,
+        e,
+        action: (kind) => kind == Refusal.noLimit && _customer != null
+            ? (
+                'الذهاب إلى التحصيل',
+                () => context.push('/payment-entry', extra: _customer),
+              )
+            : null,
+      );
       return false;
     } finally {
       _draft.sent();
@@ -1989,9 +1903,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     _paymentScheduleStatus = null;
     _locationStatus = null;
     _sourceDoc = null;
+    _sourceCompany = null;
+    _sourceInfo = null;
     _isReturn = false;
     _advance = null;
-    _receipt.clear();
   }
 
   bool get _onAllInvoicesTab => !_isEditing && _tabController.index == 1;
@@ -2001,8 +1916,7 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       !_onAllInvoicesTab &&
       _customer != null &&
       _lines.isNotEmpty &&
-      _paperInvoiceNumberController.text.trim().isNotEmpty &&
-      (!_takesMoney || _receipt.problem(_grandTotal) == null);
+      _paperInvoiceNumberController.text.trim().isNotEmpty;
 
   /// What was entered, to tell whether leaving would lose anything.
   String _entered() => [
@@ -2011,7 +1925,6 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
     _paymentTerms?.name,
     _paperInvoiceNumberController.text.trim(),
     _termsController.text,
-    _receipt.toDraft(),
     ..._attachments.paths,
   ].join('|');
 
@@ -2029,13 +1942,10 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
           title: Text(_isEditing ? 'تعديل الفاتورة' : 'فاتورة مبيعات'),
           bottom: _isEditing
               ? null
-              : TabBar(
+              : AppTabs(
                   controller: _tabController,
-                  labelColor: AppColors.accent,
-                  unselectedLabelColor: AppColors.midGray,
-                  indicatorColor: AppColors.accent,
                   tabs: const [
-                    Tab(text: 'إصدار فاتورة'),
+                    Tab(text: 'فاتورة جديدة'),
                     Tab(text: 'كل الفواتير'),
                   ],
                 ),
@@ -2053,21 +1963,21 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
                 ),
               ),
               if (!_onAllInvoicesTab)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                  child: Opacity(
-                    opacity: _canSubmit ? 1 : 0.4,
-                    child: IgnorePointer(
-                      ignoring: !_canSubmit,
-                      child: SwipeToConfirmButton(
-                        label: _isReturn
-                            ? 'اسحب لحفظ المرتجع'
-                            : 'اسحب لحفظ الفاتورة',
-                        confirmedLabel: 'تم الحفظ',
-                        onConfirmed: _submit,
-                        wasQueued: () => _lastSubmitWasQueued,
-                      ),
-                    ),
+                SubmitBar(
+                  enabled: _canSubmit,
+                  missing: [
+                    if (_customer == null) 'العميل',
+                    if (_lines.isEmpty) 'الأصناف',
+                    if (_paperInvoiceNumberController.text.trim().isEmpty)
+                      'رقم الفاتورة الورقية',
+                  ],
+                  child: SwipeToConfirmButton(
+                    label: _isReturn
+                        ? 'اسحب لحفظ المرتجع'
+                        : 'اسحب لحفظ الفاتورة',
+                    confirmedLabel: 'تم الحفظ',
+                    onConfirmed: _submit,
+                    wasQueued: () => _lastSubmitWasQueued,
                   ),
                 ),
             ],
@@ -2085,160 +1995,52 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
       children: [
         if (_restoredAt case final at?)
           RestoredNotice(at: at, onRestart: _startOver),
-        // Optional shortcuts — never required, just prefill the form below.
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            OutlinedButton.icon(
-              onPressed: () => _pickSourceDoc(isOrder: true),
-              icon: const Icon(Icons.receipt_long_rounded, size: 16),
-              label: const Text('تحويل من طلبية'),
-            ),
-            FilterChip(
-              label: const Text('فاتورة مرتجع'),
-              selected: _isReturn,
-              onSelected: (v) => setState(() => _isReturn = v),
-              selectedColor: AppColors.accent.withValues(alpha: 0.15),
-              checkmarkColor: AppColors.accent,
-              labelStyle: TextStyle(
-                color: _isReturn ? AppColors.accent : AppColors.black,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (_isReturn)
-              OutlinedButton.icon(
-                onPressed: () => _pickSourceDoc(isOrder: false),
-                icon: const Icon(Icons.link_rounded, size: 16),
-                label: const Text('ربط بفاتورة أصلية '),
-              ),
-          ],
-        ),
-        if (_sourceDoc != null) ...[
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Icon(
-                _isReturn
-                    ? Icons.assignment_return_rounded
-                    : Icons.link_rounded,
-                size: 14,
-                color: AppColors.midGray,
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  'مبني على: ${_sourceDoc!.name}',
-                  style: const TextStyle(
-                    color: AppColors.midGray,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-              if (_loadingDraft)
-                const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              else
-                TextButton(
-                  onPressed: () => setState(() => _sourceDoc = null),
-                  child: const Text(
-                    'إلغاء الربط',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ),
-            ],
-          ),
-        ],
-        if (_isReturn) ...[
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: AppColors.accent.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(AppRadius.card),
-            ),
-            child: Text(
-              'وضع المرتجع مفعّل - تُعاد الكميات فعليًا إلى المخزن، وتُسجَّل الفاتورة كإشعار دائن.',
-              style: TextStyle(color: AppColors.accent, fontSize: 12),
-            ),
-          ),
-        ],
-        const SizedBox(height: 20),
-        _pickerCard(
-          label: _customer?.label ?? 'اختر العميل',
+        if (!_isEditing) _kinds(),
+        if (_isReturn || _sourceDoc != null) _sourceCard(),
+        FormStep(1, 'العميل', done: _customer != null),
+        PickerField(
           icon: Icons.storefront_rounded,
-          onTap: _pickCustomer,
-          trailing: _loadingPartyDetails
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : null,
+          hint: 'اختر العميل',
+          value: _customer?.label,
+          // The customer of a linked document is the customer of this one.
+          onTap: _sourceDoc == null ? _pickCustomer : null,
+          busy: _loadingPartyDetails,
         ),
         if (_customer != null && !_loadingPartyDetails) ...[
           if (_hasAdvance) ...[const SizedBox(height: 8), _buildAdvanceCard()],
-          if (_customer!.subtitle != null) ...[
-            const SizedBox(height: 6),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Text(
-                'المنطقة: ${_customer!.subtitle}',
-                style: const TextStyle(color: AppColors.midGray, fontSize: 12),
+          FactsCard(
+            [
+              ('المنطقة', _customer!.subtitle),
+              (
+                'المديونية الحالية',
+                _currentOutstanding != null
+                    ? '${formatMoney(_currentOutstanding!)} ج.م'
+                    : _outstandingStatus,
               ),
-            ),
-          ],
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              _creditLimit != null
-                  ? 'سقف الدين: ${formatMoney(_creditLimit!, 0)} ج.م'
-                  : (_creditLimitStatus ?? 'سقف الدين غير متاح'),
-              style: const TextStyle(color: AppColors.midGray, fontSize: 12),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              _currentOutstanding != null
-                  ? 'المديونية الحالية: ${formatMoney(_currentOutstanding!, 0)} ج.م'
-                  : (_outstandingStatus ?? 'المديونية الحالية غير متاحة'),
-              style: const TextStyle(color: AppColors.midGray, fontSize: 12),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: _priceList != null
-                ? Text(
-                    'قائمة الأسعار: $_priceList',
-                    style: const TextStyle(
-                      color: AppColors.midGray,
-                      fontSize: 12,
-                    ),
-                  )
+              (
+                'سقف الدين',
+                _creditLimit != null
+                    ? '${formatMoney(_creditLimit!)} ج.م'
+                    : _creditLimitStatus,
+              ),
+              ('قائمة الأسعار', _priceList),
+            ],
+            footer: _priceList != null
+                ? null
                 : Row(
                     children: [
                       Expanded(
                         child: Text(
                           _priceListStatus ?? 'قائمة الأسعار غير متاحة',
                           style: const TextStyle(
-                            color: AppColors.midGray,
-                            fontSize: 12,
+                            color: AppColors.warning,
+                            fontSize: 13,
                           ),
                         ),
                       ),
                       TextButton(
                         onPressed: _pickPriceList,
-                        child: const Text(
-                          'اختيار يدوي',
-                          style: TextStyle(fontSize: 12),
-                        ),
+                        child: const Text('اختيار القائمة'),
                       ),
                     ],
                   ),
@@ -2249,361 +2051,395 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
             !_isReturn &&
             (_lines.isEmpty || _repeating))
           _repeatButton(),
-        const SizedBox(height: 20),
-        const Text(
-          'رقم الفاتورة الورقية *',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+        const SizedBox(height: 24),
+        FormStep(
+          2,
+          _isReturn ? 'الأصناف المرتجعة' : 'الأصناف',
+          done: _lines.isNotEmpty,
         ),
-        const SizedBox(height: 8),
+        for (final (index, line) in _lines.indexed)
+          ItemLineCard(
+            name: line.itemName,
+            quantity: line.qty,
+            price: line.unitPrice,
+            priceNote: line.priceStatus,
+            maximum: _maximum(line),
+            fixed: line.hasSerialNo,
+            onQuantity: (qty) => setState(() => line.qty = qty),
+            onRemove: () => setState(() => _lines.removeAt(index)),
+            more: [
+              if (line.batchNo != null) ...[
+                _lineLink(
+                  Icons.inventory_2_outlined,
+                  'التشغيلة: ${line.batchNo}'
+                  '${line.batchExpiryDate != null ? ' | الصلاحية: ${line.batchExpiryDate}' : ''}',
+                  () async {
+                    final picked = await _pickBatchForLine(line);
+                    if (picked && line.hasSerialNo) {
+                      line.serialNos.clear();
+                      await _pickSerialsForLine(line);
+                    }
+                    if (picked && mounted) setState(() {});
+                  },
+                ),
+                _lineLink(
+                  Icons.call_split_rounded,
+                  'إضافة تشغيلة أخرى لنفس الصنف',
+                  () => _addAnotherBatch(line),
+                ),
+              ],
+              if (line.hasSerialNo)
+                _lineLink(
+                  Icons.tag_rounded,
+                  'الأرقام التسلسلية: ${line.serialNos.join('، ')}',
+                  () async {
+                    if (await _pickSerialsForLine(line) && mounted) {
+                      setState(() {});
+                    }
+                  },
+                ),
+            ],
+          ),
+        AddButton(
+          label: _lines.isEmpty ? 'إضافة صنف' : 'إضافة صنف آخر',
+          onPressed: _addItem,
+        ),
+        if (_lines.isNotEmpty)
+          TotalCard(
+            label: _isReturn ? 'إجمالي المرتجع' : 'الإجمالي',
+            value: grandTotal != null
+                ? '${formatMoney(grandTotal)} ج.م'
+                : 'غير مكتمل لعدم توفر بعض الأسعار',
+          ),
+        const SizedBox(height: 24),
+        FormStep(
+          3,
+          'بيانات الفاتورة',
+          done: _paperInvoiceNumberController.text.trim().isNotEmpty,
+        ),
+        const FieldLabel('رقم الفاتورة الورقية'),
         TextFormField(
           controller: _paperInvoiceNumberController,
           decoration: const InputDecoration(
-            hintText: 'رقم الفاتورة في الدفتر الورقي',
+            hintText: 'الرقم المدوَّن في الدفتر الورقي',
           ),
           onChanged: (_) => setState(() {}),
         ),
-        const SizedBox(height: 24),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'الأصناف',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-            ),
-            TextButton.icon(
-              onPressed: _addItem,
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('إضافة صنف'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (_lines.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(AppRadius.card),
-            ),
-            child: const Center(
-              child: Text(
-                'لم تُضف أي أصناف بعد',
-                style: TextStyle(color: AppColors.midGray),
-              ),
-            ),
-          )
-        else
-          ..._lines.asMap().entries.map((entry) {
-            final index = entry.key;
-            final line = entry.value;
-            return Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.white,
-                borderRadius: BorderRadius.circular(AppRadius.card),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          line.itemName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            icon: const Icon(
-                              Icons.remove_circle_outline_rounded,
-                              size: 20,
-                            ),
-                            color: AppColors.danger,
-                            visualDensity: VisualDensity.compact,
-                            onPressed: !line.hasSerialNo && line.qty > 1
-                                ? () => setState(() => line.qty -= 1)
-                                : null,
-                          ),
-                          EditableQuantity(
-                            value: line.qty,
-                            maximum: line.batchAvailableQty,
-                            enabled: !line.hasSerialNo,
-                            onChanged: (qty) => setState(() => line.qty = qty),
-                          ),
-                          IconButton(
-                            icon: const Icon(
-                              Icons.add_circle_outline_rounded,
-                              size: 20,
-                            ),
-                            color: AppColors.accent,
-                            visualDensity: VisualDensity.compact,
-                            onPressed:
-                                !line.hasSerialNo &&
-                                    (line.batchAvailableQty == null ||
-                                        line.qty < line.batchAvailableQty!)
-                                ? () => setState(() => line.qty += 1)
-                                : null,
-                          ),
-                        ],
-                      ),
-                      IconButton(
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          color: AppColors.midGray,
-                        ),
-                        onPressed: () => setState(() => _lines.removeAt(index)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    line.unitPrice != null
-                        ? 'السعر: ${line.unitPrice} × ${formatQuantity(line.qty)} = ${(line.unitPrice! * line.qty).toStringAsFixed(2)} ج.م'
-                        : (line.priceStatus ?? 'السعر غير متاح'),
-                    style: const TextStyle(
-                      color: AppColors.midGray,
-                      fontSize: 11.5,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  InkWell(
-                    onTap: () async {
-                      if (line.batchNo != null) {
-                        final picked = await _pickBatchForLine(line);
-                        if (picked && line.hasSerialNo) {
-                          line.serialNos.clear();
-                          await _pickSerialsForLine(line);
-                        }
-                        if (picked && mounted) setState(() {});
-                      } else {
-                        _pickWarehouseForLine(line);
-                      }
-                    },
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.warehouse_rounded,
-                          size: 13,
-                          color: AppColors.accent,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          line.warehouse ?? 'المخزن: افتراضي (تلقائي)',
-                          style: TextStyle(
-                            color: AppColors.accent,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (line.batchNo != null) ...[
-                    const SizedBox(height: 2),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.inventory_2_outlined,
-                          size: 13,
-                          color: AppColors.midGray,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'لوط: ${line.batchNo}'
-                          '${line.batchExpiryDate != null ? ' • صلاحية حتى ${line.batchExpiryDate}' : ''}',
-                          style: const TextStyle(
-                            color: AppColors.midGray,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                    TextButton.icon(
-                      onPressed: () => _addAnotherBatch(line),
-                      icon: const Icon(Icons.call_split_rounded, size: 15),
-                      label: const Text('إضافة دفعة أخرى لنفس الصنف'),
-                    ),
-                  ],
-                  if (line.hasSerialNo) ...[
-                    const SizedBox(height: 4),
-                    InkWell(
-                      onTap: () async {
-                        if (await _pickSerialsForLine(line) && mounted) {
-                          setState(() {});
-                        }
-                      },
-                      child: Text(
-                        'السيريال: ${line.serialNos.join('، ')}',
-                        style: TextStyle(
-                          color: AppColors.accent,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            );
-          }),
-        if (_lines.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              grandTotal != null
-                  ? '${_isReturn ? 'إجمالي المرتجع التقديري' : 'الإجمالي التقديري'}: ${formatMoney(grandTotal)} ج.م'
-                  : 'الإجمالي غير مكتمل (أسعار ناقصة)',
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-            ),
-          ),
-        ],
-        if (_takesMoney) ...[
-          const SizedBox(height: 24),
-          InvoiceReceiptCard(
-            receipt: _receipt,
-            total: grandTotal,
-            hasAdvance: _hasAdvance,
-          ),
-        ],
-        const SizedBox(height: 24),
-        const Text(
-          'تاريخ التسليم',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 8),
-        _pickerCard(
-          label: _deliveryDate != null
-              ? _formatDate(_deliveryDate!)
-              : 'اختر تاريخ التسليم',
+        const FieldLabel('تاريخ التسليم', optional: true),
+        PickerField(
           icon: Icons.event_rounded,
+          hint: 'اختر تاريخ التسليم',
+          value: _deliveryDate != null ? _formatDate(_deliveryDate!) : null,
           onTap: _pickDeliveryDate,
         ),
-        const SizedBox(height: 24),
-        const Text(
-          'شروط الدفع',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 8),
-        _pickerCard(
-          label: _paymentTerms?.label ?? 'اختر شروط الدفع ',
-          icon: Icons.receipt_long_rounded,
-          onTap: _pickPaymentTerms,
-          trailing: _loadingPaymentSchedule
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : null,
-        ),
-        if (_paymentScheduleTerms.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(AppRadius.card),
+        const SizedBox(height: 12),
+        MoreFields(
+          key: const ValueKey('more'),
+          title: 'شروط الدفع والملاحظات',
+          open: _paymentTerms != null || _termsController.text.isNotEmpty,
+          children: [
+            const FieldLabel('شروط الدفع', optional: true),
+            PickerField(
+              icon: Icons.receipt_long_rounded,
+              hint: 'اختر شروط الدفع',
+              value: _paymentTerms?.label,
+              onTap: _pickPaymentTerms,
+              busy: _loadingPaymentSchedule,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'معاينة الدفعات (تقديرية)',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+            if (_paymentScheduleTerms.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(AppRadius.card),
                 ),
-                const SizedBox(height: 8),
-                ..._paymentScheduleTerms.map((t) {
-                  final portion = t['invoice_portion'] as num?;
-                  final description = t['description'] as String?;
-                  final baseDate = _deliveryDate ?? DateTime.now();
-                  final dueDate = _dueDateForTerm(t, baseDate);
-                  final amount = (portion != null && grandTotal != null)
-                      ? grandTotal * portion / 100
-                      : null;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'استحقاق ${_formatDate(dueDate)} | ${portion ?? '-'}%'
-                            '${description != null && description.isNotEmpty ? ' | $description' : ''}',
-                            style: const TextStyle(
-                              color: AppColors.midGray,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                        if (amount != null)
-                          Text(
-                            '${formatMoney(amount)} ج.م',
-                            style: const TextStyle(
-                              color: AppColors.black,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                      ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'معاينة الدفعات (تقديرية)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                      ),
                     ),
-                  );
-                }),
-              ],
+                    const SizedBox(height: 8),
+                    ..._paymentScheduleTerms.map((t) {
+                      final portion = t['invoice_portion'] as num?;
+                      final description = t['description'] as String?;
+                      final baseDate = _deliveryDate ?? DateTime.now();
+                      final dueDate = _dueDateForTerm(t, baseDate);
+                      final amount = (portion != null && grandTotal != null)
+                          ? grandTotal * portion / 100
+                          : null;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'استحقاق ${_formatDate(dueDate)} | ${portion ?? '-'}%'
+                                '${description != null && description.isNotEmpty ? ' | $description' : ''}',
+                                style: const TextStyle(
+                                  color: AppColors.midGray,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                            if (amount != null)
+                              Text(
+                                '${formatMoney(amount)} ج.م',
+                                style: const TextStyle(
+                                  color: AppColors.black,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            ] else if (_paymentScheduleStatus != null &&
+                !_loadingPaymentSchedule) ...[
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Text(
+                  _paymentScheduleStatus!,
+                  style: const TextStyle(
+                    color: AppColors.midGray,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            ],
+            const FieldLabel('نموذج الشروط والأحكام', optional: true),
+            PickerField(
+              icon: Icons.description_rounded,
+              hint: 'اختر نموذجًا',
+              value: _termsTemplate?.label,
+              onTap: _pickTermsTemplate,
+              busy: _loadingTermsText,
             ),
-          ),
-        ] else if (_paymentScheduleStatus != null &&
-            !_loadingPaymentSchedule) ...[
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              _paymentScheduleStatus!,
-              style: const TextStyle(color: AppColors.midGray, fontSize: 12),
+            const FieldLabel('ملاحظات', optional: true),
+            TextFormField(
+              controller: _termsController,
+              minLines: 3,
+              maxLines: 8,
+              decoration: const InputDecoration(hintText: 'اكتب ملاحظاتك'),
             ),
-          ),
-        ],
-        const SizedBox(height: 24),
-        const Text(
-          'الشروط والأحكام / ملاحظات',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 8),
-        _pickerCard(
-          label: _termsTemplate?.label ?? 'اختر قالبًا ',
-          icon: Icons.description_rounded,
-          onTap: _pickTermsTemplate,
-          trailing: _loadingTermsText
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : null,
-        ),
-        const SizedBox(height: 8),
-        TextFormField(
-          controller: _termsController,
-          minLines: 3,
-          maxLines: 8,
-          decoration: const InputDecoration(
-            hintText: 'اكتب ملاحظاتك هنا يدويًا، أو عدّل النص بعد اختيار قالب',
-          ),
+          ],
         ),
         if (!_isEditing) AttachmentField(draft: _attachments),
         if (_error != null) _errorRow(),
       ],
     );
   }
+
+  /// What the invoice is for: a sale, an approved order, or goods back.
+  Widget _kinds() {
+    final order = !_isReturn && _sourceDoc != null;
+    Widget kind(
+      IconData icon,
+      String title,
+      bool selected,
+      VoidCallback onTap,
+    ) => Expanded(
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: Material(
+          color: selected ? AppColors.accent : AppColors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.field),
+            side: BorderSide(
+              color: selected ? AppColors.accent : AppColors.line,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: _loadingDraft ? null : onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+              child: Column(
+                children: [
+                  Icon(
+                    icon,
+                    color: selected
+                        ? AppColors.on(AppColors.accent)
+                        : AppColors.accentInk,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: selected
+                          ? AppColors.on(AppColors.accent)
+                          : AppColors.black,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Row(
+        children: [
+          kind(
+            Icons.point_of_sale_rounded,
+            'بيع مباشر',
+            !_isReturn && !order,
+            () => setState(() {
+              if (_sourceDoc != null) _unlink();
+              _isReturn = false;
+            }),
+          ),
+          const SizedBox(width: 8),
+          kind(Icons.assignment_turned_in_outlined, 'من طلبية', order, () {
+            _pickSourceDoc(isOrder: true);
+          }),
+          const SizedBox(width: 8),
+          kind(
+            Icons.assignment_return_outlined,
+            'مرتجع',
+            _isReturn,
+            () => setState(() {
+              if (_isReturn) return;
+              if (_sourceDoc != null) _unlink();
+              _isReturn = true;
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The order or the invoice this one is made from, or the way to choose it.
+  Widget _sourceCard() {
+    final source = _sourceDoc;
+    if (source == null) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 20),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: BorderRadius.circular(AppRadius.field),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'الفاتورة الأصلية',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'اختر الفاتورة التي بيعت بها الأصناف ليتم إدراجها بأسعارها '
+              'وكمياتها، أو أضف الأصناف المرتجعة يدويًا.',
+              style: TextStyle(
+                color: AppColors.midGray,
+                fontSize: 13,
+                height: 1.6,
+              ),
+            ),
+            if (!_isEditing) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () => _pickSourceDoc(isOrder: false),
+                icon: const Icon(Icons.receipt_long_outlined),
+                label: const Text('اختيار الفاتورة الأصلية'),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: SourceDocumentCard(
+        row: {
+          'name': source.name,
+          'customer_name': _customer?.label,
+          ...?_sourceInfo,
+        },
+        order: !_isReturn,
+        footer: Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: _loadingDraft
+              ? const LinearProgressIndicator()
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      _isReturn
+                          ? 'تم إدراج أصناف الفاتورة. يُرجى تعديل الكميات '
+                                'المرتجعة وحذف ما لم يُرتجع.'
+                          : 'تم إدراج أصناف الطلبية المتبقية للفوترة.',
+                      style: const TextStyle(
+                        color: AppColors.midGray,
+                        fontSize: 13,
+                        height: 1.6,
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        TextButton.icon(
+                          onPressed: () => _pickSourceDoc(isOrder: !_isReturn),
+                          icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                          label: const Text('تغيير'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => setState(_unlink),
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.danger,
+                          ),
+                          icon: const Icon(Icons.link_off_rounded, size: 18),
+                          label: const Text('إلغاء الربط'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _lineLink(IconData icon, String text, VoidCallback onTap) => InkWell(
+    onTap: onTap,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: AppColors.accentInk),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                color: AppColors.accentInk,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Widget _errorRow() {
     return Padding(
@@ -2623,39 +2459,6 @@ class _SalesInvoiceScreenState extends State<SalesInvoiceScreen>
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _pickerCard({
-    required String label,
-    required IconData icon,
-    required VoidCallback onTap,
-    Widget? trailing,
-  }) {
-    return Material(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(AppRadius.card),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Icon(icon, color: AppColors.accent),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  label,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ),
-              ?trailing,
-              const Icon(Icons.chevron_left_rounded, color: AppColors.midGray),
-            ],
-          ),
-        ),
       ),
     );
   }

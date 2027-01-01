@@ -61,7 +61,7 @@ void main() {
     await tester.pump();
     expect(_canSave(tester), isTrue);
 
-    // Any other type still needs a recorded customer.
+    // It stands alone, and any other type needs a recorded customer.
     await tester.tap(find.text('متابعة'));
     await tester.pump();
     expect(find.text('اختر العميل'), findsOneWidget);
@@ -80,6 +80,9 @@ void main() {
     );
     await tester.pump();
     expect(find.text(newCustomerVisit), findsNothing);
+    expect(_canSave(tester), isFalse, reason: 'no type was chosen');
+    await tester.tap(find.text('متابعة'));
+    await tester.pump();
     expect(_canSave(tester), isTrue);
   });
 
@@ -152,6 +155,10 @@ void main() {
   testWidgets('the outage notice outlives the form that was saved', (
     tester,
   ) async {
+    // The drawing never rests, so nothing would settle.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     var opened = 0;
     // The same kind of router as the app: Back reaches the two differently.
     final router = GoRouter(
@@ -235,6 +242,7 @@ void main() {
     );
     OutageNotice.showFor(noNetwork: false);
     await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
     await tester.runAsync(() async {
       final image =
           await (key.currentContext!.findRenderObject()!
