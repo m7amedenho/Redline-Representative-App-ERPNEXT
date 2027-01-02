@@ -43,6 +43,7 @@ import 'package:red_erp/widgets/form_parts.dart';
 import 'package:red_erp/widgets/late_order.dart';
 import 'package:red_erp/widgets/log_visit_prompt.dart';
 import 'package:red_erp/widgets/rating_card.dart';
+import 'package:red_erp/widgets/rep_face.dart';
 import 'package:red_erp/widgets/search_picker.dart';
 import 'package:red_erp/widgets/swipe_to_confirm_button.dart';
 import 'package:red_erp/widgets/team_parts.dart';
@@ -61,6 +62,9 @@ class _Store implements SecureStore {
   @override
   Future<void> delete(String key) async => values.remove(key);
 }
+
+/// Approved meanwhile, so it waits for nobody.
+bool _invoiceApproved = false;
 
 class _Server implements HttpClientAdapter {
   _Server({this.down = false, this.old = false});
@@ -228,13 +232,14 @@ class _Server implements HttpClientAdapter {
     if (path.endsWith('/Sales Invoice')) {
       return {
         'data': [
-          {
-            'name': 'INV-1',
-            'customer_name': 'محل النور',
-            'grand_total': 4200,
-            'due_date': '2027-01-30',
-            'workflow_state': 'في انتظار مدير المنطقة',
-          },
+          if (!_invoiceApproved)
+            {
+              'name': 'INV-1',
+              'customer_name': 'محل النور',
+              'grand_total': 4200,
+              'due_date': '2027-01-30',
+              'workflow_state': 'في انتظار مدير المنطقة',
+            },
         ],
       };
     }
@@ -626,6 +631,9 @@ final _team = <String, dynamic>{
     {
       'sales_person': 'R1',
       'label': 'مندوب أول',
+      'picture': base64Encode(
+        File('assets/Icons/web/icon-512.png').readAsBytesSync(),
+      ),
       'achieved': 86000,
       'target': 90000,
       'expenses': 1200,
@@ -1281,6 +1289,26 @@ void main() {
     expect(find.text('محل السلام'), findsNothing);
     expect(find.byType(Checkbox), findsOneWidget);
     await shoot(tester, 'approvals_kind');
+    // Opened and only looked at: what was marked stays marked.
+    bool marked() => tester.widget<Checkbox>(find.byType(Checkbox)).value!;
+    Future<void> openAndBack({required bool approve}) async {
+      await tester.tap(find.text('محل النور'));
+      await settle(tester, 6);
+      expect(find.text('at /document/Sales Invoice/INV-1'), findsOneWidget);
+      _invoiceApproved = approve;
+      await tester.binding.handlePopRoute();
+      await settle(tester, 12);
+    }
+
+    addTearDown(() => _invoiceApproved = false);
+    await tester.tap(find.byType(Checkbox));
+    await settle(tester, 2);
+    await openAndBack(approve: false);
+    expect(marked(), isTrue);
+    await openAndBack(approve: true);
+    expect(find.text('محل النور'), findsNothing);
+    expect(find.text('بانتظار موافقتي (1)'), findsOneWidget);
+    expect(find.text('محل السلام'), findsOneWidget);
     await leave(tester);
   });
 
@@ -1443,6 +1471,17 @@ void main() {
     await settle(tester, 6);
     double top(String rep) => tester.getTopLeft(find.text(rep)).dy;
     expect(top('مندوب أول'), lessThan(top('مندوب ثان')));
+    // The first has a picture, the other only a letter.
+    Finder face(String letter) => find.descendant(
+      of: find.byType(RepFace),
+      matching: letter.isEmpty ? find.byType(Image) : find.text(letter),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    );
+    await settle(tester, 3);
+    expect(face(''), findsOneWidget);
+    expect(face('م'), findsOneWidget);
     await shoot(tester, 'team_reps');
     await tester.tap(find.widgetWithText(ChoiceChip, 'التحصيل'));
     await settle(tester, 3);
@@ -1450,6 +1489,7 @@ void main() {
     await tester.tap(find.text('مندوب أول'));
     await settle(tester, 8);
     expect(find.text('خط السير: خط ١'), findsOneWidget);
+    expect(face(''), findsOneWidget);
     expect(find.text('بضاعة السيارة (1 صنف)'), findsOneWidget);
     await shoot(tester, 'team_member');
     await tester.tap(find.text('مستندات بانتظار الاعتماد (1)'));

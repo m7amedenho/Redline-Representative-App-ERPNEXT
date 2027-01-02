@@ -24,6 +24,7 @@ import 'package:red_erp/utils/home_trend.dart';
 import 'package:red_erp/utils/user_photo.dart';
 import 'package:red_erp/widgets/home_icon.dart';
 import 'package:red_erp/widgets/home_icon_parts.dart';
+import 'package:red_erp/widgets/home_navigation.dart';
 import 'package:red_erp/widgets/update_gate.dart';
 
 class _Store implements SecureStore {
@@ -169,6 +170,7 @@ void main() {
     int orders = 0,
     int treasuries = 1,
     int shipments = 0,
+    int approvals = 0,
     String role = 'WF - Sales Rep',
     bool photo = false,
     Size size = const Size(360, 800),
@@ -317,6 +319,44 @@ void main() {
         return {
           'data': [
             {'name': 'R1'},
+          ],
+        };
+      }
+      if (path.endsWith('/Workflow')) {
+        return {
+          'data': [
+            if (Uri.decodeQueryComponent(uri.query).contains('Sales Order'))
+              {'name': 'WF'},
+          ],
+        };
+      }
+      if (path.endsWith('/Workflow/WF')) {
+        return {
+          'data': {
+            'states': [
+              {'state': 'مسودة'},
+              {'state': 'في انتظار مدير المنطقة'},
+              {'state': 'معتمد'},
+            ],
+            'transitions': [
+              {
+                'state': 'مسودة',
+                'next_state': 'في انتظار مدير المنطقة',
+                'allowed': 'WF - Sales Rep',
+              },
+              {
+                'state': 'في انتظار مدير المنطقة',
+                'next_state': 'معتمد',
+                'allowed': 'WF - Region Manager',
+              },
+            ],
+          },
+        };
+      }
+      if (approvals > 0 && path.endsWith('/Sales Order')) {
+        return {
+          'data': [
+            for (var i = 0; i < approvals; i++) {'name': 'SO-$i'},
           ],
         };
       }
@@ -610,6 +650,33 @@ void main() {
     await leave(tester);
     await home(tester, size: tall);
     expect(find.text('فريق العمل'), findsNothing);
+    await leave(tester);
+  });
+
+  testWidgets('who approves has what waits for it on the bar', (tester) async {
+    await home(tester, role: 'WF - Region Manager', approvals: 3);
+    final bar = find.byType(HomeNavigation);
+    Finder on(String text) =>
+        find.descendant(of: bar, matching: find.text(text));
+    expect(on('الموافقات'), findsOneWidget);
+    expect(on('3'), findsOneWidget);
+    expect(on('العملاء'), findsNothing);
+    await shoot(tester, 'home_approvals');
+    await tester.tap(on('الموافقات'));
+    await settle(tester, 5);
+    expect(opened, ['/pending-approvals']);
+    await leave(tester);
+
+    // Nothing waits: the place stays, without a number.
+    await home(tester, role: 'WF - Region Manager');
+    expect(on('الموافقات'), findsOneWidget);
+    expect(on('0'), findsNothing);
+    await leave(tester);
+
+    // A rep only sends.
+    await home(tester, approvals: 3);
+    expect(on('الموافقات'), findsNothing);
+    expect(on('العملاء'), findsOneWidget);
     await leave(tester);
   });
 

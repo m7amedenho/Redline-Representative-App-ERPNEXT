@@ -10,6 +10,7 @@ import '../widgets/activity_report.dart';
 import '../widgets/cached_at_banner.dart';
 import '../widgets/customer_card_sheet.dart';
 import '../widgets/loading_indicator.dart';
+import '../widgets/rep_face.dart';
 import '../widgets/team_parts.dart';
 import 'team_member_screen.dart';
 
@@ -477,14 +478,7 @@ class _TeamDashboardScreenState extends State<TeamDashboardScreen> {
               children: [
                 Row(
                   children: [
-                    CircleAvatar(
-                      backgroundColor: AppColors.accent.withValues(alpha: 0.12),
-                      foregroundColor: AppColors.accentInk,
-                      child: Text(
-                        '${rep['label']}'.characters.firstOrNull ?? '',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                    ),
+                    RepFace(rep, radius: 24),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(

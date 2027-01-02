@@ -8,6 +8,7 @@ import '../services/erp_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../widgets/loading_indicator.dart';
+import '../widgets/rep_face.dart';
 
 /// Totals per currency, so amounts in different currencies are never added.
 Map<String, num> treasuryTotals(Iterable<Map<String, dynamic>> treasuries) {
@@ -205,6 +206,8 @@ class _RepCard extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
               child: Row(
                 children: [
+                  RepFace(rep),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       rep['label'] as String,

@@ -9,6 +9,8 @@ from datetime import date
 import frappe
 from frappe.utils import cint, flt
 
+from red_app.field_operations import add_balances, ledger_order
+from red_app.document_path import picture
 from red_app.mobile_team import team_scope
 
 
@@ -58,6 +60,7 @@ def treasuries():
             and account in %(accounts)s group by account""",
             {"company": company, "accounts": tuple(accounts)}))
     return [{"sales_person": rep.name, "label": rep.sales_person_name or rep.name,
+             "picture": picture(rep.custom_user) if rep.custom_user else None,
              "treasuries": [{"name": t.name, "label": t.treasury_name or t.name, "account": t.account,
                              "currency": t.currency, "balance": flt(balances.get(t.account), 2)}
                             for t in owned[rep.name]]}
@@ -65,7 +68,7 @@ def treasuries():
 
 
 @frappe.whitelist()
-def ledger(start, end, account, offset=0):
+def ledger(start, end, account, offset=0, newest_first=0):
     """Same answer as field_operations.ledger, for a treasury of the team."""
     start, end = date.fromisoformat(start), date.fromisoformat(end)
     if start > end or cint(offset) < 0:
@@ -87,7 +90,11 @@ def ledger(start, end, account, offset=0):
     rows = frappe.get_all("GL Entry", filters=period,
                           fields=["name", "posting_date", "voucher_type", "voucher_no", "against",
                                   "debit", "credit", "remarks"],
-                          order_by="posting_date asc, creation asc, name asc",
+                          order_by=ledger_order(newest_first),
                           limit_start=cint(offset), limit_page_length=51)
+    if cint(newest_first):
+        skipped = frappe.get_all("GL Entry", filters=period, fields=["debit", "credit"],
+                                 order_by=ledger_order(1), limit_page_length=cint(offset)) if cint(offset) else []
+        add_balances(rows, opening + dr - cr, skipped)
     return dict(company=company, opening=opening, debit=dr, credit=cr, closing=opening + dr - cr,
                 rows=rows[:50], more=len(rows) > 50)

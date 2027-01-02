@@ -82,6 +82,77 @@ List<String> statesWaitingFor(
   ];
 }
 
+/// The workflow of [doctype] in use; null without one.
+Future<Map<String, dynamic>?> _workflowOf(String doctype) async =>
+    (await CacheService.getListCached(
+      cacheDoctype: 'Workflow_active',
+      cacheKey: doctype,
+      fetch: () async {
+        final active = await ErpService.getList(
+          'Workflow',
+          filters: [
+            ['document_type', '=', doctype],
+            ['is_active', '=', 1],
+          ],
+          fields: const ['name'],
+          limit: 1,
+        );
+        if (active.isEmpty) return [];
+        return [
+          await ErpService.getDoc('Workflow', active.first['name'] as String),
+        ];
+      },
+    )).rows.firstOrNull;
+
+/// The documents of one kind that wait for somebody with [roles]; null when
+/// none of that kind ever does.
+Future<CachedListResult?> documentsWaiting(
+  String doctype,
+  List<String> roles,
+) async {
+  final workflow = await _workflowOf(doctype);
+  if (workflow == null) return null;
+  final states = statesWaitingFor(workflow, roles);
+  if (states.isEmpty) return null;
+  final config = _doctypeConfigs[doctype]!;
+  return CacheService.getListCached(
+    cacheDoctype: '${doctype}_pending_list',
+    cacheKey: 'mine',
+    fetch: () => ErpService.getList(
+      doctype,
+      filters: [
+        ['workflow_state', 'in', states],
+      ],
+      fields: [
+        'name',
+        'workflow_state',
+        'modified',
+        ...config.subtitleFields,
+        if (config.amountField != null) config.amountField!,
+        ?config.dueField,
+      ],
+      orderBy: 'modified desc',
+      limit: 50,
+    ),
+  );
+}
+
+/// How many documents wait for the user. Null when approving is no part of
+/// their work, or when nothing could be known.
+Future<int?> countWaitingForMe() async {
+  final roles = await AuthService.currentUserRoles();
+  if (roles.isEmpty) return null;
+  final found = await Future.wait([
+    for (final doctype in _doctypeConfigs.keys)
+      documentsWaiting(
+        doctype,
+        roles,
+      ).then<int?>((r) => r?.rows.length, onError: (_) => null),
+  ]);
+  final known = found.nonNulls;
+  return known.isEmpty ? null : known.fold<int>(0, (sum, n) => sum + n);
+}
+
 /// Opens on what waits for the user, of every kind. Below it, every other
 /// state can be looked up. The latter is a generic browser: pick a DocType → pick one of its
 /// *real*, live-fetched workflow states (via `ErpService.getWorkflowDefinition`,
@@ -148,7 +219,7 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
       for (final doctype in _doctypeConfigs.keys)
         () async {
           try {
-            final result = await _waitingOf(doctype, roles);
+            final result = await documentsWaiting(doctype, roles);
             if (result == null) return;
             found[doctype] = result.rows;
             if (result.fromCache) _fromCache = true;
@@ -168,60 +239,21 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
       // Part of the list must not look like all of it.
       if (failure != null) _waitingError = errorText(failure!);
       if (_onWaiting) {
-        _selectedNames.clear();
         if (!_waiting.containsKey(_doctype)) _doctype = null;
         _results = _waiting[_doctype] ?? [];
+        // What was marked stays marked while it still waits.
+        _selectedNames.retainAll({for (final doc in _results) doc['name']});
       }
     });
   }
 
-  Future<CachedListResult?> _waitingOf(
-    String doctype,
-    List<String> roles,
-  ) async {
-    final workflow = (await CacheService.getListCached(
-      cacheDoctype: 'Workflow_active',
-      cacheKey: doctype,
-      fetch: () async {
-        final active = await ErpService.getList(
-          'Workflow',
-          filters: [
-            ['document_type', '=', doctype],
-            ['is_active', '=', 1],
-          ],
-          fields: const ['name'],
-          limit: 1,
-        );
-        if (active.isEmpty) return [];
-        return [
-          await ErpService.getDoc('Workflow', active.first['name'] as String),
-        ];
-      },
-    )).rows.firstOrNull;
-    if (workflow == null) return null;
-    final states = statesWaitingFor(workflow, roles);
-    if (states.isEmpty) return null;
-    final config = _doctypeConfigs[doctype]!;
-    return CacheService.getListCached(
-      cacheDoctype: '${doctype}_pending_list',
-      cacheKey: 'mine',
-      fetch: () => ErpService.getList(
-        doctype,
-        filters: [
-          ['workflow_state', 'in', states],
-        ],
-        fields: [
-          'name',
-          'workflow_state',
-          'modified',
-          ...config.subtitleFields,
-          if (config.amountField != null) config.amountField!,
-          ?config.dueField,
-        ],
-        orderBy: 'modified desc',
-        limit: 50,
-      ),
-    );
+  /// What was decided on inside no longer waits on the way back.
+  Future<void> _openDocument(String doctype, String name) async {
+    await context.push(documentDetailRoute(doctype, name));
+    if (!mounted) return;
+    final state = _selectedState;
+    if (state != null) await _pickState(state);
+    if (mounted) await _loadWaiting();
   }
 
   /// Null shows every kind together.
@@ -717,7 +749,7 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
         borderRadius: BorderRadius.circular(AppRadius.card),
         child: InkWell(
           borderRadius: BorderRadius.circular(AppRadius.card),
-          onTap: () => context.push(documentDetailRoute(doctype, name)),
+          onTap: () => _openDocument(doctype, name),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Row(

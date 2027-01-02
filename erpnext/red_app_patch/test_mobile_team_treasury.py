@@ -10,12 +10,17 @@ frappe = types.ModuleType("frappe")
 frappe.whitelist = lambda *a, **k: (lambda f: f)
 utils = types.ModuleType("frappe.utils")
 utils.cint = utils.flt = None
+path = types.ModuleType("red_app.document_path")
+path.picture = lambda user: "face of " + user
+field = types.ModuleType("red_app.field_operations")
+field.add_balances = field.ledger_order = None
 team = types.ModuleType("red_app.mobile_team")
 team.team_scope = None
 spec = importlib.util.spec_from_file_location("mtt", pathlib.Path(__file__).with_name("mobile_team_treasury.py"))
 m = importlib.util.module_from_spec(spec)
 with mock.patch.dict(sys.modules, {"frappe": frappe, "frappe.utils": utils,
-                                   "red_app": types.ModuleType("red_app"), "red_app.mobile_team": team}):
+                                   "red_app": types.ModuleType("red_app"), "red_app.mobile_team": team,
+                                   "red_app.document_path": path, "red_app.field_operations": field}):
     spec.loader.exec_module(m)
 
 

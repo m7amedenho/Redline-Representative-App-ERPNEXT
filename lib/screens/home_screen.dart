@@ -27,6 +27,7 @@ import '../widgets/home_orders.dart';
 import '../widgets/rating_card.dart';
 import 'document_detail_screen.dart';
 import 'due_invoices_screen.dart' show dueBucket;
+import 'pending_approvals_screen.dart' show countWaitingForMe;
 import 'treasury_screen.dart';
 
 class _Section {
@@ -141,6 +142,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Invoices late or due today, of those saved on the phone.
   int _due = 0;
 
+  /// Documents that wait for the user's approval; null for who approves none.
+  int? _approvals;
+
   /// Orders past their delivery date, of those saved on the phone.
   List<Map<String, dynamic>> _late = const [];
 
@@ -168,6 +172,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadPerformance();
     _loadLook();
     _loadPhoto();
+    unawaited(_loadApprovals());
     unawaited(_readSwiped());
     // Fire-and-forget — warms the same caches Customers/Sales Orders/
     // Sales Invoices/... read from, so opening one later on a weak
@@ -304,6 +309,16 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) setState(() => _incoming = saved?.rows.length ?? 0);
     } catch (_) {
       // Only the count on the truck.
+    }
+  }
+
+  Future<void> _loadApprovals() async {
+    try {
+      final count = await countWaitingForMe();
+      // Not known this time: what was known stays.
+      if (mounted && count != null) setState(() => _approvals = count);
+    } catch (_) {
+      // Only the count on the bar; the section is always there.
     }
   }
 
@@ -568,6 +583,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _loadPerformance(),
       _loadTrend(),
       _loadPhoto(),
+      _loadApprovals(),
     ]);
   }
 
@@ -580,6 +596,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (DateTime.now().difference(_loadedAt) > const Duration(seconds: 20)) {
       await _reload();
     } else {
+      if (_approvals != null) unawaited(_loadApprovals());
       await _loadUnreadNotifications();
     }
   }
@@ -747,13 +764,23 @@ class _HomeScreenState extends State<HomeScreen> {
         count: 0,
         counted: '',
       ),
-      (
-        icon: Icons.people_outline_rounded,
-        label: 'العملاء',
-        onTap: () => _open('/customers'),
-        count: 0,
-        counted: '',
-      ),
+      // Who approves has that here; the customers are among the sections.
+      if (_approvals case final waiting?)
+        (
+          icon: Icons.fact_check_outlined,
+          label: 'الموافقات',
+          onTap: () => _open('/pending-approvals'),
+          count: waiting,
+          counted: 'مستند بانتظار موافقتك',
+        )
+      else
+        (
+          icon: Icons.people_outline_rounded,
+          label: 'العملاء',
+          onTap: () => _open('/customers'),
+          count: 0,
+          counted: '',
+        ),
       _isRegionManager
           ? (
               icon: Icons.insights_rounded,

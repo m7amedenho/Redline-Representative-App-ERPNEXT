@@ -8,6 +8,7 @@ from datetime import timedelta
 import frappe
 from frappe.utils import add_months, flt, get_datetime, getdate, now_datetime
 
+from red_app.document_path import picture
 from red_app.mobile_team import dashboard, team_scope
 
 TOP = 10
@@ -194,8 +195,10 @@ def overview(month=None):
     _, reps = team_scope()
     customers, args = _args(reps, month)
     extras = _extras(reps, customers, args)
+    pictures = {rep["name"]: picture(rep["custom_user"]) for rep in reps if rep["custom_user"]}
     for row in answer["reps"]:
         row.update(extras.get(row["sales_person"]) or {})
+        row["picture"] = pictures.get(row["sales_person"])
     return {**answer, "days": _days(args), "items": _items(args), "buyers": _buyers(args),
             "debtors": _debtors(args), "now": str(now_datetime())}
 

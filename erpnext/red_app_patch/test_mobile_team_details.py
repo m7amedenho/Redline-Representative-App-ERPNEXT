@@ -30,13 +30,16 @@ utils.getdate = lambda d=None: date.fromisoformat(d) if isinstance(d, str) else 
 utils.add_months = add_months
 utils.flt = lambda v, p=None: round(float(v or 0), p) if p is not None else float(v or 0)
 utils.get_datetime = utils.now_datetime = None
+path = types.ModuleType("red_app.document_path")
+path.picture = lambda user: "face of " + user
 team = types.ModuleType("red_app.mobile_team")
 team.dashboard = None
 team.team_scope = None
 spec = importlib.util.spec_from_file_location("mtd", pathlib.Path(__file__).with_name("mobile_team_details.py"))
 m = importlib.util.module_from_spec(spec)
 with mock.patch.dict(sys.modules, {"frappe": frappe, "frappe.utils": utils,
-                                   "red_app": types.ModuleType("red_app"), "red_app.mobile_team": team}):
+                                   "red_app": types.ModuleType("red_app"), "red_app.mobile_team": team,
+                                   "red_app.document_path": path}):
     spec.loader.exec_module(m)
 
 
@@ -58,6 +61,17 @@ class DaysTest(unittest.TestCase):
         rows = m.days_of(date(2026, 12, 1), date(2027, 1, 1), date(2026, 12, 3),
                          ("sales", {date(2026, 12, 2): 5}), ("visits", {}))
         self.assertEqual(rows, [{"date": f"2026-12-0{d}", "sales": 5 if d == 2 else 0, "visits": 0} for d in (1, 2, 3)])
+
+
+class OverviewTest(unittest.TestCase):
+    def test_each_rep_comes_with_a_picture(self):
+        reps = [{"name": "A", "custom_user": "a"}, {"name": "B", "custom_user": None}]
+        with mock.patch.multiple(m, team_scope=lambda: ("C", reps), now_datetime=lambda: "now",
+                                 dashboard=lambda month: {"reps": [{"sales_person": "A"}, {"sales_person": "B"}]},
+                                 _args=lambda *a: ([], {}), _extras=lambda *a: {"A": {"cash": 5}}, _days=lambda a: [],
+                                 _items=lambda a: [], _buyers=lambda a: [], _debtors=lambda a: []):
+            self.assertEqual(m.overview()["reps"], [{"sales_person": "A", "cash": 5, "picture": "face of a"},
+                                                    {"sales_person": "B", "picture": None}])
 
 
 class MemberTest(unittest.TestCase):

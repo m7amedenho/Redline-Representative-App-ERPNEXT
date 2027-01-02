@@ -12,6 +12,7 @@ import '../widgets/cached_at_banner.dart';
 import '../widgets/contact_buttons.dart';
 import '../widgets/customer_card_sheet.dart';
 import '../widgets/loading_indicator.dart';
+import '../widgets/rep_face.dart';
 import '../widgets/team_parts.dart';
 import 'document_detail_screen.dart' show documentDetailRoute;
 import 'team_dashboard_screen.dart' show lastVisit;
@@ -144,16 +145,7 @@ class _TeamMemberScreenState extends State<TeamMemberScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircleAvatar(
-            radius: 30,
-            backgroundColor: AppColors.accent.withValues(alpha: 0.12),
-            foregroundColor: AppColors.accentInk,
-            child: Text(
-              _label.characters.firstOrNull ?? '',
-              textScaler: TextScaler.noScaling,
-              style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
-            ),
-          ),
+          RepFace(rep, radius: 34),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
