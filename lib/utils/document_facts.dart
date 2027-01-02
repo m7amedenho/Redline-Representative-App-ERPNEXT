@@ -56,6 +56,28 @@ List<(String, String)> documentFacts(Map<String, dynamic> doc) {
   ];
 }
 
+/// What an expense was for and which treasury paid it. The amount has its own
+/// place on the page.
+List<(String, String)> expenseFacts(Map<String, dynamic> doc) {
+  String? text(Object? value) {
+    final written = stripHtml('${value ?? ''}').trim();
+    return written.isEmpty ? null : written;
+  }
+
+  final rows = (doc['expenses'] as List? ?? const []).whereType<Map>();
+  final types = {for (final row in rows) ?text(row['expense_type'])};
+  final notes = {
+    ?text(doc['remark']),
+    for (final row in rows) ?text(row['description']),
+  };
+  return [
+    if (types.isNotEmpty) ('نوع المصروف', types.join('، ')),
+    ('البيان', notes.isEmpty ? 'لم يُكتب بيان' : notes.join(' - ')),
+    if (text(doc['mode_of_payment']) case final treasury?)
+      ('صُرف من خزنة', treasury),
+  ];
+}
+
 /// When the money of a document is due. An invoice without a schedule of its
 /// own is due in full on its one date.
 List<Map<String, dynamic>> dueDatesOf(Map<String, dynamic> doc) {

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:red_erp/utils/doc_status.dart';
 import 'package:red_erp/utils/document_facts.dart';
 
 void main() {
@@ -41,6 +42,41 @@ void main() {
       }).map((r) => r['due_date']),
       ['2027-01-01', '2027-02-01'],
     );
+  });
+
+  test('an expense tells its type, its note and its treasury only', () {
+    expect(
+      expenseFacts({
+        'employee_name': 'أحمد سامي',
+        'posting_date': '2027-01-02',
+        'vehicle_log': 'VL-1',
+        'mode_of_payment': 'خزينة المندوب',
+        'remark': 'تموين',
+        'expenses': [
+          {'expense_type': 'بنزين', 'amount': 300},
+        ],
+      }),
+      [
+        ('نوع المصروف', 'بنزين'),
+        ('البيان', 'تموين'),
+        ('صُرف من خزنة', 'خزينة المندوب'),
+      ],
+    );
+    expect(
+      expenseFacts({
+        'expenses': [
+          {'expense_type': 'وجبات'},
+          {'expense_type': 'طريق'},
+        ],
+      }),
+      [('نوع المصروف', 'وجبات، طريق'), ('البيان', 'لم يُكتب بيان')],
+    );
+  });
+
+  test('the statuses of ERPNext are said in Arabic', () {
+    expect(docStatusInfo({'status': 'Paid'}).label, 'مدفوع');
+    expect(docStatusInfo({'status': 'Unpaid'}).label, 'غير مدفوع');
+    expect(docStatusInfo({'status': 'Cancelled'}).label, 'ملغي');
   });
 
   test('only what is known is told', () {

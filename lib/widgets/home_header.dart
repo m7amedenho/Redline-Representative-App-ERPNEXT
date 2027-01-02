@@ -600,21 +600,34 @@ class _TreasuriesState extends State<_Treasuries> {
                 const SizedBox(width: 6),
                 Semantics(
                   label: 'الخزنة ${page + 1} من ${list.length}',
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < list.length; i++)
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          margin: const EdgeInsetsDirectional.only(start: 3),
-                          width: i == page ? 10 : 5,
-                          height: 5,
-                          decoration: BoxDecoration(
-                            color: i == page ? colors.ink : colors.rim,
-                            borderRadius: BorderRadius.circular(3),
+                  excludeSemantics: true,
+                  // More dots than these would not fit.
+                  child: list.length > 6
+                      ? Text(
+                          '${page + 1} من ${list.length}',
+                          style: TextStyle(
+                            color: colors.ink,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
                           ),
+                        )
+                      : Row(
+                          children: [
+                            for (var i = 0; i < list.length; i++)
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                margin: const EdgeInsetsDirectional.only(
+                                  start: 3,
+                                ),
+                                width: i == page ? 10 : 5,
+                                height: 5,
+                                decoration: BoxDecoration(
+                                  color: i == page ? colors.ink : colors.rim,
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                          ],
                         ),
-                    ],
-                  ),
                 ),
               ],
             ],

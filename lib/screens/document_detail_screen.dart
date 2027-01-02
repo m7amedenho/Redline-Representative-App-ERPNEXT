@@ -74,6 +74,9 @@ class DocumentDetailScreen extends StatefulWidget {
 class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   bool get _isVisit => widget.doctype == 'Customer Visit';
 
+  /// Written once and paid at once: nothing to approve or to send.
+  bool get _isExpense => widget.doctype == 'Expense Claim';
+
   Map<String, dynamic>? _doc;
   Map<String, dynamic> _itemTracking = {};
   bool _loadingDoc = true;
@@ -270,7 +273,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
 
   Future<void> _loadTransitions() async {
     final doc = _doc;
-    if (doc == null) return;
+    if (doc == null || _isExpense) return;
     setState(() => _loadingTransitions = true);
     try {
       final list = await ErpService.callMethodListPost(
@@ -1543,6 +1546,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         doc['workflow_state'] == _workflowStates.first;
     final isWaitingOnSomeoneElse =
         !_isVisit &&
+        !_isExpense &&
         _savedAt == null &&
         docstatus == 0 &&
         _transitions.isEmpty &&
@@ -1723,7 +1727,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           if (!_isVisit) RefusedDocument(doc['workflow_state']),
           ?_buildFactsSection(doc),
           ?_buildItemsSection(doc),
-          ?_buildTotalsSection(doc),
+          if (!_isExpense) ?_buildTotalsSection(doc),
           ?_buildIssueDetailsSection(doc),
           ?_buildPaymentScheduleSection(doc),
           ?_buildSalesTeamSection(doc),
@@ -1877,7 +1881,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
               onAction: _applyingAction ? null : _applyAction,
             ),
           ],
-          _buildActivitySection(),
+          if (!_isExpense) _buildActivitySection(),
           const SizedBox(height: 24),
           const Text(
             'التعليقات',
@@ -2103,6 +2107,12 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   }
 
   Widget? _buildFactsSection(Map<String, dynamic> doc) {
+    if (_isExpense) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: FactsCard(expenseFacts(doc)),
+      );
+    }
     const kinds = {'Sales Invoice', 'Sales Order', 'Material Request'};
     if (!kinds.contains(widget.doctype)) return null;
     final facts = documentFacts(doc);

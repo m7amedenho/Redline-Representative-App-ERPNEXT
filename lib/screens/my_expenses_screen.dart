@@ -9,7 +9,6 @@ import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../utils/money.dart';
-import '../widgets/document_attachments.dart';
 import '../local_db/app_database.dart';
 import '../local_db/sync_job_type.dart';
 import '../services/auth_service.dart';
@@ -19,6 +18,7 @@ import '../services/print_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/erp_error_handling.dart';
 import '../utils/expense_export.dart';
+import 'document_detail_screen.dart' show documentDetailRoute;
 import '../widgets/cached_at_banner.dart';
 
 enum _Kind { personal, vehicle, all }
@@ -319,7 +319,9 @@ class _MyExpensesScreenState extends State<MyExpensesScreen> {
                 GestureDetector(
                   onTap: r.reference == null
                       ? null
-                      : () => _showAttachments(r.reference!),
+                      : () => context.push(
+                          documentDetailRoute('Expense Claim', r.reference!),
+                        ),
                   child: _ExpenseTile(row: r),
                 ),
             ],
@@ -328,28 +330,6 @@ class _MyExpensesScreenState extends State<MyExpensesScreen> {
       ),
     );
   }
-
-  void _showAttachments(String claim) => showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.lightGray,
-    builder: (context) => SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'مرفقات المصروف $claim',
-              style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
-            DocumentAttachments(doctype: 'Expense Claim', name: claim),
-          ],
-        ),
-      ),
-    ),
-  );
 
   Widget _summaryCard(num total, int count) => Container(
     padding: const EdgeInsets.all(16),

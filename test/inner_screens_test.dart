@@ -110,6 +110,32 @@ class _Server implements HttpClientAdapter {
     }
     if (path.endsWith('/Workflow/WF')) return {'data': _workflow};
     if (path.endsWith('/Sales Invoice/INV-1')) return {'data': _invoice};
+    if (path.endsWith('/Expense Claim/EXP-1')) {
+      return {
+        'data': {
+          'doctype': 'Expense Claim',
+          'name': 'EXP-1',
+          'docstatus': 1,
+          'status': 'Paid',
+          'employee_name': 'أحمد سامي',
+          'posting_date': '2027-01-02',
+          'creation': '2027-01-02 09:15:30.123',
+          'mode_of_payment': 'خزينة المندوب',
+          'remark': 'تموين السيارة قبل خط السير',
+          'company': 'بذور',
+          'vehicle_log': 'VL-1',
+          'expense_approver': 'boss@example.test',
+          'grand_total': 300,
+          'expenses': [
+            {
+              'expense_type': 'بنزين',
+              'amount': 300,
+              'expense_date': '2027-01-02',
+            },
+          ],
+        },
+      };
+    }
     if (path.endsWith('late_orders.late')) return {'message': _late};
     if (path.endsWith('/Sales Order/SO-1')) {
       return {
@@ -1235,6 +1261,31 @@ void main() {
     expect(find.text('محل السلام'), findsNothing);
     expect(find.byType(Checkbox), findsOneWidget);
     await shoot(tester, 'approvals_kind');
+    await leave(tester);
+  });
+
+  testWidgets('an expense shows what it was for, and no actions', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      const DocumentDetailScreen(doctype: 'Expense Claim', name: 'EXP-1'),
+      size: const Size(360, 700),
+    );
+    for (final text in [
+      'مدفوع',
+      'بنزين',
+      'تموين السيارة قبل خط السير',
+      'خزينة المندوب',
+    ]) {
+      expect(find.text(text), findsOneWidget, reason: text);
+    }
+    expect(find.textContaining('300'), findsOneWidget);
+    for (final text in ['Paid', 'الإجراء التالي', 'أحمد سامي', 'VL-1']) {
+      expect(find.text(text), findsNothing, reason: text);
+    }
+    expect(tester.takeException(), isNull);
+    await shoot(tester, 'expense');
     await leave(tester);
   });
 

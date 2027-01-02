@@ -134,7 +134,6 @@ class _HomeScreenState extends State<HomeScreen> {
   List<_Activity> _activities = [];
   bool _loadingActivities = true;
 
-  static const _homeTreasuryCount = 6;
   List<TreasuryInfo> _treasuries = [];
   Map<String, num> _treasuryBalances = {};
   bool _loadingTreasuries = true;
@@ -385,21 +384,20 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadTreasuries() async {
     if (_treasuries.isEmpty) setState(() => _loadingTreasuries = true);
     try {
-      final list = await fetchTreasuries();
+      // Every one in use, however many: a manager looks after them all.
+      final list = [
+        for (final t in await fetchTreasuries(limit: 500))
+          if (t.isActive ?? true) t,
+      ];
       if (!mounted) return;
-      setState(() => _treasuries = list.take(_homeTreasuryCount).toList());
+      setState(() => _treasuries = list);
       final balances = await fetchTreasuryBalances(
         list.map((t) => t.name).toList(),
       );
       if (mounted) {
         setState(() {
           _treasuryBalances = balances;
-          // Ordered before cutting, so a funded treasury is never left out
-          // because the server listed it late.
-          _treasuries = fundedTreasuriesFirst(
-            list,
-            balances,
-          ).take(_homeTreasuryCount).toList();
+          _treasuries = fundedTreasuriesFirst(list, balances);
         });
       }
     } catch (_) {

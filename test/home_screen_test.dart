@@ -334,6 +334,8 @@ void main() {
                 'treasury_name': 'خزنة $i',
                 'currency': 'EGP',
                 'account': 'A-$i',
+                // The last of many is closed.
+                'is_active': treasuries > 6 && i == treasuries ? 0 : 1,
               },
           ],
         };
@@ -419,6 +421,24 @@ void main() {
     await settle(tester, 8);
     expect(find.text('خزنة 2'), findsOneWidget);
     expect(find.text('10,450'), findsOneWidget);
+    await leave(tester);
+  });
+
+  testWidgets('a manager swipes through every treasury in use', (tester) async {
+    await home(tester, treasuries: 10);
+    expect(find.text('1 من 9'), findsOneWidget);
+    await shoot(tester, 'home_many_treasuries');
+    for (var i = 2; i <= 9; i++) {
+      await tester.fling(
+        find.textContaining(RegExp(r'^خزنة ')).first,
+        const Offset(150, 0),
+        800,
+      );
+      await settle(tester, 8);
+      expect(find.text('$i من 9'), findsOneWidget);
+    }
+    expect(find.text('خزنة 9'), findsOneWidget);
+    expect(find.text('خزنة 10'), findsNothing);
     await leave(tester);
   });
 

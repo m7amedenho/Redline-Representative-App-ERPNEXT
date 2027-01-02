@@ -2,6 +2,18 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
+/// The standard statuses of ERPNext as the app says them.
+const _arabicStatus = {
+  'Draft': 'مسودة',
+  'Submitted': 'معتمد',
+  'Cancelled': 'ملغي',
+  'Paid': 'مدفوع',
+  'Unpaid': 'غير مدفوع',
+  'Partly Paid': 'مدفوع جزئيًا',
+  'Overdue': 'متأخر السداد',
+  'Rejected': 'مرفوض',
+};
+
 /// Shared status/color resolution for any ERPNext document — workflow
 /// state first (if this DocType has an active workflow), then a plain
 /// `status` field, then `docstatus` as a last resort. Used by
@@ -17,7 +29,10 @@ import '../theme/app_theme.dart';
 
   final status = doc['status'] as String?;
   if (status != null && status.isNotEmpty) {
-    return (label: status, color: _colorForStatusText(status));
+    return (
+      label: _arabicStatus[status] ?? status,
+      color: _colorForStatusText(status),
+    );
   }
 
   final docstatus = doc['docstatus'];
@@ -75,6 +90,7 @@ Color _colorForStatusText(String status) {
   if (lower.contains('cancel') || lower.contains('overdue')) {
     return AppColors.danger;
   }
+  if (lower == 'unpaid' || lower == 'partly paid') return AppColors.warning;
   if (lower.contains('paid') ||
       lower.contains('completed') ||
       lower.contains('closed')) {
