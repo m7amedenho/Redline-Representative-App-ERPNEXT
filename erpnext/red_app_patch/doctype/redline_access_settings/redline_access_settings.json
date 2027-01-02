@@ -1,0 +1,78 @@
+{
+ "actions": [],
+ "creation": "2027-01-02 09:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "storekeepers_section",
+  "storekeepers",
+  "customers_section",
+  "customer_access",
+  "values_section",
+  "value_viewers"
+ ],
+ "fields": [
+  {
+   "fieldname": "storekeepers_section",
+   "label": "أمناء المخازن",
+   "fieldtype": "Section Break",
+   "description": "يصل إلى أمين المخزن كل طلب معتمد لشركته، ويُصرف من المخزن الرئيسي المحدد. لكل شركة أمين مخزن واحد. والشركة التي ليس لها أمين مخزن لا يُنشأ لطلبياتها طلب صرف."
+  },
+  {
+   "fieldname": "storekeepers",
+   "label": "أمناء المخازن",
+   "fieldtype": "Table",
+   "options": "Redline Storekeeper"
+  },
+  {
+   "fieldname": "customers_section",
+   "label": "نطاق عرض العملاء",
+   "fieldtype": "Section Break",
+   "description": "المستخدم المذكور هنا يرى عملاء النطاق المحدد فقط. من يُحذف من الجدول يعود إلى صلاحياته المعتادة ويرى جميع العملاء."
+  },
+  {
+   "fieldname": "customer_access",
+   "label": "نطاق عرض العملاء",
+   "fieldtype": "Table",
+   "options": "Redline Customer Access"
+  },
+  {
+   "fieldname": "values_section",
+   "label": "قيمة المخزون",
+   "fieldtype": "Section Break",
+   "description": "المستخدمون المسموح لهم بعرض قيمة المخزون في التقارير."
+  },
+  {
+   "fieldname": "value_viewers",
+   "label": "المسموح لهم بعرض قيمة المخزون",
+   "fieldtype": "Table",
+   "options": "Redline Value Viewer"
+  }
+ ],
+ "links": [],
+ "modified": "2027-01-02 09:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Red App",
+ "name": "Redline Access Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "WF - General Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "issingle": 1,
+ "track_changes": 1,
+ "description": "يحدد أمناء المخازن، ونطاق عرض العملاء، والمسموح لهم بعرض قيمة المخزون."
+}

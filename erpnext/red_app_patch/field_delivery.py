@@ -13,7 +13,7 @@ STAGES = {
     "في انتظار أمين المخزن": {"Stock User","Stock Manager"},
 }
 CORRECTION="مطلوب تعديل"
-MAIN_STORE="المخزن الرئيسي - البذور - ANAHDA"
+MAIL_ROLES=("WF - Accounts Manager","WF - General Manager")
 
 
 def digest(*parts):
@@ -34,16 +34,11 @@ def channels(owner, stage, prior, actors, changed):
 
 
 def _mail_users():
-    aliases = {"office":[], "warehouse":[], "general":[]}
-    for u in frappe.get_all("User",filters={"enabled":1},fields=["name","full_name"]):
-        local=u.name.partition("@")[0].lower()
-        if (u.full_name or "").split(" ")[0]=="فايز":
-            aliases["office"].append(u.name)
-        if local.startswith("seed"):
-            aliases["warehouse"].append(u.name)
-        if local=="asfor":
-            aliases["general"].append(u.name)
-    return {ids[0] for ids in aliases.values() if len(ids)==1}
+    """Those who hear by e-mail too: accounts, the general manager and the storekeepers."""
+    from red_app.access_settings import storekeepers
+    users=set(frappe.get_all("Has Role",filters={"parenttype":"User","role":["in",MAIL_ROLES]},pluck="parent"))
+    users|={row["user"] for row in storekeepers()}
+    return {u for u in users if u not in ("Administrator","Guest") and frappe.db.get_value("User",u,"enabled")}
 
 
 def _naming(doc, label):
@@ -58,7 +53,9 @@ def _actors(doc, stage, owner=None):
     if stage not in STAGES:
         return set()
     if stage=="في انتظار أمين المخزن":
-        users={u for u in _mail_users() if u.partition("@")[0].lower().startswith("seed")}
+        from red_app.access_settings import storekeeper
+        keeper=storekeeper(doc.get("company"))
+        users={keeper["user"]} if keeper else set()
     elif stage=="في انتظار مدير المنطقة":
         users=set(legacy.manager_users(owner or doc.owner))
     else:
@@ -67,7 +64,8 @@ def _actors(doc, stage, owner=None):
         wf=get_workflow_name(doc.doctype)
         transitions=get_next_possible_transitions(wf,stage,doc) if wf else []
         users=set(get_users_next_action_data([t for t in transitions if t.allowed in STAGES[stage]],doc))
-    return {u for u in users if STAGES[stage].intersection(frappe.get_roles(u)) and
+    # Somebody who has left keeps the roles and the place in the team, but it is nobody's turn.
+    return {u for u in users if frappe.db.get_value("User",u,"enabled") and STAGES[stage].intersection(frappe.get_roles(u)) and
             legacy._user_in_company(u,doc.get("company")) and frappe.has_permission(doc.doctype,"read",doc,user=u)}
 
 
@@ -90,12 +88,13 @@ def _goods_message(doc, title):
 
 def _mail_approved_order(doc):
     """An approved order whose goods are all in the main store makes no goods request, so it is mailed by itself."""
-    if doc.doctype!="Sales Order" or doc.workflow_state!="معتمد نهائيا" or doc.company!="بذور":
+    if doc.doctype!="Sales Order" or doc.workflow_state!="معتمد نهائيا":
         return
-    if any(row.warehouse!=MAIN_STORE for row in doc.items):
+    from red_app.access_settings import storekeeper
+    keeper=storekeeper(doc.company)
+    if not keeper or any(row.warehouse!=keeper["warehouse"] for row in doc.items):
         return
-    mail=_mail_users()
-    for user in (u for u in mail if u.partition("@")[0].lower().startswith("seed")):
+    for user in {keeper["user"]} & _mail_users():
         # Once for each order, whatever is changed in it later.
         if frappe.db.exists("Email Queue",{"reference_doctype":doc.doctype,"reference_name":doc.name,"message_id":["like","storekeeper-%"]}):
             continue

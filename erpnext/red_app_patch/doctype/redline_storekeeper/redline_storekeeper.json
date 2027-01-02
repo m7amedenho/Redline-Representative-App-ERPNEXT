@@ -1,0 +1,49 @@
+{
+ "actions": [],
+ "creation": "2027-01-02 09:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "company",
+  "user",
+  "warehouse"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "الشركة",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "user",
+   "label": "أمين المخزن",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "warehouse",
+   "label": "المخزن الرئيسي",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "reqd": 1,
+   "in_list_view": 1
+  }
+ ],
+ "links": [],
+ "modified": "2027-01-02 09:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Red App",
+ "name": "Redline Storekeeper",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1
+}

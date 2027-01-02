@@ -113,6 +113,7 @@ def escalate(settings):
     if not settings.escalate_enabled:
         return []
     from alex_app.workflows.routing import creator_level
+    from red_app.document_path import moves_of, writer
 
     now, moved = now_datetime(), []
     on_leave = set(frappe.db.sql_list("""select e.user_id from `tabLeave Application` l join tabEmployee e on e.name=l.employee
@@ -122,20 +123,25 @@ def escalate(settings):
         for name in frappe.get_all(doctype, filters={"workflow_state": REGION_PENDING, "docstatus": 0}, pluck="name",
                                    limit_page_length=0):
             doc = frappe.get_doc(doctype, name, for_update=True)
-            if doc.workflow_state != REGION_PENDING or creator_level(doc.owner) is None:
+            if doc.workflow_state != REGION_PENDING:
                 continue
-            reason = _reason(settings, doc, creator_level(doc.owner), now, on_leave, disabled)
+            # An imported customer belongs to nobody: whoever sent it has the region manager.
+            person = writer(doc.owner, moves_of(doctype, name))
+            level = creator_level(person)
+            if level is None:
+                continue
+            reason = _reason(settings, doc, person, level, now, on_leave, disabled)
             if reason:
                 _to_accounts(doc, reason)
                 moved.append((doctype, name))
     return moved
 
 
-def _reason(settings, doc, level, now, on_leave, disabled):
+def _reason(settings, doc, person, level, now, on_leave, disabled):
     from red_app.mobile_notifications import manager_users
 
-    managers = {doc.owner} if level == "region_manager" else {
-        u for u in manager_users(doc.owner) if REGION_ROLES.intersection(frappe.get_roles(u))}
+    managers = {person} if level == "region_manager" else {
+        u for u in manager_users(person) if REGION_ROLES.intersection(frappe.get_roles(u))}
     if all(away(u, now.date(), settings.unavailable_managers, on_leave, disabled) for u in managers):
         return "مدير المنطقة غير متاح"
     hours = cint(settings.manager_wait_hours)

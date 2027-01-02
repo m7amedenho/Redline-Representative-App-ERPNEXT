@@ -39,6 +39,39 @@ class FollowUpTest(unittest.TestCase):
         self.assertFalse(m.away("z", today, [row("2026-12-01", "2026-12-26")], set(), set()))
         self.assertFalse(m.away("e", today, [row("2026-12-01")], set(), set()))
 
+    def reason(self, owner, moves, managers, disabled):
+        """escalate() for one waiting customer: why it moved on, or None."""
+        doc = types.SimpleNamespace(doctype="Customer", name="C", owner=owner, workflow_state=m.REGION_PENDING, modified="now")
+        path = importlib.util.spec_from_file_location("dp", pathlib.Path(__file__).with_name("document_path.py"))
+        real = importlib.util.module_from_spec(path)
+        frappe.whitelist = lambda **_: lambda f: f
+        frappe.db = types.SimpleNamespace(sql_list=lambda *a: [])
+        frappe.get_all = lambda dt, **k: list(disabled) if dt == "User" else ["C"]
+        frappe.get_doc = lambda *a, **k: doc
+        frappe.get_roles = lambda u: ["WF - Region Manager"]
+        with mock.patch.dict(sys.modules, {"frappe": frappe}):
+            path.loader.exec_module(real)
+        mods = {
+            "alex_app": types.ModuleType("alex_app"), "alex_app.workflows": types.ModuleType("w"),
+            "alex_app.workflows.routing": types.SimpleNamespace(creator_level=lambda u: "sales_rep" if u == "rep" else None),
+            "red_app": types.ModuleType("red_app"),
+            "red_app.document_path": types.SimpleNamespace(moves_of=lambda *a: moves, writer=real.writer),
+            "red_app.mobile_notifications": types.SimpleNamespace(manager_users=lambda u: managers if u == "rep" else []),
+        }
+        now = datetime.datetime(2027, 1, 2)
+        settings = types.SimpleNamespace(escalate_enabled=1, unavailable_managers=[], manager_wait_hours=0)
+        with mock.patch.dict(sys.modules, mods), mock.patch.object(m, "now_datetime", lambda: now), \
+                mock.patch.object(m, "DOCTYPES", ("Customer",)), mock.patch.object(m, "_to_accounts") as sent:
+            m.escalate(settings)
+        return sent.call_args.args[1] if sent.called else None
+
+    def test_an_imported_customer_moves_on_when_the_manager_left(self):
+        sent = [{"from": "مسودة", "to": m.REGION_PENDING, "user": "rep", "at": "1"}]
+        self.assertTrue(self.reason("Administrator", sent, ["boss"], {"boss"}))
+        self.assertTrue(self.reason("rep", [], ["boss"], {"boss"}))
+        self.assertIsNone(self.reason("Administrator", sent, ["boss"], set()))
+        self.assertIsNone(self.reason("Administrator", [], ["boss"], {"boss"}))
+
 
 if __name__ == "__main__":
     unittest.main()
