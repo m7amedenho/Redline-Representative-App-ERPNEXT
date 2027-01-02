@@ -46,6 +46,7 @@ class _IssuesScreenState extends State<IssuesScreen> {
           'name',
           'subject',
           'customer',
+          'customer_name',
           'status',
           'priority',
           'issue_type',
@@ -125,11 +126,10 @@ class _IssuesScreenState extends State<IssuesScreen> {
                             ),
                             subtitle: Text(
                               [
-                                if (issue['customer'] != null)
-                                  issue['customer'],
+                                ?issueCustomer(issue),
                                 _statusLabel(issue['status']?.toString()),
                                 if (issue['priority'] != null)
-                                  issue['priority'],
+                                  issuePriority(issue['priority']),
                               ].join(' • '),
                             ),
                             onTap: () => context.push(
@@ -146,6 +146,19 @@ class _IssuesScreenState extends State<IssuesScreen> {
     );
   }
 }
+
+/// The name of the customer; the code only until the server has written it.
+String? issueCustomer(Map<String, dynamic> issue) {
+  final name = issue['customer_name']?.toString().trim() ?? '';
+  return name.isNotEmpty ? name : issue['customer']?.toString();
+}
+
+String issuePriority(Object? priority) => switch ('$priority') {
+  'Low' => 'منخفضة',
+  'Medium' => 'متوسطة',
+  'High' => 'عالية',
+  final other => other,
+};
 
 String _statusLabel(String? status) => switch (status) {
   'Open' => 'مفتوحة',
@@ -169,6 +182,7 @@ class _CreateIssueSheetState extends State<_CreateIssueSheet> {
   PickedRecord? _customer;
   PickedRecord? _priority;
   PickedRecord? _issueType;
+  bool _toManager = true;
   bool _submitting = false;
   String? _error;
 
@@ -205,7 +219,7 @@ class _CreateIssueSheetState extends State<_CreateIssueSheet> {
             .map(
               (row) => PickedRecord(
                 name: row['name'].toString(),
-                label: row['name'].toString(),
+                label: issuePriority(row['name']),
               ),
             )
             .toList();
@@ -262,6 +276,7 @@ class _CreateIssueSheetState extends State<_CreateIssueSheet> {
       if (_issueType != null) 'issue_type': _issueType!.name,
       if (_description.text.trim().isNotEmpty)
         'description': _description.text.trim(),
+      if (!_toManager) 'custom_skip_region_manager': 1,
       'status': 'Open',
     };
     try {
@@ -334,7 +349,11 @@ class _CreateIssueSheetState extends State<_CreateIssueSheet> {
                 ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(_priority?.label ?? 'الأولوية'),
+                  title: Text(
+                    _priority == null
+                        ? 'الأولوية'
+                        : issuePriority(_priority!.name),
+                  ),
                   trailing: const Icon(Icons.expand_more_rounded),
                   onTap: () async {
                     final value = await _pickLink(
@@ -363,6 +382,21 @@ class _CreateIssueSheetState extends State<_CreateIssueSheet> {
                   decoration: const InputDecoration(
                     labelText: 'تفاصيل المذكرة',
                   ),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('إرسال إلى مدير المنطقة'),
+                  subtitle: Text(
+                    _toManager
+                        ? 'تصل المذكرة إلى مدير المنطقة ومدير الشركة.'
+                        : 'تصل المذكرة إلى مدير الشركة، ولا تظهر لمدير المنطقة.',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: _toManager,
+                  onChanged: _submitting
+                      ? null
+                      : (value) => setState(() => _toManager = value),
                 ),
                 AttachmentField(draft: _attachments),
                 if (_error != null) ...[

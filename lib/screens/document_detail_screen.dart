@@ -37,6 +37,7 @@ import '../widgets/swipe_to_confirm_button.dart';
 import '../widgets/approval_path.dart';
 import '../widgets/document_attachments.dart';
 import '../widgets/visit_details.dart';
+import 'issues_screen.dart' show issueCustomer, issuePriority;
 import 'payment_entry_screen.dart';
 
 /// Route path for [DocumentDetailScreen] — doctype/name are URL-encoded
@@ -1511,7 +1512,13 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
 
   Widget _buildBody() {
     final doc = _doc!;
-    final status = docStatusInfo(doc);
+    final known = docStatusInfo(doc);
+    final status = widget.doctype == 'Issue'
+        ? (
+            label: _issueStatusLabel(doc['status']?.toString()),
+            color: known.color,
+          )
+        : known;
     final subtitle =
         (doc['customer_name'] ??
                 doc['customer'] ??
@@ -2128,9 +2135,12 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     final fields =
         <(String, dynamic)>[
           ('الموضوع', doc['subject']),
-          ('العميل', doc['customer']),
+          ('العميل', issueCustomer(doc)),
           ('الحالة', _issueStatusLabel(doc['status']?.toString())),
-          ('الأولوية', doc['priority']),
+          (
+            'الأولوية',
+            doc['priority'] == null ? null : issuePriority(doc['priority']),
+          ),
           ('نوع المذكرة', doc['issue_type']),
           ('التفاصيل', _plainText(doc['description'])),
           ('أول رد', doc['first_responded_on']),
@@ -2140,8 +2150,13 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           ('حساب البريد', doc['email_account']),
           ('المشروع', doc['project']),
           ('الشركة', doc['company']),
-          ('منشئ المذكرة', doc['owner']),
-          ('عبر بوابة العملاء', doc['via_customer_portal'] == 1 ? 'نعم' : 'لا'),
+          ('منشئ المذكرة', doc['custom_writer'] ?? doc['owner']),
+          (
+            'مدير المنطقة',
+            doc['custom_skip_region_manager'] == 1
+                ? 'لم تُرسل إليه ولا تظهر له'
+                : null,
+          ),
         ].where((entry) {
           final value = entry.$2;
           return value != null && value.toString().trim().isNotEmpty;

@@ -29,6 +29,8 @@ class CommentTest(unittest.TestCase):
         self.assertEqual(m.recipients("rep", [], {"manager"}, None, "office", ["rep"]), ["manager"])
         # An imported customer belongs to nobody; its line has a rep.
         self.assertEqual(m.recipients("Administrator", ["Guest"], set(), "rep", "office", []), ["rep"])
+        # Whoever commented hears of the answer, Administrator too, with no @ in it.
+        self.assertEqual(m.recipients("rep", ["Administrator", "office"], set(), None, "rep", []), ["Administrator", "office"])
 
     def test_the_named_are_read_from_the_comment(self):
         self.assertEqual(m.mentioned('<span class="mention" data-id="a@b.c">@A</span> x'), {"a@b.c"})
@@ -41,13 +43,13 @@ class CommentTest(unittest.TestCase):
         self.assertNotIn("•", said)
         self.assertLess(len(m.wording("م", "ف", "I", None, "س" * 900)), 180)
 
-    def test_only_real_comments_on_known_documents(self):
+    def test_only_real_comments(self):
         sent = []
         frappe.enqueue = lambda *a, **k: sent.append(k["comment"])
         for name, kind, doctype in (("1", "Comment", "Sales Invoice"), ("2", "Info", "Sales Invoice"),
-                                    ("3", "Comment", "Issue"), ("4", "Comment", "Bin")):
+                                    ("3", "Comment", "Issue"), ("4", "Comment", "Stock Reconciliation"), ("5", "Comment", None)):
             m.comment_added(Row(name=name, comment_type=kind, reference_doctype=doctype, reference_name="X"))
-        self.assertEqual(sent, ["1"])
+        self.assertEqual(sent, ["1", "3", "4"])
 
 
 if __name__ == "__main__":

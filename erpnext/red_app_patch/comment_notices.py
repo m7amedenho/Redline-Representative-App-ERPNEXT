@@ -2,7 +2,10 @@
 
 ERPNext itself tells only those named with @. Here also: who made the document, the manager of that rep, the rep of a
 customer's line, and everybody who commented before. Never the writer, never somebody already named with @, and never
-anybody who may not read the document. Issues have their own notices (red_app.issue_notifications).
+anybody who may not read the document.
+
+On any other kind of document: who made it and everybody who commented before. The owner of an Issue is told by
+red_app.issue_notifications, so here only the others who commented on it.
 """
 import hashlib
 import re
@@ -19,11 +22,11 @@ LABELS = {
     "Payment Entry": "التحصيل",
     "Expense Claim": "المصروف",
 }
-NOBODY = {None, "", "Guest", "Administrator"}
+NOBODY = {None, "", "Guest"}
 
 
 def comment_added(doc, method=None):
-    if doc.get("comment_type") != "Comment" or doc.get("reference_doctype") not in LABELS or not doc.get("reference_name"):
+    if doc.get("comment_type") != "Comment" or not doc.get("reference_doctype") or not doc.get("reference_name"):
         return
     frappe.enqueue("red_app.comment_notices.tell", queue="short", enqueue_after_commit=True,
                    job_id="comment-" + doc.name, deduplicate=True, comment=doc.name)
@@ -34,7 +37,9 @@ def mentioned(content):
 
 
 def recipients(owner, before, managers, line_rep, writer, named):
-    return sorted({owner, line_rep, *before, *managers} - NOBODY - {writer} - set(named))
+    # What was brought in by an import belongs to Administrator, who hears only of what he wrote on himself.
+    people = {user for user in (owner, line_rep, *managers) if user != "Administrator"}
+    return sorted((people | set(before)) - NOBODY - {writer} - set(named))
 
 
 def wording(writer, label, name, party, content):
@@ -63,12 +68,16 @@ def tell(comment):
     doc = frappe.get_doc(row.reference_doctype, row.reference_name)
     before = frappe.get_all("Comment", filters={"reference_doctype": doc.doctype, "reference_name": doc.name,
                             "comment_type": "Comment", "name": ["!=", comment]}, pluck="owner")
-    rep = _line_rep(doc)
-    managers = set(manager_users(doc.owner)) | (set(manager_users(rep)) if rep else set())
+    owner, rep, managers, told = doc.owner, None, set(), mentioned(row.content)
+    if doc.doctype in LABELS:
+        rep = _line_rep(doc)
+        managers = set(manager_users(owner)) | (set(manager_users(rep)) if rep else set())
+    elif doc.doctype == "Issue":
+        told |= {doc.owner, doc.get("raised_by")}
     writer = frappe.db.get_value("User", row.owner, "full_name") or row.owner
     party = doc.get("customer_name") or doc.get("party_name") or doc.get("employee_name")
-    subject = wording(writer, LABELS[doc.doctype], doc.name, party, row.content)
-    for user in recipients(doc.owner, before, managers, rep, row.owner, mentioned(row.content)):
+    subject = wording(writer, LABELS.get(doc.doctype) or frappe._(doc.doctype, "ar"), doc.name, party, row.content)
+    for user in recipients(owner, before, managers, rep, row.owner, told):
         if not frappe.db.get_value("User", user, "enabled") or not frappe.has_permission(doc.doctype, "read", doc, user=user):
             continue
         key = hashlib.sha256(f"comment|{comment}|{user}".encode()).hexdigest()

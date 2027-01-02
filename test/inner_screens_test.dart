@@ -19,6 +19,7 @@ import 'package:red_erp/screens/customers_screen.dart';
 import 'package:red_erp/screens/document_detail_screen.dart';
 import 'package:red_erp/screens/due_invoices_screen.dart';
 import 'package:red_erp/screens/expenses_screen.dart';
+import 'package:red_erp/screens/issues_screen.dart';
 import 'package:red_erp/screens/late_orders_screen.dart';
 import 'package:red_erp/screens/material_request_screen.dart';
 import 'package:red_erp/screens/payment_entry_screen.dart';
@@ -110,6 +111,25 @@ class _Server implements HttpClientAdapter {
     }
     if (path.endsWith('/Workflow/WF')) return {'data': _workflow};
     if (path.endsWith('/Sales Invoice/INV-1')) return {'data': _invoice};
+    const memo = {
+      'doctype': 'Issue',
+      'name': 'ISS-1',
+      'subject': 'تأخر تسليم البذور',
+      'customer': 'CUST-9',
+      'customer_name': 'محل النور',
+      'status': 'Open',
+      'priority': 'High',
+      'owner': 'rep@example.test',
+      'custom_writer': 'أحمد سامي',
+      'custom_skip_region_manager': 1,
+      'docstatus': 0,
+    };
+    if (path.endsWith('/Issue/ISS-1')) return {'data': memo};
+    if (path.endsWith('/Issue')) {
+      return {
+        'data': [memo],
+      };
+    }
     if (path.endsWith('/Expense Claim/EXP-1')) {
       return {
         'data': {
@@ -1261,6 +1281,43 @@ void main() {
     expect(find.text('محل السلام'), findsNothing);
     expect(find.byType(Checkbox), findsOneWidget);
     await shoot(tester, 'approvals_kind');
+    await leave(tester);
+  });
+
+  testWidgets('a memo names its customer and may pass over the manager', (
+    tester,
+  ) async {
+    await show(tester, const IssuesScreen(), size: const Size(360, 800));
+    expect(find.textContaining('محل النور'), findsOneWidget);
+    expect(find.textContaining('عالية'), findsOneWidget);
+    expect(find.textContaining('CUST-9'), findsNothing);
+    await shoot(tester, 'memos');
+    await tester.tap(find.text('مذكرة جديدة'));
+    await settle(tester, 8);
+    expect(find.textContaining('مدير المنطقة ومدير الشركة'), findsOneWidget);
+    await shoot(tester, 'memo_new');
+    await tester.tap(find.byType(Switch));
+    await settle(tester, 3);
+    expect(find.textContaining('ولا تظهر لمدير المنطقة'), findsOneWidget);
+    await shoot(tester, 'memo_skip');
+    expect(tester.takeException(), isNull);
+    await leave(tester);
+
+    await show(
+      tester,
+      const DocumentDetailScreen(doctype: 'Issue', name: 'ISS-1'),
+      size: const Size(360, 900),
+    );
+    for (final text in [
+      'محل النور',
+      'أحمد سامي',
+      'لم تُرسل إليه ولا تظهر له',
+    ]) {
+      expect(find.text(text), findsOneWidget, reason: text);
+    }
+    expect(find.text('CUST-9'), findsNothing);
+    expect(find.text('Open'), findsNothing);
+    await shoot(tester, 'memo');
     await leave(tester);
   });
 
